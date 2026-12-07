@@ -36,13 +36,14 @@ const browserVerbs = /(클릭|눌러|입력|로그인|회원\s*가입|검색해\
 export function needsBrowserAgent(text) {
   if (typeof text !== 'string' || text.length > 4000) return false;
   if (/브라우저\s*(?:에서|로|를\s*(?:써서|이용해))/u.test(text)) return true;
-  if (needsWorkBrowser(text) && !/(?:코드|스크립트|파일|spec|테스트\s*코드)\s*(?:를|을)?\s*(?:작성|만들|짜)/iu.test(text)) return true;
+  // Designing, planning or documenting (test scenarios, cases, a plan, a summary) is written work, not browsing.
+  const writes = /(?:API|코드|연동|구현|개발|수정|고쳐|만들어|작성|스크립트|설계|시나리오|계획|케이스|정리|문서|체크리스트|표로|목록|설명|요약|분석|방안|전략|리뷰|명세)/iu.test(text);
+  if (needsWorkBrowser(text) && !writes && !/(?:코드|스크립트|파일|spec|테스트\s*코드)\s*(?:를|을)?\s*(?:작성|만들|짜)/iu.test(text)) return true;
   const mentionsPage = new RegExp(String.raw`(?:https?:\/\/|www\.|(?:^|\s)(?:${siteNames})(?:에서|에|으로|로|\s))`,'iu').test(text);
-  const writesCode = /(?:API|코드|연동|구현|개발|수정|고쳐|만들어|작성|스크립트)/iu.test(text);
-  if (mentionsPage && browserVerbs.test(text) && !writesCode) return true;
+  if (mentionsPage && browserVerbs.test(text) && !writes) return true;
   // Checking a page or screen in use: "로그인 페이지 테스트해줘", "로그인 버튼 눌러서 확인해줘".
   return /(?:화면|페이지|사이트|웹\s*사이트|버튼|링크|로그인|회원\s*가입|입력\s*폼|입력란|메뉴)/u.test(text) &&
-    /(?:테스트|검증|확인해|눌러|클릭|입력해\s*보|들어가\s*보|열어\s*보)/u.test(text) && !writesCode;
+    /(?:테스트|검증|확인해|눌러|클릭|입력해\s*보|들어가\s*보|열어\s*보)/u.test(text) && !writes;
 }
 
 /** The page a browser task starts from: an address or a known site in the text, or null for the current page. */

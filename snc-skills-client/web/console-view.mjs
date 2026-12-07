@@ -4,6 +4,7 @@ import {createFileChangesView} from './file-changes-view.mjs';
 import {createBrowserView} from './browser-view.mjs';
 import {browserStartUrl,describeBrowserCommand,needsBrowserAgent,needsWorkBrowser,parseBrowserCommands} from './browser-command.mjs';
 import {codeBlocks,fileProposals,isRemoval,mentionedPaths,nameFromLine,parseFileCommand,relativePath} from './file-proposals.mjs';
+import {targetBrief,workRequest} from './work-command.mjs';
 
 const labels = { project: "프로젝트", employee: "직원", business: "업무" };
 const imageTypes = ['image/png', 'image/jpeg', 'image/webp'];
@@ -690,8 +691,10 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       }
       if (marker) {
         const code = make("code");
-        fence = { marker: marker[1], code, lines: 0 };
-        body.append(codeBox(marker[2].trim(), code, { ...options, above }));
+        // A block closed on the same line (```delete path=old.txt```) has no body and opens nothing.
+        const closed = /^(.*?)\s*\x60{2,}\s*$/u.exec(marker[2]);
+        if (!closed) fence = { marker: marker[1], code, lines: 0 };
+        body.append(codeBox((closed ? closed[1] : marker[2]).trim(), code, { ...options, above }));
       } else if (heading) {
         const element = make("h" + Math.min(heading[1].length + 2, 6));
         inlineText(element, heading[2]);
@@ -719,8 +722,11 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     return body;
   }
   let monitoringTurns = [];
+  // Work-agent runs (work-agent.mjs), kept per session; finished ones are also stored by the app.
+  let workTurns = [];
   function drawTranscript(forceBottom = false) {
-    const turns = [...(current?.turns ?? []), ...monitoringTurns.filter(turn => turn.sessionId === (current?.id ?? null))]
+    const turns = [...(current?.turns ?? []), ...monitoringTurns.filter(turn => turn.sessionId === (current?.id ?? null)),
+      ...workTurns.filter(turn => turn.sessionId === (current?.id ?? null))]
       .sort((left, right) => left.started - right.started);
     const keepBottom = forceBottom || transcript.scrollHeight - transcript.clientHeight - transcript.scrollTop < 56;
     const top = transcript.scrollTop;
@@ -754,6 +760,12 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
         transcript.append(item);
         continue;
       }
+      if (turn.work) {
+        item.classList.add("console-work-turn");
+        item.append(workResult(turn));
+        transcript.append(item);
+        continue;
+      }
       if (turn.files) {
         const result = make("div", "", "console-result");
         result.append(filePlanView(turn.key, turn.files));
@@ -774,9 +786,9 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       }
       if(['enhanced','maximum'].includes(turn.contextEvidence?.quality?.mode)&&turn.contextEvidence.quality.requirements?.length){
         const q=turn.contextEvidence.quality,last=q.rounds?.filter(round=>round.review).at(-1)?.review;
-        const statusText={met:'충족',partial:'부분',missing:'누락',wrong:'오류'};
-        const verdict={PASSED:'모든 항목 충족',UNRESOLVED:'남은 항목 있음',REVIEW_UNAVAILABLE:'자체 검토 미완료',CANCELLED:'취소됨',DRAFT_FAILED:'초안 실패'}[q.status]??q.status;
-        const met=last?last.results.filter(item=>item.status==='met').length:0;
+        const statusText={met:'충족',partial:'부분',missing:'누락',wrong:'오류',na:'해당 없음'};
+        const verdict={PASSED:'모든 항목 충족',UNRESOLVED:'남은 항목 있음',TIME_LIMITED:'시간 한도로 검토 후 전달',REVIEW_UNAVAILABLE:'자체 검토 미완료',CANCELLED:'취소됨',DRAFT_FAILED:'초안 실패'}[q.status]??q.status;
+        const met=last?last.results.filter(item=>item.status==='met'||item.status==='na').length:0;
         const check=make('details','','console-route console-quality');
         check.append(make('summary',`요구사항 점검 · ${last?met+'/'+q.requirements.length+' 충족':verdict} · 모델 호출 ${q.calls}회`));
         check.append(make('p',`${verdict} · ${q.requirementSource==='FALLBACK'?'규칙 기반 체크리스트':'모델 추출 체크리스트'} · 수정 ${q.rounds?.filter(round=>round.revision==='APPLIED').length??0}회 · ${q.reviewModel?'검토 모델 '+q.reviewModel+'의 판단이며':'모델 자체 검토이며'} 실행 검증이 아닙니다.`));
@@ -902,6 +914,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       transcript.append(item);
     }
     transcript.scrollTop = keepBottom ? transcript.scrollHeight : top;
+    drawGoals();
   }
   function revealText(view, text, whenDone) {
     view.targetText = text;
@@ -1053,7 +1066,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     for (const proposal of proposals) {
       const entry = saves.get(proposal.name);
       const row = make("li");
-      const lines = proposal.content === null ? "삭제" : proposal.content.split("\n").length + "줄";
+      const lines = proposal.content === null ? "삭제" : proposal.content.replace(/\n$/u, "").split("\n").length + "줄";
       row.append(make("code", proposal.name), make("span", lines, "console-note"));
       if (entry?.state === "saved") row.append(make("span", "✓ " + entry.message, "console-file-saved"));
       else {
@@ -1109,6 +1122,313 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     return steps.map(step => ({ key: step.step, state: "done", label: step.step + ". " + step.label,
       body: [...(step.thought ? [make("p", step.thought)] : []),
         make("p", [step.title || step.url, step.outcome].filter(Boolean).join(" · "), "console-note")] }));
+  }
+  // ── The work agent ──
+  const workPhases = { READING: "작업 폴더를 살피는 중", PLANNING: "성공 기준을 정리하는 중", THINKING: "다음 작업을 정하는 중", ACTING: "실행하는 중",
+    APPROVAL: "명령 실행 승인을 기다리는 중", REVIEWING: "목표 달성 여부를 검토하는 중" };
+  const changeKinds = { added: "추가", modified: "수정", deleted: "삭제" };
+  function workVerdict(run) {
+    if (run.status === "FAILED") return "❌ 진행 실패";
+    if (run.status === "STOPPED") return "■ 중지했습니다";
+    if (run.result === "question") return "❓ 확인이 필요합니다";
+    if (run.result === "fail") return "❌ 완료하지 못했습니다";
+    if (run.result === "pass") return run.mode === "goal" ? "🎯 목표 달성" : "✅ 완료";
+    return "ℹ️ 완료";
+  }
+  function workSteps(run) {
+    return (run.steps ?? []).map((step, index) => ({ key: "w" + index, state: step.ok === false ? "failed" : "done",
+      label: (step.step ? step.step + ". " : "") + step.label + (step.seconds >= 2 ? " · " + step.seconds + "초" : ""),
+      body: step.thought || step.output ? [...(step.thought ? [make("p", step.thought, "console-note")] : []),
+        ...(step.output ? [make("pre", step.output)] : [])] : null }));
+  }
+  // While the model writes its next action, the readable part of the JSON (the report, the file, the command or
+  // the reason) is shown instead of the raw JSON; command and test output is shown as it is.
+  function liveText(text) {
+    const body = String(text).replace(/<think>[\s\S]*?(<\/think>|$)/giu, "");
+    if (!/^\s*[{`]/u.test(body)) return body || "생각하는 중…";
+    const field = ["summary", "content", "new", "command", "question", "task", "thought"]
+      .map(key => new RegExp('"' + key + '"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)', "u").exec(body)).find(Boolean);
+    const fenced = /\n\s*`{3,}[^\n]*\n([\s\S]*)$/u.exec(body);
+    if (fenced) return fenced[1];
+    if (!field) return "작성 중…";
+    return field[1].replace(/\\n/gu, "\n").replace(/\\t/gu, "  ").replace(/\\"/gu, '"').replace(/\\\\/gu, "\\");
+  }
+  function workResult(turn) {
+    const run = turn.work;
+    const running = run.status === "RUNNING" || !run.status;
+    const result = make("div", "", "console-result console-work");
+    result.dataset.run = run.id ?? "";
+    if (run.mode === "goal") {
+      const banner = make("div", "", "console-goal");
+      banner.dataset.state = running ? "running" : run.status === "COMPLETED" && run.result === "pass" ? "met" : "open";
+      banner.append(make("strong", "🎯 목표"), make("span", run.goal ?? turn.request, "console-goal-text"),
+        make("span", running ? "진행 중" : banner.dataset.state === "met" ? "달성" : "미달성", "console-goal-state"));
+      result.append(banner);
+    }
+    // A goal shows its success criteria and, under them, the agent's own work plan.
+    for (const [items, name] of [[run.plan, run.criteria ? "성공 기준" : "작업 계획"], [run.todo, "작업 계획"]]) {
+      if (!items?.length) continue;
+      if (run.criteria) result.append(make("p", name, "console-work-plan-title"));
+      const plan = make("ul", "", "console-work-plan");
+      plan.setAttribute("aria-label", name);
+      for (const step of items) {
+        const entry = make("li", step.title);
+        entry.dataset.done = String(Boolean(step.done));
+        plan.append(entry);
+      }
+      result.append(plan);
+    }
+    if (running) {
+      const activity = make("div", "", "console-live-activity");
+      const title = make("p", (workPhases[run.phase] ?? "작업을 준비하는 중") + (run.steps?.length ? " · " + run.steps.length + "단계" : ""),
+        "console-note console-waiting");
+      title.setAttribute("role", "status");
+      const seconds = Math.max(0, Math.floor((Date.now() - turn.started) / 1000));
+      const elapsed = make("time", seconds >= 60 ? Math.floor(seconds / 60) + "분 " + seconds % 60 + "초" : seconds + "초", "console-elapsed");
+      const stop = make("button", "중지", "console-change-button");
+      stop.type = "button";
+      stop.disabled = !run.id || Boolean(turn.stopping);
+      stop.addEventListener("click", () => {
+        turn.stopping = stop.disabled = true;
+        void post("/api/work-agent/stop", { id: run.id }).catch(() => {});
+      });
+      activity.append(title, elapsed, stop);
+      result.append(activity);
+      if (run.pending) {
+        const card = make("div", "", "console-approval");
+        card.append(make("strong", "명령 실행 승인"), make("code", run.pending.command),
+          make("p", "작업 폴더에서 이 명령을 실행할까요? 읽기·빌드·테스트 외의 명령은 승인 후 실행합니다.", "console-note"));
+        const row = make("div", "", "console-approval-actions");
+        for (const [decision, label] of [["once", "실행"], ["always", "이 세션에서 모두 허용"], ["deny", "거부"]]) {
+          const choice = make("button", label, "console-change-button" + (decision === "once" ? " console-primary" : ""));
+          choice.type = "button";
+          choice.addEventListener("click", () => {
+            for (const other of row.querySelectorAll("button")) other.disabled = true;
+            void post("/api/work-agent/approve", { id: run.id, decision }).catch(error => msg(status, error.message));
+          });
+          row.append(choice);
+        }
+        card.append(row);
+        result.append(card);
+      }
+      const now = { key: "now", state: "current", label: workPhases[run.phase] ?? "작업을 준비하는 중",
+        body: run.live ? [make("pre", liveText(run.live))] : null };
+      result.append(stepListView([...workSteps(run), now], turn.openSteps ??= new Set(["now"])));
+      return result;
+    }
+    result.append(responseBody(workVerdict(run) + "\n\n" + ((run.status === "FAILED" ? run.error : run.summary) || "")));
+    if (run.changes?.length) {
+      const box = make("section", "", "console-file-plan console-work-changes");
+      const head = make("div", "", "console-file-plan-head");
+      head.append(make("strong", "바뀐 파일 · " + run.changes.length + "개"));
+      const show = make("button", "Git 변경점 보기", "console-change-button");
+      show.type = "button";
+      show.addEventListener("click", () => {
+        void fileChanges.setSession(current?.id ?? null);
+        fileChanges.element.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+      head.append(show);
+      // 되돌리기: the files go back to their content before this run (files changed since are left alone).
+      if (Object.keys(run.backups ?? {}).length && !run.reverted) {
+        const undo = make("button", turn.confirmRevert ? "정말 되돌릴까요? 확인" : "이 작업 되돌리기", "console-change-button console-revert");
+        undo.type = "button";
+        undo.addEventListener("click", () => {
+          if (!turn.confirmRevert) { turn.confirmRevert = true; drawTranscript(); return; }
+          undo.disabled = true;
+          void post("/api/work-agent/revert", { id: run.id }).then(result => {
+            run.reverted = result;
+            turn.confirmRevert = false;
+            void fileChanges.setSession(current?.id ?? null);
+            drawTranscript();
+          }).catch(error => { turn.confirmRevert = false; msg(status, error.message); drawTranscript(); });
+        });
+        head.append(undo);
+      }
+      const list = make("ul");
+      for (const change of run.changes) {
+        const row = make("li");
+        const kind = make("span", changeKinds[change.kind] ?? change.kind, "console-change-kind");
+        kind.dataset.kind = change.kind;
+        row.append(kind, make("code", change.path));
+        list.append(row);
+      }
+      box.append(head, list);
+      if (run.reverted) box.append(make("p", "↩ 되돌렸습니다 · 복원 " + run.reverted.restored.length + "개" +
+        (run.reverted.skipped.length ? " · 이후에 바뀌어 건너뜀: " + run.reverted.skipped.join(", ") : ""), "console-note"));
+      else if (run.steps?.some(step => step.action === "run")) box.append(make("p",
+        "명령 실행으로 바뀐 파일은 목록에 없을 수 있습니다. Git 변경점에서 함께 확인하세요.", "console-note"));
+      result.append(box);
+    }
+    if (run.steps?.length) {
+      const fold = make("details", "", "console-work-steps");
+      fold.open = Boolean(turn.stepsOpen);
+      fold.addEventListener("toggle", () => { turn.stepsOpen = fold.open; });
+      const seconds = Math.round(((run.finished ?? Date.now()) - run.started) / 1000);
+      fold.append(make("summary", "작업 과정 · " + run.steps.length + "단계 · " +
+        (seconds >= 60 ? Math.floor(seconds / 60) + "분 " + seconds % 60 + "초" : seconds + "초")),
+        stepListView(workSteps(run), turn.openSteps ??= new Set()));
+      result.append(fold);
+    }
+    return result;
+  }
+  // The session's target (업무·직원·프로젝트) and its last answers go along, so the agent works for that target.
+  function workContext() {
+    const parts = [];
+    const brief = targetBrief(getSnapshot(), current?.target ?? scope);
+    if (brief) parts.push(brief);
+    const answered = (current?.turns ?? []).filter(turn => turn.status === "COMPLETED" && turn.output).slice(-2);
+    for (const turn of answered) parts.push("이전 요청: " + String(turn.request).slice(0, 300) + "\n이전 답변: " + String(turn.output).slice(0, 1200));
+    return parts.join("\n\n");
+  }
+  // Goals the user registered with "/목표 …" (several per session). They show above the prompt until achieved
+  // (closed automatically) or closed with ✕; one runs at a time in a session and the rest wait their turn.
+  const goalTray = make("div", "", "console-goals");
+  goalTray.setAttribute("aria-label", "목표");
+  const stored = (key, fallback) => { try { return JSON.parse(window.localStorage.getItem(key) ?? "null") ?? fallback; } catch { return fallback; } };
+  const store = (key, value) => { try { window.localStorage.setItem(key, JSON.stringify(value)); } catch {} };
+  let goalQueue = stored("snc-goal-queue", []).filter(item => item && item.key && item.sessionId && item.goal);
+  const closedGoals = new Set(stored("snc-closed-goals", []));
+  const saveGoals = () => { store("snc-goal-queue", goalQueue); store("snc-closed-goals", [...closedGoals].slice(-300)); };
+  const closingGoals = new Map();
+  function closeGoal(id) { closedGoals.add(id); closingGoals.delete(id); saveGoals(); drawGoals(); }
+  function drawGoals() {
+    const sessionId = current?.id ?? null;
+    const items = [];
+    for (const turn of workTurns) {
+      const run = turn.work;
+      if (turn.sessionId !== sessionId || run.mode !== "goal" || !run.id || closedGoals.has(run.id)) continue;
+      const state = run.status === "RUNNING" || !run.status ? (run.pending ? "approval" : "running")
+        : run.status === "COMPLETED" && run.result === "pass" ? "met" : "open";
+      if (state === "met") {
+        // An achieved goal closes by itself shortly after; one achieved while the app was closed just closes.
+        if (!turn.seenRunning) { closedGoals.add(run.id); saveGoals(); continue; }
+        if (!closingGoals.has(run.id)) closingGoals.set(run.id, window.setTimeout(() => closeGoal(run.id), 5000));
+      }
+      items.push({ id: run.id, goal: run.goal ?? turn.request, state, started: turn.started });
+    }
+    for (const item of goalQueue) if (item.sessionId === sessionId) items.push({ key: item.key, goal: item.goal, state: "waiting", started: item.added });
+    goalTray.replaceChildren();
+    goalTray.hidden = !items.length;
+    for (const item of items.sort((left, right) => left.started - right.started)) {
+      const chip = make("div", "", "console-goal-chip");
+      chip.dataset.state = item.state;
+      // The state is a small icon; its name is the tooltip and the accessible label.
+      const label = { running: "진행 중", approval: "승인 필요", met: "달성", open: "미달성", waiting: "대기" }[item.state];
+      const icon = make("span", { running: "🚀", approval: "🔔", met: "🎉", open: "🌧️", waiting: "💤" }[item.state], "console-goal-badge");
+      icon.title = label;
+      icon.setAttribute("role", "img");
+      icon.setAttribute("aria-label", label);
+      chip.append(make("span", "🎯", "console-goal-icon"), make("span", item.goal, "console-goal-chip-text"), icon);
+      chip.title = item.goal + " · " + label;
+      const close = button("✕", () => void endGoal(item), "console-goal-close");
+      const live = item.state === "running" || item.state === "approval";
+      close.setAttribute("aria-label", live ? "목표 중지하고 닫기" : "목표 닫기");
+      close.title = live ? "중지하고 닫기" : "닫기";
+      chip.append(close);
+      goalTray.append(chip);
+    }
+  }
+  async function endGoal(item) {
+    if (item.key) { goalQueue = goalQueue.filter(entry => entry.key !== item.key); saveGoals(); drawGoals(); return; }
+    if (item.state === "running" || item.state === "approval") await post("/api/work-agent/stop", { id: item.id }).catch(error => msg(status, error.message));
+    closeGoal(item.id);
+  }
+  // The next waiting goal of a session starts once nothing runs there.
+  async function startNextGoal(sessionId) {
+    if (workTurns.some(turn => turn.sessionId === sessionId && turn.work.status === "RUNNING")) return;
+    const next = goalQueue.find(item => item.sessionId === sessionId);
+    if (!next) return;
+    goalQueue = goalQueue.filter(item => item !== next);
+    saveGoals();
+    try { await startWork(sessionId, next.request, { mode: "goal", goal: next.goal }, next.context); }
+    catch (error) { if (current?.id === sessionId) msg(status, "목표를 시작하지 못했습니다: " + error.message); drawGoals(); }
+  }
+  function workSignature(run) {
+    return JSON.stringify([run.status, run.phase, run.steps?.length, run.live?.length, run.pending?.command, run.plan, run.todo, run.changes?.length]);
+  }
+  async function followWork(turn) {
+    if (turn.following) return;
+    turn.following = true;
+    let failures = 0;
+    try {
+      while (!disposed) {
+        await new Promise(resolve => window.setTimeout(resolve, 800));
+        let state;
+        try { state = await post("/api/work-agent/status", { id: turn.work.id }); failures = 0; }
+        catch (error) {
+          if (++failures < 8) continue;
+          Object.assign(turn.work, { status: "FAILED", error: error.message });
+          break;
+        }
+        const before = workSignature(turn.work);
+        if (state.status === "RUNNING") turn.seenRunning = true;
+        Object.assign(turn.work, state);
+        turn.status = state.status;
+        if (state.status !== "RUNNING") break;
+        if (current?.id !== turn.sessionId) continue;
+        if (workSignature(turn.work) !== before) drawTranscript();
+        else {
+          // Only the clock moved.
+          const clock = [...transcript.querySelectorAll(".console-work")].find(node => node.dataset.run === turn.work.id)?.querySelector(".console-elapsed");
+          const seconds = Math.max(0, Math.floor((Date.now() - turn.started) / 1000));
+          if (clock) clock.textContent = seconds >= 60 ? Math.floor(seconds / 60) + "분 " + seconds % 60 + "초" : seconds + "초";
+        }
+      }
+    } finally { turn.following = false; }
+    if (disposed) return;
+    if (current?.id === turn.sessionId) {
+      drawTranscript(true);
+      if (turn.work.changes?.length) void fileChanges.setSession(current.id);
+    }
+    void startNextGoal(turn.sessionId);
+  }
+  // Runs stored for a session are shown when it is opened; one still running is followed again.
+  async function loadWorkRuns(sessionId) {
+    if (!sessionId) return;
+    const { runs } = await post("/api/work-agent/list", { sessionId }).catch(() => ({ runs: [] }));
+    if (disposed) return;
+    let added = false;
+    for (const run of runs ?? []) {
+      const known = workTurns.find(turn => turn.work.id === run.id);
+      if (known) { if (!known.following && run.status !== "RUNNING") Object.assign(known.work, run); continue; }
+      const turn = { sessionId, request: run.goal, attachments: [], status: run.status, monitoring: true, started: run.started, work: { ...run } };
+      workTurns.push(turn);
+      added = true;
+      if (run.status === "RUNNING") void followWork(turn);
+    }
+    if (added && current?.id === sessionId) drawTranscript(true);
+    void startNextGoal(sessionId);
+  }
+  const runningWork = () => workTurns.find(turn => turn.sessionId === (current?.id ?? null) && turn.work.status === "RUNNING");
+  async function runWorkAgent(requested, work, marker) {
+    if (!work.goal) { msg(status, work.mode === "goal" ? "달성할 목표를 입력하세요. 예: /목표 로그인 E2E 테스트가 모두 통과하게 만들기" : "할 일을 입력하세요."); return; }
+    if (!current && !(await createSession(requested.trim().replace(/\s+/gu, " ").slice(0, 60), marker))) return;
+    if (!sessionFolder) {
+      msg(status, "에이전트가 작업할 폴더를 선택하세요.");
+      await fileChanges.choose();
+      if (!sessionFolder) { msg(status, "작업 폴더를 선택해야 에이전트가 파일과 명령을 다룰 수 있습니다."); return; }
+    }
+    const sessionId = current.id;
+    if (prompt.value === requested) prompt.value = "";
+    sizePrompt();
+    if (work.mode === "goal" && (runningWork() || goalQueue.some(item => item.sessionId === sessionId))) {
+      // Another goal or task is working here: this goal waits its turn.
+      goalQueue.push({ key: window.crypto.randomUUID(), sessionId, goal: work.goal, request: requested, context: workContext(), added: Date.now() });
+      saveGoals();
+      msg(status, "목표를 등록했습니다. 진행 중인 작업이 끝나면 이어서 시작합니다.");
+      drawGoals();
+      return;
+    }
+    msg(status, "");
+    await startWork(sessionId, requested, work, workContext());
+  }
+  async function startWork(sessionId, requested, work, context) {
+    const { id } = await post("/api/work-agent/start", { sessionId, goal: work.goal, mode: work.mode, context });
+    const turn = { sessionId, request: requested, attachments: [], status: "RUNNING", monitoring: true, started: Date.now(), seenRunning: true,
+      work: { id, mode: work.mode, goal: work.goal, status: "RUNNING", phase: "READING", steps: [], plan: [], changes: [], started: Date.now() } };
+    workTurns.push(turn);
+    if (current?.id === sessionId) drawTranscript(true);
+    void followWork(turn);
   }
   // Each site in turn, each in its own browser when there are several; every page is captured.
   async function runBrowsing(requested, commands, marker = sequence) {
@@ -1266,6 +1586,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     msg(status, "");
     drawSessions(); drawTranscript(true); drawControls(); pollSession();
     void fileChanges.setSession(id);
+    void loadWorkRuns(id);
     prompt.focus({ preventScroll: true });
   }
   function newSession() {
@@ -1418,6 +1739,9 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     try {
       await call("delete-session", { id });
       void fileChanges.remove(id);
+      // Its waiting goals go with it.
+      goalQueue = goalQueue.filter(item => item.sessionId !== id);
+      saveGoals();
       deleteDialog.close();
       if (disposed) return;
       drafts.delete(id);
@@ -1528,6 +1852,9 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   });
   const folderButton = button("", () => void chooseFolder(), "console-folder-control");
   folderButton.append(svgIcon("folder"), make("span", "", "console-folder-name"));
+  // Work on the folder goes to the agent by itself; "/목표 …" registers a goal, "/대화 …" asks for a written answer.
+  let forceChat = false;
+  prompt.placeholder = "무엇을 도와드릴까요? 목표는 /목표 … 로 등록합니다";
   actions.append(addContext, folderButton, fileInput, imageInput, send, cancel);
   async function chooseFolder() {
     if (submitting) return;
@@ -1546,7 +1873,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   drawFolder();
   const composeBox = make("div", "", "console-compose-box");
   composeBox.append(completionPanel, attachmentsLabel, prompt, actions);
-  composer.append(composeBox, status);
+  composer.append(goalTray, composeBox, status);
   prompt.addEventListener("input", event => {
     updatePrompt();
     if (!event.isComposing) updateCompletion();
@@ -1597,13 +1924,20 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     const browsing = plain && parseBrowserCommands(requested);
     // Browser tasks and tests: the model drives the work browser one action at a time (browser-agent.mjs).
     const fileCommand = plain && !browsing && parseFileCommand(requested);
-    const agentTask = plain && !browsing && !fileCommand && needsBrowserAgent(requested);
-    if (!browsing && !agentTask) void loadQualityMode();
+    // Work on the folder (implement, fix, run, test, E2E) and goals go to the work agent (work-agent.mjs).
+    const work = !hasIntegration && !monitoring && !browsing && !fileCommand && !forceChat
+      ? workRequest(requested, Boolean(sessionFolder)) : { mode: "chat" };
+    forceChat = false;
+    const working = work.mode === "task" || work.mode === "goal";
+    // "/대화 …": the same instruction without the prefix, as a written answer.
+    if (work.mode === "chat" && work.text !== undefined && work.text !== requested) { prompt.value = work.text; forceChat = true; composer.requestSubmit(); return; }
+    const agentTask = plain && !browsing && !fileCommand && !working && needsBrowserAgent(requested);
+    if (!browsing && !agentTask && !working) void loadQualityMode();
     const uploads = [...attachments];
     const files = uploads.map(file=>file.name);
     // Files of the work folder the instruction names ("a.txt 수정해줘") go along, so the model edits their
     // current content.
-    const mentionedFiles = plain && !browsing && !fileCommand && !agentTask
+    const mentionedFiles = plain && !browsing && !fileCommand && !agentTask && !working
       ? mentionedPaths(requested).filter(name => !uploads.some(file => file.name === name)) : [];
     const imageUploads = images.map(({name,mime,base64}) => ({ name, mime, base64 }));
     const skills = [...skillIds];
@@ -1622,8 +1956,21 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     status.classList.add("console-waiting");
     msg(status, hasIntegration ? "등록된 연결을 호출하는 중" : monitoring ? "모니터링 조회 중" :
       browsing ? browsing.map(item => item.site).join("·") + (browsing.some(item => item.query) ? "에서 검색하는 중" : " 여는 중") :
-      agentTask ? "브라우저 작업을 시작하는 중" : "요청을 준비하는 중");
+      agentTask ? "브라우저 작업을 시작하는 중" : working ? (work.mode === "goal" ? "목표 작업을 시작하는 중" : "에이전트 작업을 시작하는 중") : "요청을 준비하는 중");
     void run(async () => {
+      if (working || (plain && !browsing && !fileCommand && runningWork())) {
+        const going = work.mode === "goal" ? null : runningWork();
+        if (going) {
+          // The agent is working in this session: the message joins its work from the next step.
+          await post("/api/work-agent/note", { id: going.work.id, text: work.goal ?? work.text ?? requested });
+          if (prompt.value === requested) prompt.value = "";
+          msg(status, "작업 중인 에이전트에게 전달했습니다.");
+          sizePrompt();
+          return;
+        }
+        await runWorkAgent(requested, work, marker);
+        return;
+      }
       if (fileCommand) {
         monitoringTurns = [...monitoringTurns, { sessionId: current?.id ?? null, request: requested, attachments: [], status: "COMPLETED",
           monitoring: true, started: Date.now(), key: window.crypto.randomUUID(), files: [fileCommand] }].slice(-8);
@@ -1634,7 +1981,8 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
         return;
       }
       if (agentTask) {
-        await runBrowserAgent(requested, marker);
+        // Followed in the background, so other sessions can be used meanwhile.
+        void runBrowserAgent(requested, marker);
         return;
       }
       if (browsing) {
@@ -1761,6 +2109,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
             if (attached && current?.id === next.id) {
               current = next;
               drawTranscript(); drawControls(); pollSession();
+              void loadWorkRuns(next.id);
             }
           });
         }

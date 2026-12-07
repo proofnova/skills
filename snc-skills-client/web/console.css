@@ -522,3 +522,73 @@ button.console-attachment:hover > svg:last-child { color: var(--console-ink); }
 /* Save-as row of a code box. */
 .console-code-saveas { display: flex; gap: 6px; padding: 6px 8px; }
 .console-code-saveas input { flex: 1; min-width: 0; margin: 0; min-height: 30px; font-size: .8rem; }
+
+/* The work agent: mode picker, goal banner, plan checklist, approvals and changed files. */
+/* Goals registered with /목표 …: above the prompt until achieved (closed automatically) or closed with ✕. */
+.console-goals { display: flex; flex-direction: column; gap: 4px; margin: 0 0 6px; }
+.console-goals[hidden] { display: none; }
+.console-goal-chip {
+  display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 28px; padding: 0 4px 0 10px; border-radius: 9px; font-size: .78rem;
+  border: 0; background: color-mix(in srgb, var(--console-accent) 10%, transparent); transition: opacity .4s;
+}
+.console-goal-icon { font-size: .8rem; line-height: 1; }
+.console-goal-chip-text { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 1.2; }
+.console-goal-badge { flex: 0 0 auto; font-size: .85rem; line-height: 1; cursor: default; }
+.console-goal-chip[data-state="running"] .console-goal-badge { display: inline-block; animation: console-goal-hop 1s ease-in-out infinite; }
+.console-goal-chip[data-state="approval"] { background: color-mix(in srgb, #f5c542 16%, transparent); }
+.console-goal-chip[data-state="met"] { background: color-mix(in srgb, #2fbf71 14%, transparent); }
+.console-goal-chip[data-state="open"] { background: color-mix(in srgb, #ff9f43 14%, transparent); }
+.console-goal-chip[data-state="waiting"] { opacity: .75; background: color-mix(in srgb, var(--console-accent) 6%, transparent); }
+.console-goal-chip[data-state="approval"] .console-goal-badge { display: inline-block; animation: console-goal-ring 1.2s ease-in-out infinite; }
+@keyframes console-goal-ring { 0%, 60%, 100% { transform: rotate(0); } 15% { transform: rotate(14deg); } 30% { transform: rotate(-12deg); } 45% { transform: rotate(6deg); } }
+@keyframes console-goal-hop { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
+@media (prefers-reduced-motion: reduce) { .console-goal-chip .console-goal-badge { animation: none !important; } }
+.console-goal-close {
+  flex: 0 0 auto; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: inherit; cursor: pointer;
+  font-size: .72rem; line-height: 1; opacity: .7;
+}
+.console-goal-close:hover, .console-goal-close:focus-visible { opacity: 1; background: color-mix(in srgb, var(--console-accent) 18%, transparent); }
+.console-goal {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; margin: 0 0 10px; padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--console-accent) 45%, transparent); border-radius: 12px;
+  background: color-mix(in srgb, var(--console-accent) 9%, transparent); font-size: .86rem;
+}
+.console-goal-text { flex: 1 1 240px; overflow-wrap: anywhere; }
+.console-goal-state { margin-inline-start: auto; padding: 1px 10px; border-radius: 999px; font-size: .74rem; font-weight: 700; border: 1px solid currentColor; }
+.console-goal[data-state="running"] .console-goal-state { color: var(--console-accent); }
+.console-goal[data-state="met"] .console-goal-state { color: #3d9c75; }
+.console-goal[data-state="open"] .console-goal-state { color: #d0674f; }
+.console-work-plan { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 3px; font-size: .82rem; }
+.console-work-plan li { display: flex; gap: 8px; align-items: baseline; }
+.console-work-plan li::before { content: "○"; flex: none; width: 14px; text-align: center; color: var(--console-muted); }
+.console-work-plan li[data-done="true"] { color: var(--console-muted); }
+.console-work-plan li[data-done="true"]::before { content: "✓"; color: #3d9c75; font-weight: 700; }
+.console-step-list > li[data-state="failed"]::before { content: "✕"; color: #d0674f; font-weight: 700; }
+.console-step-body pre { max-height: none; }
+.console-approval {
+  display: grid; gap: 6px; margin: 10px 0; padding: 12px 14px; border: 1px solid #d9a441; border-radius: 12px;
+  background: color-mix(in srgb, #d9a441 10%, transparent);
+}
+.console-approval code { padding: 6px 8px; border-radius: 8px; background: #0b1726; overflow-wrap: anywhere; white-space: pre-wrap; font-size: .82rem; }
+.console-approval .console-note { margin: 0; }
+.console-approval-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.console-approval-actions .console-primary { border-color: var(--console-accent); color: var(--console-accent); font-weight: 650; }
+.console-change-kind { flex: none; min-width: 34px; padding: 0 6px; border-radius: 6px; font-size: .72rem; font-weight: 700; text-align: center; }
+.console-change-kind[data-kind="added"] { color: #3d9c75; background: color-mix(in srgb, #3d9c75 14%, transparent); }
+.console-change-kind[data-kind="modified"] { color: #d9a441; background: color-mix(in srgb, #d9a441 14%, transparent); }
+.console-change-kind[data-kind="deleted"] { color: #d0674f; background: color-mix(in srgb, #d0674f 14%, transparent); }
+.console-work-steps { margin-top: 10px; font-size: .82rem; }
+.console-work-steps > summary { cursor: pointer; color: var(--console-muted); }
+.console-work-changes .console-change-button { margin-inline-start: auto; }
+/* Git panel rows: change type and lines added/removed. */
+.console-file-changes-list summary .console-change-kind { margin-inline-end: 8px; }
+.console-change-lines { display: inline-flex; gap: 6px; margin-inline-start: 10px; font-size: .74rem; font-variant-numeric: tabular-nums; }
+.console-change-lines ins { color: #3d9c75; text-decoration: none; }
+.console-change-lines del { color: #d0674f; text-decoration: none; }
+.console-commit-form { display: flex; gap: 8px; align-items: stretch; margin: 0 0 10px; }
+.console-commit-form textarea { flex: 1; min-height: 44px; padding: 8px 10px; border: 1px solid var(--console-line); border-radius: 10px; background: transparent; color: inherit; font: inherit; font-size: .82rem; resize: vertical; }
+.console-commit-form { flex-wrap: wrap; }
+.console-commit-author { display: flex; gap: 8px; flex-basis: 100%; order: 2; }
+.console-commit-author input { flex: 1; min-height: 34px; padding: 0 10px; border: 1px solid var(--console-line); border-radius: 10px; background: transparent; color: inherit; font: inherit; font-size: .82rem; }
+.console-commit-form textarea { flex-basis: calc(100% - 150px); }
+.console-work-plan-title { margin: 4px 0 2px; font-size: .74rem; font-weight: 700; color: var(--console-muted); }

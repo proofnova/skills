@@ -196,7 +196,9 @@ export function createClientRecords({directory,request,index,prepareIntegration,
     modelSteps.set(key,{step,output:job.output});
     void (async()=>{
       const result=await provider.send({messages:modelRequest.messages,signal:controller.signal,
-        onText:stream?text=>{job.output=text;job.retryAt=null;modelSteps.set(key,{step,output:text});}:undefined,
+        // Every step streams over the wire (so a slow model is judged by silence, not length); only streamed steps
+        // show their text while it is written.
+        onText:stream?text=>{job.output=text;job.retryAt=null;modelSteps.set(key,{step,output:text});}:()=>{},
         onWait(at){job.retryAt=at;}});
       const body=JSON.stringify({method:'POST',route:'/api/console/model-result',deviceId:state.deviceId,
         input:{sessionId,turnId,result,...(supportsQualityPasses?{step}:{})}});

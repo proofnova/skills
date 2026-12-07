@@ -1,0 +1,2158 @@
+[
+  {
+    "kind": "skill",
+    "id": "snc-development-requirements",
+    "title": "요구사항 조각",
+    "path": "skills/snc-development-requirements/SKILL.md",
+    "sha256": "318d21fd7ef03919f8db191228da676e0926dfbcf52def02412592be4e3742d8"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-development-architecture",
+    "title": "설계 조각",
+    "path": "skills/snc-development-architecture/SKILL.md",
+    "sha256": "a160e22ee6b1e752c1f1af77abb410ac75138bcb0c7b542c1e9ce9820998a51d"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-development-implementation",
+    "title": "구현 조각",
+    "path": "skills/snc-development-implementation/SKILL.md",
+    "sha256": "670e11a094cc4e9dd27447ef66a7fea6e9b94635bd18e9278cf6bd71e282d5ee"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-development-web-experience",
+    "title": "웹 경험 조각",
+    "path": "skills/snc-development-web-experience/SKILL.md",
+    "sha256": "349c3727ae87a03b7069b7cdff0b9df5e59d0019657c3c25520784038664b5f4"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-development-delivery",
+    "title": "인수 정리 조각",
+    "path": "skills/snc-development-delivery/SKILL.md",
+    "sha256": "3b9a68c2f8a1a2a46710ff86652f604bb585bcccb370aadb214fffdcc38c24fc"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-code-trace",
+    "title": "코드 흐름 추적",
+    "path": "skills/snc-code-trace/SKILL.md",
+    "sha256": "ab30744bc14c1a4de5a491a39f42a907c7645bcf8910d9df7ecadb7aac39f7dd"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-code-review",
+    "title": "변경 리뷰",
+    "path": "skills/snc-code-review/SKILL.md",
+    "sha256": "cf559aaf8c881d4166852792d33f5115e1ca6fc774550c9e15112c1e44fa5251"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-code-debug",
+    "title": "버그 수정",
+    "path": "skills/snc-code-debug/SKILL.md",
+    "sha256": "ea600945352ef24954ee82ca3b7d5b76b31bc838407be2ed0f77cdfd4d8c9df7"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-code-api-contract",
+    "title": "API 계약 조각",
+    "path": "skills/snc-code-api-contract/SKILL.md",
+    "sha256": "d6bdb87737782d0006070127a5ca2ff7340d6f0c37311a13d4638c84f64954fb"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-code-refactor",
+    "title": "리팩터링 조각",
+    "path": "skills/snc-code-refactor/SKILL.md",
+    "sha256": "4af6c89d73f91aeaf8cd1a8620cf4efb319bb920e2599dcf038e227bc7ff59e8"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-testing-plan",
+    "title": "테스트 설계",
+    "path": "skills/snc-testing-plan/SKILL.md",
+    "sha256": "0d596f221ca5caf3323111f088f64429e786361c5942dcce7cf75b26f4ba9a78"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-testing-unit-integration",
+    "title": "단위·통합 검증",
+    "path": "skills/snc-testing-unit-integration/SKILL.md",
+    "sha256": "dc6582ded7db24365037490ceac518924b96ad94f43be1ac6b6d96f4fc6ce237"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-testing-browser",
+    "title": "브라우저 검증",
+    "path": "skills/snc-testing-browser/SKILL.md",
+    "sha256": "fc3f4cf3a0b0aad2ec0ae146963a7b879491821fce4012cde2cf3d05ef932f0b"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-testing-regression",
+    "title": "회귀 점검",
+    "path": "skills/snc-testing-regression/SKILL.md",
+    "sha256": "2faba52b7b832e6ce110e2717009a061bbf275b94c8b73fbf688fa6b261c693a"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-testing-evidence",
+    "title": "검증 근거 정리",
+    "path": "skills/snc-testing-evidence/SKILL.md",
+    "sha256": "426a981ded6a2469980ab206f7543954a23b25ca32e1c098eb69a6bf4c9bef6c"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-esh-process",
+    "title": "ESH 업무 분석",
+    "path": "skills/snc-esh-process/SKILL.md",
+    "sha256": "d6eddcc17009d7df308796186d9d4752de51f860105df195848f7432c9023dbe"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-esh-permit",
+    "title": "안전작업허가 조각",
+    "path": "skills/snc-esh-permit/SKILL.md",
+    "sha256": "0261e4ae354ae3287bb53937fcb10edd9fa831614bc6563f24911839ab8b5ddf"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-esh-risk",
+    "title": "위험성평가 조각",
+    "path": "skills/snc-esh-risk/SKILL.md",
+    "sha256": "aaf6e26f5dad7cd1a7ccfe779ca25153cba3eb901d12cdae718c03557a3ecd68"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-esh-audit",
+    "title": "ESH 이력·감사 조각",
+    "path": "skills/snc-esh-audit/SKILL.md",
+    "sha256": "294448b5c850ad1b351503684e7f423ee887609b09f96d590ad59507d28c535a"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-esh-validation",
+    "title": "ESH 시나리오 검증",
+    "path": "skills/snc-esh-validation/SKILL.md",
+    "sha256": "83dc5a1a4c4e6f6abe977ebc83d072d91de1c2a08785f9d11f480bb15cf43ff0"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-erp-process-map",
+    "title": "ERP 업무 매핑",
+    "path": "skills/snc-erp-process-map/SKILL.md",
+    "sha256": "bc8a1634c75e2a0c84712c44fa9fc65dd3b896ffd5b0941d88f29ecab9acea54"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-erp-interface",
+    "title": "인터페이스 조각",
+    "path": "skills/snc-erp-interface/SKILL.md",
+    "sha256": "7968d8032c62d58410fb787efeea4231daffcd5ff3ed0f77e41ecaf9d9352232"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-erp-idempotency",
+    "title": "중복·재처리 조각",
+    "path": "skills/snc-erp-idempotency/SKILL.md",
+    "sha256": "1a19aa9451cf6f80ec095a5d60782f9c725223cecbfa8dd2959fc107f8cb60ef"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-erp-reconciliation",
+    "title": "정합성 대사 조각",
+    "path": "skills/snc-erp-reconciliation/SKILL.md",
+    "sha256": "748033320110e57de3c2c4bab31b4e27435f5a7c59782b3e7b360a55e934893f"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-erp-release-check",
+    "title": "ERP 변경 점검",
+    "path": "skills/snc-erp-release-check/SKILL.md",
+    "sha256": "61ab563607d2f2b0bdc67a3e7e2e24e0fcbcf32c541ed2a12947b2107ac891d1"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-desktop-scope",
+    "title": "대상·권한 조각",
+    "path": "skills/snc-desktop-scope/SKILL.md",
+    "sha256": "c1e0a1859ec337c4e0365e8e80fd1356627040838bd566a9edbcfc1cdeb3c9c5"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-desktop-observe",
+    "title": "화면 관측 조각",
+    "path": "skills/snc-desktop-observe/SKILL.md",
+    "sha256": "90235d97528226c11c5aaf0b559babf3734a21713608300c1df71c5b5915d5ed"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-desktop-interact",
+    "title": "앱 조작 조각",
+    "path": "skills/snc-desktop-interact/SKILL.md",
+    "sha256": "3a1e0fd81b58c6acd5d6a29d13faf51c589498bc8674a87018216757898b9001"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-desktop-verify",
+    "title": "화면 결과 검증",
+    "path": "skills/snc-desktop-verify/SKILL.md",
+    "sha256": "41f5216b670509ca77292d2f02f32cf61e246332867c18f0daa639af02267148"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-desktop-recovery",
+    "title": "UI 실패 복구",
+    "path": "skills/snc-desktop-recovery/SKILL.md",
+    "sha256": "b37e0130925d9b2a75903716c87e70952166f774ddae762b80ce71076c207cc0"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-browser-e2e",
+    "title": "Playwright E2E 검증",
+    "path": "skills/snc-browser-e2e/SKILL.md",
+    "sha256": "dd71be65ae97c84a9195abceb2df0831dc771de5faa69ebebcd271497c1ee224"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-knowledge-recall",
+    "title": "지식 검색 조각",
+    "path": "skills/snc-knowledge-recall/SKILL.md",
+    "sha256": "1c24e57ea39a885aeb3e89abb90e6ec7daa24b037f9000bc8f49fdb4b4843a30"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-knowledge-update",
+    "title": "지식 갱신 조각",
+    "path": "skills/snc-knowledge-update/SKILL.md",
+    "sha256": "ec703c2ba605967f9e9ebfec07586900a6ef681ec55a72dc1dae21710a6ae57b"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-interpret-intent",
+    "title": "원문과 최신 정정 이해",
+    "path": "skills/snc-interpret-intent/SKILL.md",
+    "sha256": "5bc27870be93ffe83f9d4782a9e798ce7afe2e9b1382e8f2224cedbb156af066"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-intent-scope-guard",
+    "title": "현재 대상·범위·금지사항",
+    "path": "skills/snc-intent-scope-guard/SKILL.md",
+    "sha256": "d2bcaa207f6e6140e6c40d5f29ba2b0502f1617fe00a30f0434d4a090dd8e63d"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-specify-work",
+    "title": "요구·산출물·완료 기준",
+    "path": "skills/snc-specify-work/SKILL.md",
+    "sha256": "65c641061fae08d195f23a2da74c9f372568a85c699b38125874ab068c05026c"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-ui-input-routing",
+    "title": "상황별 화면 입력 선택",
+    "path": "skills/snc-ui-input-routing/SKILL.md",
+    "sha256": "4de4043ae85eaf3b420a5d6d49023e99f6ce777c9191f0f96ca72f138e292c49"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-memory-session",
+    "title": "작업 상태·세션 기억",
+    "path": "skills/snc-memory-session/SKILL.md",
+    "sha256": "a78eff642856cad548f7479832c2b48bd82d3cd5cf865c70ffca45ecb35804c7"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-memory-curation",
+    "title": "현재 작업의 기억 선별",
+    "path": "skills/snc-memory-curation/SKILL.md",
+    "sha256": "50b6d0ed868a7e9f64691c55ce0e27cd9db893c1801aa013e044c87f31807f76"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-knowledge-wiki",
+    "title": "용어·절차·검증 지식",
+    "path": "skills/snc-knowledge-wiki/SKILL.md",
+    "sha256": "6c26520790bd47d2eeb523266053375c1abbe3950173ba3190aab70d6a6c3ec7"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-semantic-cache",
+    "title": "캐시 적합성과 무효화",
+    "path": "skills/snc-semantic-cache/SKILL.md",
+    "sha256": "fd6b3da7f95c0873d14cefde5a37f8236b1856cb4cbbd33393e50660608df1f9"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-context-graph",
+    "title": "스킬·지식·코드 관계",
+    "path": "skills/snc-context-graph/SKILL.md",
+    "sha256": "4bc455ad760c46d28c9a1168ff88762e39139b5fc439c01d8ac40e066936a36d"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-code-relations",
+    "title": "파일·심볼·호출 관계",
+    "path": "skills/snc-code-relations/SKILL.md",
+    "sha256": "f09931036880955ce1d79e7b6ea1da21a6c42a2f04d240826f78e58062968869"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-context-headroom",
+    "title": "지시를 보존한 요청 압축",
+    "path": "skills/snc-context-headroom/SKILL.md",
+    "sha256": "361be36b60a17cbe78888ae2a2d1cc6aa8dc0d0c9fb217383a69d7d12262b504"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-request-control",
+    "title": "모델 요청 예산·한도",
+    "path": "skills/snc-request-control/SKILL.md",
+    "sha256": "be162a930386377a95476702749e37174b471958d01ae963e67c6cdc9bc5aa2a"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-work-orchestration",
+    "title": "의존 관계와 실행 계획",
+    "path": "skills/snc-work-orchestration/SKILL.md",
+    "sha256": "e6ad44f1e58bddcdcaec324ee9a335079496e4362d3b2ecf339137abed921163"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-requirement-context",
+    "title": "요구와 프로젝트 문맥 연결",
+    "path": "skills/snc-requirement-context/SKILL.md",
+    "sha256": "6e1876d4bf5e63137da000b7985d99cdd3c6ed6e88dc0e0c1a91a2f784bf1303"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-execution-adapter",
+    "title": "기존 실행기와 결과 연결",
+    "path": "skills/snc-execution-adapter/SKILL.md",
+    "sha256": "90813b61f33324e190fb822e2c14fc6998dcc25d2a5b114587087ea73f044d77"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-task-observer",
+    "title": "계획 대비 진행·실패 관찰",
+    "path": "skills/snc-task-observer/SKILL.md",
+    "sha256": "5c56c9c9837af9a2c4ed935a12212d73090bb53435873a267a94e5ee65e6476e"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-positive-review",
+    "title": "충족한 요구와 장점 검토",
+    "path": "skills/snc-positive-review/SKILL.md",
+    "sha256": "eafd797dc14a16dc8ce7fec1c8e7ed6856d72e232900bdaadfb009c1171de170"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-negative-review",
+    "title": "누락·반례·범위 이탈 검토",
+    "path": "skills/snc-negative-review/SKILL.md",
+    "sha256": "9101e0a72c924d7cd8d7147b84dd8f9a8a29543111b76a3b4def9259be3409da"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-repair-iteration",
+    "title": "실패 수정과 재검증",
+    "path": "skills/snc-repair-iteration/SKILL.md",
+    "sha256": "144e2dcc1e462193f4a574acf62a85ab1ee68594a74aeaf65c17cbd83a89d181"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-evidence-quality",
+    "title": "주장과 실제 근거 확인",
+    "path": "skills/snc-evidence-quality/SKILL.md",
+    "sha256": "5755b0dd30fac2e34c885fe3e4e688dbe515c9c05659bb95576ceaa61c7b20b4"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-delivery-verification",
+    "title": "산출물과 전달 조건 검증",
+    "path": "skills/snc-delivery-verification/SKILL.md",
+    "sha256": "5674bd7ad8bd77848d0c3711ba7d206fc92434d9e720a199cd9b3e714b018070"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-delivery-proof",
+    "title": "요구별 완료·미완료와 종료",
+    "path": "skills/snc-delivery-proof/SKILL.md",
+    "sha256": "3141105dbc9df6bb269bb9ffec8c0b59904b55fed26fe703b839baf5ba817bfc"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-development-security",
+    "title": "서버 권한·데이터 보호",
+    "path": "skills/snc-development-security/SKILL.md",
+    "sha256": "b5756ef554ad63a292b2b3cbeb94f2195b0117f80124cc604905371b1ed75db6"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-development-data-change",
+    "title": "스키마 변경·데이터 이행",
+    "path": "skills/snc-development-data-change/SKILL.md",
+    "sha256": "a87cef6de350b7d2d2903d9de202af3596625e833720e1488179c755af899a65"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-development-observability",
+    "title": "운영 관측·장애 진단",
+    "path": "skills/snc-development-observability/SKILL.md",
+    "sha256": "6928b0b6edb7d4e97e8e588d45946fdfa30a2dfe2c50f8fac83037fcbdaae762"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-code-concurrency",
+    "title": "동시성·원자성 점검",
+    "path": "skills/snc-code-concurrency/SKILL.md",
+    "sha256": "7e0aa847842ff324b22fd2f3256cb576d96406766bf25e9921c1a41a83719dc2"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-code-performance",
+    "title": "코드·쿼리 성능 분석",
+    "path": "skills/snc-code-performance/SKILL.md",
+    "sha256": "80c08db5171e6ef462518ed0475c29c56a8ba5c53249a735e4dde95e9ad33c21"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-code-dependency-security",
+    "title": "의존성·공급망 점검",
+    "path": "skills/snc-code-dependency-security/SKILL.md",
+    "sha256": "0df5bad21f24d268f9856ef7968e7f57c679523c305517eec86b88b8e3016f9d"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-testing-security",
+    "title": "권한·경계 실패 검증",
+    "path": "skills/snc-testing-security/SKILL.md",
+    "sha256": "1e70741373836eb0d72415e478b2578b37de604c7f1485c29f433eed13aac2c7"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-testing-accessibility",
+    "title": "접근성·키보드 검증",
+    "path": "skills/snc-testing-accessibility/SKILL.md",
+    "sha256": "2a37d761f2a1a3c9f4a2289bf2bd89efbdd04c60468d4f6221e549ba16967879"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-testing-performance",
+    "title": "성능·부하 검증",
+    "path": "skills/snc-testing-performance/SKILL.md",
+    "sha256": "7324c04f321d3d71d9dc1ea9a8f17011984d0ffa5bee28b88721f2196921c288"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-esh-control-verification",
+    "title": "위험 통제대책 확인",
+    "path": "skills/snc-esh-control-verification/SKILL.md",
+    "sha256": "cc20f93530178adc0aa9817b732c1e9d847396679fc81cf47ef1a3d1e5c7dfee"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-esh-incident",
+    "title": "사고·아차사고 흐름",
+    "path": "skills/snc-esh-incident/SKILL.md",
+    "sha256": "271a249fbacb08f97b16f42e5a73c12ceabe185ec96d6546b97a4592b861e0a8"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-esh-obligations",
+    "title": "ESH 적용 기준 확인",
+    "path": "skills/snc-esh-obligations/SKILL.md",
+    "sha256": "25a8e8e94bbff35baf741d4eedd4783893d45924a42a498c05f50350b2fc07b7"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-erp-master-data",
+    "title": "ERP 기준정보 정합성",
+    "path": "skills/snc-erp-master-data/SKILL.md",
+    "sha256": "218c8091ff9d2423ecf527f7703b16239395ab5152783cd79a6d735b352414a0"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-erp-transaction-boundary",
+    "title": "ERP 커밋·부분 성공",
+    "path": "skills/snc-erp-transaction-boundary/SKILL.md",
+    "sha256": "880e348163ad5b2c09fd59df6dbdbcd3e5a9642605f521fb5f622e9226fd2e2a"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-erp-access-segregation",
+    "title": "ERP 권한·직무 분리",
+    "path": "skills/snc-erp-access-segregation/SKILL.md",
+    "sha256": "13ecdd4bfb7445a85da02134ebd67f3ff86b44c33677b6fe68ee6bcda0c05015"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-operations-monitoring-baseline",
+    "title": "모니터링 범위·기준선",
+    "path": "skills/snc-operations-monitoring-baseline/SKILL.md",
+    "sha256": "5d1cefd019d99c1947c9854945eabcbce64224fc9e9b268a6658067d0098597f"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-operations-signal-correlation",
+    "title": "메트릭·로그·트레이스 대조",
+    "path": "skills/snc-operations-signal-correlation/SKILL.md",
+    "sha256": "fed26bf2bea0cd37a0cdc97fa7baff14c337e70cb5485e4a4e01312b7d77d136"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-operations-incident-triage",
+    "title": "경보 분류·영향 평가",
+    "path": "skills/snc-operations-incident-triage/SKILL.md",
+    "sha256": "8a304cf67a91c93b7e9075626b612900d9a4934ca807095da385279c75ee3914"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-operations-root-cause",
+    "title": "장애 원인 분석·재현",
+    "path": "skills/snc-operations-root-cause/SKILL.md",
+    "sha256": "729060fc5fe66f60e101d38cf961fd9e9aa1b8b6516b427ab757ebc69ab59ec0"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-operations-controlled-remediation",
+    "title": "원인 수정·되돌리기",
+    "path": "skills/snc-operations-controlled-remediation/SKILL.md",
+    "sha256": "1827c3a5b0a7fac45ffb87250d989d1a5197802c771f1522232a7081c8d67bf8"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-operations-recovery-verification",
+    "title": "복구 확인·독립 회귀 검증",
+    "path": "skills/snc-operations-recovery-verification/SKILL.md",
+    "sha256": "b79086fc91c1aaeff42f8e77b2639d0a7be5304e7e178e57480e9b738cf3b22d"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-operations-incident-follow-up",
+    "title": "재발 방지·운영 인계",
+    "path": "skills/snc-operations-incident-follow-up/SKILL.md",
+    "sha256": "4ffb04a848cc2b815d2133e571418b856a4f286d6c53831299d2e1bf3012e5a0"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-development-nexus-repository",
+    "title": "Nexus 저장소·산출물 검증",
+    "path": "skills/snc-development-nexus-repository/SKILL.md",
+    "sha256": "625a45879ba67231ee48ade2150cd43ef7f768c76d06abe4f1564705b03724eb"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-code-merge-conflict",
+    "title": "Merge · Git 충돌 해결",
+    "path": "skills/snc-code-merge-conflict/SKILL.md",
+    "sha256": "59bb9e21ff3e4a1ce2dcadff0085b3546223fdd88c8af24e4cabe16aeee56d20"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-operations-log-cache",
+    "title": "로그 캐시 관리",
+    "path": "skills/snc-operations-log-cache/SKILL.md",
+    "sha256": "dd288ca01dfff6e4413f6af202bd08bc4332b54874805b2af9c8b915e3bc127b"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-engineering-start",
+    "title": "목표·변경 범위 합의",
+    "path": "skills/snc-engineering-start/SKILL.md",
+    "sha256": "ca067fbdd797575fda9fe8201f87241d7bee372edb2f8b34ddb55d7a139bdef3"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-engineering-spec",
+    "title": "요구사항 명세·G1 승인",
+    "path": "skills/snc-engineering-spec/SKILL.md",
+    "sha256": "53af61917d772a988fb82e610bd736567d9da7ba3357a3dc3209560bf926ca15"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-engineering-design",
+    "title": "설계 비교·G3 승인",
+    "path": "skills/snc-engineering-design/SKILL.md",
+    "sha256": "314714c24e1694a70b6dde47277bd2aa245389f5532c0c0d64e98bc2763b519e"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-engineering-harness",
+    "title": "검증 환경·하네스 준비",
+    "path": "skills/snc-engineering-harness/SKILL.md",
+    "sha256": "ee3126cdeabb24b4f24ad557de903efe69577b4dd41f89a3cac88b5afaeb3b3e"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-engineering-build-loop",
+    "title": "기능별 구현·독립 재검증",
+    "path": "skills/snc-engineering-build-loop/SKILL.md",
+    "sha256": "37d9129c390b60805bd712f44c941caca63043b2d2413f5dbd0520a0548377aa"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-engineering-review",
+    "title": "전체 회귀·독립 리뷰",
+    "path": "skills/snc-engineering-review/SKILL.md",
+    "sha256": "c147c5cc2b386bdb882a96d84a5ee4417a57ec2eb7de6efbaa304a4a5f79e4f6"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-engineering-proof",
+    "title": "검증 증적·G6 승인",
+    "path": "skills/snc-engineering-proof/SKILL.md",
+    "sha256": "266f4f1575727437f3a4025e003723f0a31ae25a780137f13959a2bab2e1698d"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-engineering-bugfix",
+    "title": "결함 재현·원인 수정",
+    "path": "skills/snc-engineering-bugfix/SKILL.md",
+    "sha256": "e54e0c81b33d2090beff73ae56e3a164c4e9a71613edbcad793e4069806e4abb"
+  },
+  {
+    "kind": "skill",
+    "id": "snc-engineering-retro",
+    "title": "방법론 회고·개선 제안",
+    "path": "skills/snc-engineering-retro/SKILL.md",
+    "sha256": "48f190ab72a90d3c820a01e50d840343a529ea061b194567495ad654a5865daa"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-code-authorization",
+    "title": "매 요청의 객체별 권한 검사",
+    "path": "wiki/code/authorization.md",
+    "sha256": "c25dbc98015d092a4240aa62013ed2ee45f8b3db566bf91423db226d726dec79"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-guide-code-concurrency",
+    "title": "동시성·원자성 점검 설계·검증 기준",
+    "path": "wiki/code/concurrency-quality-guide.md",
+    "sha256": "cee771fc7ec729d0380c2f4b0b4e9f743953ec171aa8c40cb7704c0a508a088b"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-guide-code-dependency-security",
+    "title": "의존성·공급망 점검 설계·검증 기준",
+    "path": "wiki/code/dependency-security-quality-guide.md",
+    "sha256": "8a34adffb4f10e7c676ae1cdaadc7b74a95ab54e0228e4edfaeb44b7e791d221"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-code-errors",
+    "title": "API 오류와 복구 가능성",
+    "path": "wiki/code/errors.md",
+    "sha256": "0022f33c8b48d981c72d8325560c6b6e657963b1f13418f50cd97d7fdbe59168"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-code-observability",
+    "title": "원인 추적과 비밀 없는 로그",
+    "path": "wiki/code/observability.md",
+    "sha256": "3510ac6273d45ac3876e31bae1f414807af26f7623599295e13bcbad9fc3b9a5"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-code-outbox",
+    "title": "동기화 Outbox와 재개",
+    "path": "wiki/code/outbox.md",
+    "sha256": "7d38f98ac58059eb975d083b73452da78f00c99bec3a628915132a8c0b755324"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-code-paths",
+    "title": "파일 경로와 자료 범위",
+    "path": "wiki/code/paths.md",
+    "sha256": "4f3987c8e47232073d4547304d842b0343c91642f70576b072980ed818e76687"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-guide-code-performance",
+    "title": "코드·쿼리 성능 분석 설계·검증 기준",
+    "path": "wiki/code/performance-quality-guide.md",
+    "sha256": "8e37e7abb50ff4aa72fb9a8e1b1f1852314677c480ce5eacd04a3a6f9f82e48f"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-code-refactoring",
+    "title": "외부 계약을 보존하는 구조 변경",
+    "path": "wiki/code/refactoring.md",
+    "sha256": "47e27e031c396e126f24268581480eb014f6378233354682eb099c2d599315ad"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-code-transactions",
+    "title": "저장 원자성과 부분 실패",
+    "path": "wiki/code/transactions.md",
+    "sha256": "830402eea05d3ed4f9d49a6b604fbf5c4c6bbf902a91ecab3931986be19d6403"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-code-validation",
+    "title": "입력의 형식·범위·의미 검증",
+    "path": "wiki/code/validation.md",
+    "sha256": "214ba4eb980f3bf9968ffbed58e13ed9584ff2d75d6ffb48bcb88fccd8044c43"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-desktop-delivery-unknown",
+    "title": "입력 전달 불명과 중복 방지",
+    "path": "wiki/desktop/delivery-unknown.md",
+    "sha256": "ab38abc2fb49be5f21b39b842c7493073f62483d09556571243ecb944b152840"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-desktop-evidence-privacy",
+    "title": "Desktop 증거의 저장 범위",
+    "path": "wiki/desktop/evidence-privacy.md",
+    "sha256": "499d9c95fdaca37509c233199e5e470e2b63f351f31081c76a18aaf4436c8a39"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-desktop-file-dialogs",
+    "title": "파일 선택과 저장 결과",
+    "path": "wiki/desktop/file-dialogs.md",
+    "sha256": "a1ae03320f75fba5f0b56132aaac2ce3b64ff9e5c147d8a22225d5b10a969130"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-desktop-focus-keyboard",
+    "title": "창에 바인딩한 키보드 입력",
+    "path": "wiki/desktop/focus-keyboard.md",
+    "sha256": "103d046c30936ab96c0a7b2d830cd08df0e855b1409d79c8ff2556e1e9b4d361"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-desktop-render-review",
+    "title": "문서·화면의 실제 렌더 검토",
+    "path": "wiki/desktop/render-review.md",
+    "sha256": "27c0ad536486539cd4093da5cbd228382bbbe071ce81bfe753e98165312aeb89"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-desktop-semantic-actions",
+    "title": "접근성 기반 앱 조작",
+    "path": "wiki/desktop/semantic-actions.md",
+    "sha256": "5dfd5799d168f3a3d42240d9a150b6715b604346ad7534a30aba5e786d2dd867"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-desktop-stale-references",
+    "title": "오래된 UI 참조와 재관측",
+    "path": "wiki/desktop/stale-references.md",
+    "sha256": "b42eea86e64f4d6c27069fcafdd243289e79f68f7b4cdbc0c21ceceb2956f93e"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-desktop-target-identity",
+    "title": "대상 앱·창·문서 식별",
+    "path": "wiki/desktop/target-identity.md",
+    "sha256": "972b673ba21991f38abc86f89ec6a5947ed491502ac372305f08f4930fd2baa1"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-development-acceptance",
+    "title": "인수 조건과 업무 경계",
+    "path": "wiki/development/acceptance.md",
+    "sha256": "e14d3eceb402d106be15686c5b754bf3dd6642488a3e0809966f1acb7175b93f"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-development-accessibility",
+    "title": "키보드와 상태 전달",
+    "path": "wiki/development/accessibility.md",
+    "sha256": "cb205931f67f2021ae8ef7eb9f8272aae184e3d90d87f93552b0aebcbb9d1901"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-development-boundaries",
+    "title": "화면·API·저장소의 책임 경계",
+    "path": "wiki/development/boundaries.md",
+    "sha256": "f4ac0f207472b1bb7e49fde732309fa4ba12ab3c384b89ea52c165638f1e2b6b"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-development-concurrency",
+    "title": "동시 수정과 버전 충돌",
+    "path": "wiki/development/concurrency.md",
+    "sha256": "0e66e04205dccfe8212cca7d3edf2900dce0d4e3e01cb2f206d2418b8b1ae867"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-guide-development-data-change",
+    "title": "스키마 변경·데이터 이행 설계·검증 기준",
+    "path": "wiki/development/data-change-quality-guide.md",
+    "sha256": "ef448ffbfe32963818404b5fae96e1d4e38f5915bf655aafc752074a0ace7c1c"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-development-forms",
+    "title": "업무 폼과 오류 복구",
+    "path": "wiki/development/forms.md",
+    "sha256": "b9b12e12c537f34b5efdaf39f6e74de27f632f390b253cb45fe82f0e57824bb9"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-development-handoff",
+    "title": "재현 가능한 개발 인계",
+    "path": "wiki/development/handoff.md",
+    "sha256": "ec1d43f5013167d3956fba225fab95fbf46bce1d955bc217e3e2f91901a70718"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-nexus-repository",
+    "title": "Nexus Repository 의존성·산출물 검증",
+    "path": "wiki/development/nexus-repository.md",
+    "sha256": "443c570bf86859ae7580f7282cb64504fcc599d8f6111daab5fd1770d67b3788"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-guide-development-observability",
+    "title": "운영 관측·장애 진단 설계·검증 기준",
+    "path": "wiki/development/observability-quality-guide.md",
+    "sha256": "28df3cb3ec12097a4f5f365b622f710474666e575fc3ca8c7e080a86983e77c9"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-pdf-report-layout",
+    "title": "SNC PDF 양식의 정보 계층과 출력 검증",
+    "path": "wiki/development/pdf-report-layout.md",
+    "sha256": "221e9a3e20af156cfddb991512ba3d41e298cec1675ab5b8ee7d4af5b70cd7f5"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-development-responsive",
+    "title": "반응형 업무 화면",
+    "path": "wiki/development/responsive.md",
+    "sha256": "8f52a82da6d6ad4a04c119a2ecf0bb4862f2ff169a276c8fa4e8d926a4e85eda"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-guide-development-security",
+    "title": "서버 권한·데이터 보호 설계·검증 기준",
+    "path": "wiki/development/security-quality-guide.md",
+    "sha256": "f714187291072238a93ec5bca4a7c493c6f52c63a1556892a51a287852c15264"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-development-timezones",
+    "title": "업무 시각과 시간대",
+    "path": "wiki/development/timezones.md",
+    "sha256": "e6bbcc18d13a372298ad11e8dccff605a68a02abf52eda723eb6b3a173f1ad8a"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-guide-erp-access-segregation",
+    "title": "ERP 권한·직무 분리 설계·검증 기준",
+    "path": "wiki/erp/access-segregation-quality-guide.md",
+    "sha256": "f072ce2a2144f326ecb10a38ddc1eadc96785f539c90bdda9f765eff8e80dd96"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-erp-batch-boundaries",
+    "title": "배치·부분 실패와 원자성",
+    "path": "wiki/erp/batch-boundaries.md",
+    "sha256": "8dff43d3bab1edcbdca700ce379e30e3204e452998a477f53690cd2d9f23088f"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-erp-business-keys",
+    "title": "ERP 업무 키와 상관관계",
+    "path": "wiki/erp/business-keys.md",
+    "sha256": "5e4c6c33bd39e7b493c3887832d9e04c33fe41a4b3749b6adf4d2cefd76d01d2"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-erp-codes-units",
+    "title": "기준 코드와 단위 매핑",
+    "path": "wiki/erp/codes-units.md",
+    "sha256": "921e37af329665ec2ce922f825e09772880674d400ed8970d01baa2aaa9a3bbb"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-erp-decimal-money",
+    "title": "통화·수량과 소수점 정밀도",
+    "path": "wiki/erp/decimal-money.md",
+    "sha256": "ccf0e7c253b553ec4af983b14ab84ed7045fdc4dd366ab1542147522bc50c208"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-erp-idempotent-posting",
+    "title": "중복 기표 방지와 결과 불명",
+    "path": "wiki/erp/idempotent-posting.md",
+    "sha256": "9c053e22bdfb66226014628b76060d476ed96563a871f9374bf4620b25fd7902"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-guide-erp-master-data",
+    "title": "ERP 기준정보 정합성 설계·검증 기준",
+    "path": "wiki/erp/master-data-quality-guide.md",
+    "sha256": "36c9b9b5333517bd413317bbc12dba52ecbd7496d0d908b23bc382236e83b627"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-erp-odata-etag",
+    "title": "OData ETag와 조건부 변경",
+    "path": "wiki/erp/odata-etag.md",
+    "sha256": "a8e383c2a2bcc4425c412c181023f16002b410f59161e1f22d5a92f0fdc11c57"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-erp-reconciliation-window",
+    "title": "마감 시각과 정합성 대사",
+    "path": "wiki/erp/reconciliation-window.md",
+    "sha256": "8faef0ad27fb141883264083362e8a6b6c896b57a6441699730c81b1dc19739d"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-erp-reversal",
+    "title": "취소·역분개와 원본 연결",
+    "path": "wiki/erp/reversal.md",
+    "sha256": "ab5a57c75759023018c0dfd8d09ba566ccf5c858f7b73d12facf9a15b009f8f0"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-guide-erp-transaction-boundary",
+    "title": "ERP 커밋·부분 성공 설계·검증 기준",
+    "path": "wiki/erp/transaction-boundary-quality-guide.md",
+    "sha256": "aaa5a8a436cdc7f5ced80038c749cad2d6e781d1a0c9bfa39ecbf76d5e2e11f7"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-esh-attachments",
+    "title": "현장 증적 첨부의 권한과 버전",
+    "path": "wiki/esh/attachments.md",
+    "sha256": "4b3298cb4b810005f72d0e1fdd46051049f18d53a2abef3084e0a094ccc316af"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-esh-audit-trail",
+    "title": "ESH 정정과 원본 감사 기록",
+    "path": "wiki/esh/audit-trail.md",
+    "sha256": "270f8775f47c0a2260f91b1eb1bc9071ba243056e1bade0097a8daf3ca9d9a4d"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-esh-confined-space",
+    "title": "밀폐공간 작업의 조건 기록",
+    "path": "wiki/esh/confined-space.md",
+    "sha256": "702f49a66b3de97c18194953c11da006171aab82d5daa2e4236a4d1eae734a10"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-guide-esh-control-verification",
+    "title": "위험 통제대책 확인 설계·검증 기준",
+    "path": "wiki/esh/control-verification-quality-guide.md",
+    "sha256": "d11af1c60943df5e47c7d9b30b92c06a3bd31d0312870fa684465850d71a2df4"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-esh-energy-isolation",
+    "title": "위험 에너지 차단 기록",
+    "path": "wiki/esh/energy-isolation.md",
+    "sha256": "d74d1cecff8cadd0c314cd0d9bbaba8202ada2ec2ebdb401d45211fd1be16356"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-guide-esh-incident",
+    "title": "사고·아차사고 흐름 설계·검증 기준",
+    "path": "wiki/esh/incident-quality-guide.md",
+    "sha256": "fe600252bb960b17c62744f8c87a002e6172e66d6e3d245e2a8f1f920f0fdbc3"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-esh-jha-model",
+    "title": "작업 단계별 위험과 대책 연결",
+    "path": "wiki/esh/jha-model.md",
+    "sha256": "c1a4038e06c1119a713b925b48aac1b2fcc196f5e1e2791380fcb126574acbbf"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-guide-esh-obligations",
+    "title": "ESH 적용 기준 확인 설계·검증 기준",
+    "path": "wiki/esh/obligations-quality-guide.md",
+    "sha256": "6cfbe47b1bc449c8a1de49b68036c84423171a9c44e2e1de5e3912ec25f0d4df"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-esh-permit-expiry",
+    "title": "허가 유효기간과 시간 경계",
+    "path": "wiki/esh/permit-expiry.md",
+    "sha256": "61f093f80948041ccf63f409f59d417ab916ba8a97ab0c2c342f329af34628f5"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-esh-permit-model",
+    "title": "작업허가 데이터와 승인 경계",
+    "path": "wiki/esh/permit-model.md",
+    "sha256": "08f693738fb271989fceb03e4b2ebe130477f6078dae3663c19285811ff28cf4"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-esh-stop-resume",
+    "title": "작업 중지와 재개 조건",
+    "path": "wiki/esh/stop-resume.md",
+    "sha256": "add1ec405dc2c49fa1509598f04500db04292c62e1cdbe79ffb1c9fe0fbf399c"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-openviking-backup-portability",
+    "title": "원본·runtime·벡터의 백업과 이동",
+    "path": "wiki/openviking/backup-portability.md",
+    "sha256": "b2ddfbb688c6cafff7a2efaeb0354e98a86c187850c9845ebc75e372b24f32a7"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-openviking-explicit-graph",
+    "title": "근거가 있는 관계 그래프",
+    "path": "wiki/openviking/explicit-graph.md",
+    "sha256": "44e81d59d4f9a879e04d98ca54213c55c4556056a21afd289a5511be6e7ec025"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-openviking-health-readiness",
+    "title": "서버 설치·생존·준비·조회 구분",
+    "path": "wiki/openviking/health-readiness.md",
+    "sha256": "4e6dcf5e221c0a0ed48d217e26c33a35dee63ea1479c1ba7073b8d311ce33b0c"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-openviking-local-embedding",
+    "title": "API 키 없는 로컬 임베딩",
+    "path": "wiki/openviking/local-embedding.md",
+    "sha256": "043c894706c2b5146c3db6891cd63d6e8ef25289f61b4fd101b8592ef9e4825d"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-openviking-snapshot-history",
+    "title": "업무 그래프의 시점별 스냅샷",
+    "path": "wiki/openviking/snapshot-history.md",
+    "sha256": "12e6cdb346eb1f5143c56fd57ce4247ac700c60f7ae97845cc3c360d6b9c814a"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-openviking-sync-recovery",
+    "title": "동기화 체크포인트와 오류 재개",
+    "path": "wiki/openviking/sync-recovery.md",
+    "sha256": "6bc794a0fd819373a8fb622d95de62e523dac8bf2a519040720038c3c26fa41e"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-openviking-upload-protocol",
+    "title": "원격 경로 대신 실제 파일 업로드",
+    "path": "wiki/openviking/upload-protocol.md",
+    "sha256": "ad21ed0666a213358d03a40196661421d2fc9d14d8965263b3a9994b22a33e90"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-openviking-vectors-only",
+    "title": "벡터 처리와 생성 요약의 구분",
+    "path": "wiki/openviking/vectors-only.md",
+    "sha256": "23db591d829b0d351df375ff0c1c496d05a0fd4219b7d9e9aa37d3cf86015194"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-openviking-viking-uri",
+    "title": "프로필별 Viking URI와 저장 경로",
+    "path": "wiki/openviking/viking-uri.md",
+    "sha256": "913525ca51e367733167907d2558eae63cce9d77cc5f07230782c95897e19ea9"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-monitoring-incident-response",
+    "title": "서비스 모니터링·장애 개선 검증 기준",
+    "path": "wiki/operations/monitoring-incident-response.md",
+    "sha256": "e44465e3d2edf11a04f3fb025eeb3c628ec5a3bb8b6207f1efea7a7ca4b0cbdb"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-engineering-methodology",
+    "title": "SNC 방법론으로 프로젝트 수행하기",
+    "path": "wiki/snc/snc-engineering-methodology.md",
+    "sha256": "eb3daca184d95ab02a3b2758bfd65f547223fad8cc4232fcce9f3a1ac369b991"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-testing-accessibility-checks",
+    "title": "자동 접근성 검사와 수동 확인",
+    "path": "wiki/testing/accessibility-checks.md",
+    "sha256": "8647d5b383c1bf6b1b6db22a38717928ce7476a66b91c742dcf000ac11952ab7"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-guide-testing-accessibility",
+    "title": "접근성·키보드 검증 설계·검증 기준",
+    "path": "wiki/testing/accessibility-quality-guide.md",
+    "sha256": "26a0a58042f08a2a7580cef67879614f0575212004c862d28fc1809da95b657b"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-testing-assertions",
+    "title": "최종 상태를 기다리는 검증",
+    "path": "wiki/testing/assertions.md",
+    "sha256": "b33548805efa65407545d6fa5db7e9edd56ba45e8fd5091de3290bd732839cd8"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-testing-evidence-records",
+    "title": "검증 근거의 버전과 보존",
+    "path": "wiki/testing/evidence-records.md",
+    "sha256": "a20a0036bedf929ebf5b3a2ce662f309898dec2eb76e2a9d1c8fa4f1676654e3"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-testing-failure-injection",
+    "title": "실패 주입과 재처리 테스트",
+    "path": "wiki/testing/failure-injection.md",
+    "sha256": "f7308771ce7c8db5b870bbd2fa972cfa7e50849d0e2b68c9a686483ff64c2932"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-testing-isolation",
+    "title": "테스트 데이터와 실행 환경 격리",
+    "path": "wiki/testing/isolation.md",
+    "sha256": "b663212ef248d48e4cab84544ac133d8cc624f36c8da672cb84539e1fb00c559"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-testing-locators",
+    "title": "안정적인 UI 대상 선택",
+    "path": "wiki/testing/locators.md",
+    "sha256": "1482960c1bd4fdf8f5e20d7f6ab8a97521652a66dbd480e6b5553794039bf859"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-guide-testing-performance",
+    "title": "성능·부하 검증 설계·검증 기준",
+    "path": "wiki/testing/performance-quality-guide.md",
+    "sha256": "fbfa96afc254189141b2f0506b4accd20bbc322a4165fe6895a8a7643392ed04"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-testing-risk-based",
+    "title": "업무 위험 기반 테스트 설계",
+    "path": "wiki/testing/risk-based.md",
+    "sha256": "82b43690e81de28a3d1834a16073eed4fd06761dc273fadc21a160981eea6ad0"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-guide-testing-security",
+    "title": "권한·경계 실패 검증 설계·검증 기준",
+    "path": "wiki/testing/security-quality-guide.md",
+    "sha256": "bb1c3faa7c68dc40db65b5f2ce03b6bd54a4213567b774ba7781d7f7d9ec11a9"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-testing-state-machines",
+    "title": "상태 전이 행렬 테스트",
+    "path": "wiki/testing/state-machines.md",
+    "sha256": "5a8c84a61b46b577ba3b95a849708999ace28001d7a501f7ed7c9b6e4e7d9308"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-argo-cd-1-8-2-0",
+    "title": "Argo CD 1.8→2.0 버전별 전환·검증",
+    "path": "wiki/versions/argo/cd-1-8-2-0.md",
+    "sha256": "c812302b06604c06ecc4619681d75bbfdc422297283c4fbed615c7c0514a71bd"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-argo-cd-2-14-3-0",
+    "title": "Argo CD 2.14→3.0 버전별 전환·검증",
+    "path": "wiki/versions/argo/cd-2-14-3-0.md",
+    "sha256": "dfb267f500fa8b0e7bd81263023076a7dbe18011adc79ebc723ba09c86dcc6ac"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-argo-cd-2-x",
+    "title": "Argo CD 2.x 버전별 전환·검증",
+    "path": "wiki/versions/argo/cd-2-x.md",
+    "sha256": "bcde3180163d4765e0d0d1e7fc92ac4458e4ff943a488da4156fc038c431b51a"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-argo-cd-3-x",
+    "title": "Argo CD 3.x minor 버전별 전환·검증",
+    "path": "wiki/versions/argo/cd-3-x.md",
+    "sha256": "b0348ae081448f52e4525b9edf389508c6e5f131a18e65218b687fbd56b1dd76"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-argo-events-1-x",
+    "title": "Argo Events 1.x 버전별 전환·검증",
+    "path": "wiki/versions/argo/events-1-x.md",
+    "sha256": "2e4417f17feade364877d2c0c933fca5112490439c215cc9e9ef7d31a921c230"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-argo",
+    "title": "Argo 버전별 지식 목차·호환성",
+    "path": "wiki/versions/argo/index.md",
+    "sha256": "1c95db69cafce31825b9722e833cbdc5dab9678f920b41ff591b3f3a59e280e8"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-argo-rollouts-1-x",
+    "title": "Argo Rollouts 1.x 버전별 전환·검증",
+    "path": "wiki/versions/argo/rollouts-1-x.md",
+    "sha256": "ae927f0b6a6a892564eea7a80c5160db2a66d96e0856ba9346ecb6e7f442d9de"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-argo-workflows-3-x",
+    "title": "Argo Workflows 3.x 버전별 전환·검증",
+    "path": "wiki/versions/argo/workflows-3-x.md",
+    "sha256": "c699318cc10496d881d25268048a37dbd6982c2379ca777523c8b99f5e69e9b2"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-cncf-graduated",
+    "title": "CNCF Graduated 버전별 전환·검증",
+    "path": "wiki/versions/cncf/graduated.md",
+    "sha256": "f5ccb89ff3a86bf56b5cffb61488ecabd1173df9fca97c24f6c9f30e65892b5d"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-cncf-incubating",
+    "title": "CNCF Incubating 버전별 전환·검증",
+    "path": "wiki/versions/cncf/incubating.md",
+    "sha256": "c8620fb90f604e124800bfb8428df58ce5a15706fa396c8c3be3e38eeb897df6"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-cncf",
+    "title": "CNCF 버전별 지식 목차·호환성",
+    "path": "wiki/versions/cncf/index.md",
+    "sha256": "6f0631d6e4d4f1e31b0c8051175798f52d3230f2f9c20f86bb47f21ced7b7214"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-cncf-sandbox",
+    "title": "CNCF Sandbox 버전별 전환·검증",
+    "path": "wiki/versions/cncf/sandbox.md",
+    "sha256": "26e77644686ddf8ce16a4fe6e10c7a66918c829911e6c5626b2ae814a8247abf"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-cncf-supply-chain",
+    "title": "CNCF 공급망·프로젝트 선정 버전별 전환·검증",
+    "path": "wiki/versions/cncf/supply-chain.md",
+    "sha256": "df6499901146922fca4ec0b99cd8e1f15beabf50a1a791874fe1bfe168f4408f"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-compatibility",
+    "title": "SNC Java·Boot·Kubernetes·데이터 플랫폼 조합별 호환성 점검",
+    "path": "wiki/versions/compatibility-matrix.md",
+    "sha256": "ebff63e10c681239623894c4c64f8de2dd130c06f4da663f8198b204aa665e57"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-elasticsearch-6-x",
+    "title": "Elasticsearch 6.x 버전별 전환·검증",
+    "path": "wiki/versions/elasticsearch/6-x.md",
+    "sha256": "a0e4eb85a9881584f79a66c744ea94413ed7f4c2011c0d7670837887c02ee22a"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-elasticsearch-7-17",
+    "title": "Elasticsearch 7.17 버전별 전환·검증",
+    "path": "wiki/versions/elasticsearch/7-17.md",
+    "sha256": "bf4898c63f4d460a253cd56127cfbd2748e475ba98df76905988ef9efdf699ab"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-elasticsearch-8-0-8-17",
+    "title": "Elasticsearch 8.0–8.17 버전별 전환·검증",
+    "path": "wiki/versions/elasticsearch/8-0-8-17.md",
+    "sha256": "3641e2337d6ee6bd5105e8060a0665fcb087091e26f1181a655c20ff68c25e1b"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-elasticsearch-8-18-8-19",
+    "title": "Elasticsearch 8.18·8.19 버전별 전환·검증",
+    "path": "wiki/versions/elasticsearch/8-18-8-19.md",
+    "sha256": "c90387e2afdb3c903860d381bc7ec0b9751f8d51a45cf1cc0fa24cd47138890c"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-elasticsearch-9-x",
+    "title": "Elasticsearch 9.x 버전별 전환·검증",
+    "path": "wiki/versions/elasticsearch/9-x.md",
+    "sha256": "66c7771567f9bf7e86c4e7fc7bb7f2c3587d0096811845fa95bf747bdbb9a9d3"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-elasticsearch",
+    "title": "Elasticsearch 버전별 지식 목차·호환성",
+    "path": "wiki/versions/elasticsearch/index.md",
+    "sha256": "e007113cc0604ddee2e1b71d6bc24cfdcbd0c5b6f5759090fbcd88246dc3e7d4"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-fastapi-0-100",
+    "title": "FastAPI 0.100 버전별 전환·검증",
+    "path": "wiki/versions/fastapi/0-100.md",
+    "sha256": "12a2a9cf5fe6b086070f27f229eb44cc25491bb14b51c433ed1e5bab8976b7d8"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-fastapi-0-106-0-110",
+    "title": "FastAPI 0.106–0.110 버전별 전환·검증",
+    "path": "wiki/versions/fastapi/0-106-0-110.md",
+    "sha256": "a43932826167d5503aa4784c7825444ccfc07728af8067c23caf01d27413b727"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-fastapi-0-115",
+    "title": "FastAPI 0.115 계열 버전별 전환·검증",
+    "path": "wiki/versions/fastapi/0-115.md",
+    "sha256": "34bbf0b8c9ac140496ee955ed7095c03174885195e4c80e8f9c3bf4a01cdcb6d"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-fastapi-0-118-0-119",
+    "title": "FastAPI 0.118–0.119 버전별 전환·검증",
+    "path": "wiki/versions/fastapi/0-118-0-119.md",
+    "sha256": "e85803bc64e62119d18512ffab94cf5561a71a72252555b8da041a13325ed249"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-fastapi-0-120-0-163",
+    "title": "FastAPI 0.120–0.163 버전별 전환·검증",
+    "path": "wiki/versions/fastapi/0-120-0-163.md",
+    "sha256": "4f8bf71288596624c74a918fe359a6a03793c2cbf664406f97f597a75b1f27f2"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-fastapi",
+    "title": "FastAPI 버전별 지식 목차·호환성",
+    "path": "wiki/versions/fastapi/index.md",
+    "sha256": "b8f9503ca100ce629cce1a8008b3ffc7d3893ee46d970e5beab97cc2d7959081"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-fastapi-pre-0-100",
+    "title": "FastAPI 0.95–0.99 버전별 전환·검증",
+    "path": "wiki/versions/fastapi/pre-0-100.md",
+    "sha256": "d9a12a555a153bf1fa4a81968b65b2084c08c64e4d08353e59f9d51859761337"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-harbor-1-10",
+    "title": "Harbor 1.10 이전/계열 버전별 전환·검증",
+    "path": "wiki/versions/harbor/1-10.md",
+    "sha256": "0233cbb4eeedd9928af797f80de111b0fd78c774d1b4c4355274c1157da2a758"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-harbor-2-0-2-5",
+    "title": "Harbor 2.0–2.5 버전별 전환·검증",
+    "path": "wiki/versions/harbor/2-0-2-5.md",
+    "sha256": "44e6b2170cf45a50d2b4b6ac120b3d137ff8b436112170b30ced6ad25e050ab8"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-harbor-2-11-2-14",
+    "title": "Harbor 2.11–2.14 버전별 전환·검증",
+    "path": "wiki/versions/harbor/2-11-2-14.md",
+    "sha256": "896ce797322b289529704af641b764aaa2690cb5f6c99df86d96b0391cd50f79"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-harbor-2-6-2-8",
+    "title": "Harbor 2.6–2.8 버전별 전환·검증",
+    "path": "wiki/versions/harbor/2-6-2-8.md",
+    "sha256": "556f9b8d7e77837976c6552692546e5fe06cdc683b915eba4115d054d1d659c9"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-harbor-2-9-2-10",
+    "title": "Harbor 2.9–2.10 버전별 전환·검증",
+    "path": "wiki/versions/harbor/2-9-2-10.md",
+    "sha256": "6aceaa134150fba5778a4a1d53384c438861813d14ade25dd752d3a076e0c126"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-harbor",
+    "title": "Harbor 버전별 지식 목차·호환성",
+    "path": "wiki/versions/harbor/index.md",
+    "sha256": "55527cd06db20aa91f833295d0c4b7ed1148c7f36b1ffcaebed1081529913fc0"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-library",
+    "title": "SNC 기술별 버전 지식 총목차",
+    "path": "wiki/versions/index.md",
+    "sha256": "a0bbf08a39782fe2432dbbbfdf9be359e4b768eac397439e99716fb4fb0b05aa"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-java-11",
+    "title": "Java 11 LTS 버전별 전환·검증",
+    "path": "wiki/versions/java/11.md",
+    "sha256": "13d184af93b628ff8f72d48826edcc0fb0072349ba194353f7a742e6d007fe9e"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-java-12-16",
+    "title": "Java 12–16 버전별 전환·검증",
+    "path": "wiki/versions/java/12-16.md",
+    "sha256": "208f0c619b0b2a186d3691b795bf0daf427340009b1fc63ad9acd2c765aa6dea"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-java-17",
+    "title": "Java 17 LTS 버전별 전환·검증",
+    "path": "wiki/versions/java/17.md",
+    "sha256": "07245636a635fdfec333d70aeb9e01ea01da011358687162cd32ae7954b56c88"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-java-18-20",
+    "title": "Java 18–20 버전별 전환·검증",
+    "path": "wiki/versions/java/18-20.md",
+    "sha256": "64238e8d4d5b3c0a4a3267b73e4d17b905343f9508c90acfbfe2e7742d0c2727"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-java-21",
+    "title": "Java 21 LTS 버전별 전환·검증",
+    "path": "wiki/versions/java/21.md",
+    "sha256": "dfd506df7f9805ac47384a26f8738309c09b479e73881a84a9e67af1c3fbf2b2"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-java-22-24",
+    "title": "Java 22–24 버전별 전환·검증",
+    "path": "wiki/versions/java/22-24.md",
+    "sha256": "c68d910578a28775ec27c9d13bcd39880b588203210eddd3e9318c050afc1e56"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-java-25",
+    "title": "Java 25 LTS 버전별 전환·검증",
+    "path": "wiki/versions/java/25.md",
+    "sha256": "2f81ccc6a1d484f41884711c6606c1d451a2f62c1105e0b5707a8a511f9c812f"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-java-26-27",
+    "title": "Java 26–27 버전별 전환·검증",
+    "path": "wiki/versions/java/26-27.md",
+    "sha256": "939ec4c0293f82e746389a93b6d9ae95cf3a0a605917ebaf2f5beaffafba2b85"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-java-8",
+    "title": "Java 8 LTS 버전별 전환·검증",
+    "path": "wiki/versions/java/8.md",
+    "sha256": "531914577f7ed17e2689b8fd254f54ea3f02d3fc4f20a3aab640230e27e15c67"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-java-9-10",
+    "title": "Java 9–10 버전별 전환·검증",
+    "path": "wiki/versions/java/9-10.md",
+    "sha256": "8998923effde9f8961f8434b026601485c938704875de43781302a828a3c55dc"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-java",
+    "title": "Java 버전별 지식 목차·호환성",
+    "path": "wiki/versions/java/index.md",
+    "sha256": "9406f9a761ea442eeb11c79eaf90fc96787e14c741cfc967d36cb7412590294b"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-jenkins-current-lts",
+    "title": "Jenkins 후속 LTS·weekly 버전별 전환·검증",
+    "path": "wiki/versions/jenkins/current-lts.md",
+    "sha256": "a903f3cd21d9c7121acf842b5c8bbac1db856476fdb9c67150729ce80c362d17"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-jenkins",
+    "title": "Jenkins 버전별 지식 목차·호환성",
+    "path": "wiki/versions/jenkins/index.md",
+    "sha256": "f16a4ada6aa7ebbeaace9bfdb3e04f289dfc0144e7e7dc136924e15bf0b3f22c"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-jenkins-lts-2-361",
+    "title": "Jenkins 2.361.1 LTS 버전별 전환·검증",
+    "path": "wiki/versions/jenkins/lts-2-361.md",
+    "sha256": "00284cc0e872712bab907946eb0b138a5e8bf7d678708dc08b589456082fa991"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-jenkins-lts-2-426",
+    "title": "Jenkins 2.426.1 LTS 버전별 전환·검증",
+    "path": "wiki/versions/jenkins/lts-2-426.md",
+    "sha256": "514a15f082d759d960998c3eae36af1bb089c809762d8fdb1510ae4d7e78553c"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-jenkins-lts-2-479",
+    "title": "Jenkins 2.479.1 LTS 버전별 전환·검증",
+    "path": "wiki/versions/jenkins/lts-2-479.md",
+    "sha256": "a4b2cbb6caed1c4f6db3ae8293ac99f99444559a46ff4af781d78911ec3051b9"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-jenkins-lts-2-541",
+    "title": "Jenkins 2.541.1 LTS·Java 25 버전별 전환·검증",
+    "path": "wiki/versions/jenkins/lts-2-541.md",
+    "sha256": "4211b245ab92de127f7ab78c36ef117d0c117b97f418e5752b75cc91304f28e3"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-jenkins-lts-pre-2-361",
+    "title": "Jenkins 2.361 이전 LTS 버전별 전환·검증",
+    "path": "wiki/versions/jenkins/lts-pre-2-361.md",
+    "sha256": "2974eb0acb0a2a6589f3e191b26e8bdf89540abb7693bdea465aec63ed0e06a7"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-kubernetes-1-21-1-23",
+    "title": "Kubernetes 1.21–1.23 버전별 전환·검증",
+    "path": "wiki/versions/kubernetes/1-21-1-23.md",
+    "sha256": "882085c94f4a44f837efbad0c6ce262e342058f08049abe02b536612b52aa624"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-kubernetes-1-24",
+    "title": "Kubernetes 1.24 버전별 전환·검증",
+    "path": "wiki/versions/kubernetes/1-24.md",
+    "sha256": "754ec13b4f4ade862267f1dc81c58d6dcaeaf716b283e2f88773023914c389c1"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-kubernetes-1-25",
+    "title": "Kubernetes 1.25 버전별 전환·검증",
+    "path": "wiki/versions/kubernetes/1-25.md",
+    "sha256": "5501e7853929eeb875cec14711c288fcf12eb84c70050e25a512d920b79dd9cc"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-kubernetes-1-26-1-28",
+    "title": "Kubernetes 1.26–1.28 버전별 전환·검증",
+    "path": "wiki/versions/kubernetes/1-26-1-28.md",
+    "sha256": "f8a67855120248f438e195dffe7f692d68aa6a5ff6bef8e2aae94dd1046afb4e"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-kubernetes-1-29-1-31",
+    "title": "Kubernetes 1.29–1.31 버전별 전환·검증",
+    "path": "wiki/versions/kubernetes/1-29-1-31.md",
+    "sha256": "59e0bdf509a43b88e99f4db1eaf5a7a34412aac44a2b5d7f9fc912ba2d4b196a"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-kubernetes-1-32-1-34",
+    "title": "Kubernetes 1.32–1.34 버전별 전환·검증",
+    "path": "wiki/versions/kubernetes/1-32-1-34.md",
+    "sha256": "7ac099d6b557240eec8e978aad89380d900a63f928af9460c1f42431522e4a35"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-kubernetes-1-35-1-36",
+    "title": "Kubernetes 1.35–1.36 버전별 전환·검증",
+    "path": "wiki/versions/kubernetes/1-35-1-36.md",
+    "sha256": "0af42ab3fbbaab5a362a3339e7f8bd47ffc6dff53c95e1248553572200277271"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-kubernetes-1-37",
+    "title": "Kubernetes 1.37 버전별 전환·검증",
+    "path": "wiki/versions/kubernetes/1-37.md",
+    "sha256": "7625617f169ed3f9b5ae3103b430d6f83802952ddbb4e5f769dd03372e4e763a"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-kubernetes",
+    "title": "Kubernetes 버전별 지식 목차·호환성",
+    "path": "wiki/versions/kubernetes/index.md",
+    "sha256": "4d632106c5e5d996e89f28774e3ca74d49224b593f613a6df67863ce0817f4cf"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-loki-2-7-2-8",
+    "title": "Grafana Loki 2.7–2.8 버전별 전환·검증",
+    "path": "wiki/versions/loki/2-7-2-8.md",
+    "sha256": "e5a0c68b588a502607e86aadaf9ea4eac26a5c16e926858eff774436191a16c9"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-loki-2-9",
+    "title": "Grafana Loki 2.9 버전별 전환·검증",
+    "path": "wiki/versions/loki/2-9.md",
+    "sha256": "be52605e49b4d754fc73721919e99258cd5ce37f355fa575149e6d83d931b855"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-loki-3-0",
+    "title": "Grafana Loki 3.0 버전별 전환·검증",
+    "path": "wiki/versions/loki/3-0.md",
+    "sha256": "409f82e8de115651e831da99be3cc54c8dd997507f743e973f44a64904c954b0"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-loki-3-x",
+    "title": "Grafana Loki 3.1 이후 3.x 버전별 전환·검증",
+    "path": "wiki/versions/loki/3-x.md",
+    "sha256": "dea9ce8bb0ba91789b21c6f6b0771c2ec64aa2efb67821e89944ba44bcc7cdcf"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-loki-collectors",
+    "title": "Grafana Loki Collector 전환 버전별 전환·검증",
+    "path": "wiki/versions/loki/collectors.md",
+    "sha256": "12c241ef9e735e5ca2d09158df215137d4c227666b19658fad312cfdf2a47cdd"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-loki",
+    "title": "Grafana Loki 버전별 지식 목차·호환성",
+    "path": "wiki/versions/loki/index.md",
+    "sha256": "a9424ec20208ca256a378aa409159439d56f19b9e32b9749d92035d7e9a5f2a1"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-node-10-12",
+    "title": "Node.js 10–12 버전별 전환·검증",
+    "path": "wiki/versions/node/10-12.md",
+    "sha256": "71f02af3b83f96f1c9bf96dccdc149ac395a7eedc786825b666bc351cb8336c5"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-node-14-16",
+    "title": "Node.js 14–16 버전별 전환·검증",
+    "path": "wiki/versions/node/14-16.md",
+    "sha256": "290a8addfadcbac3d5618cf0bc451207ccdda4595b284369e0bab10b7f0d4026"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-node-18",
+    "title": "Node.js 18 버전별 전환·검증",
+    "path": "wiki/versions/node/18.md",
+    "sha256": "96baa4a4c6dc638c964a5e453c633d4b87434093a0ee14eb36eecdc3832bc547"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-node-20",
+    "title": "Node.js 20 버전별 전환·검증",
+    "path": "wiki/versions/node/20.md",
+    "sha256": "96a909311baa0849176f46b071814e99b04cbe3465ca21a17f26c99fe5e23194"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-node-22",
+    "title": "Node.js 22 버전별 전환·검증",
+    "path": "wiki/versions/node/22.md",
+    "sha256": "d194d73cdea294d01d379ee4df1eb280c90c7df582a81307f0285476cfe122c0"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-node-24",
+    "title": "Node.js 24 버전별 전환·검증",
+    "path": "wiki/versions/node/24.md",
+    "sha256": "e970553faf5eb188c111e81065d9d13ad384dd8ac6b9bdf0160645e303e89b9a"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-node-26",
+    "title": "Node.js 26 버전별 전환·검증",
+    "path": "wiki/versions/node/26.md",
+    "sha256": "572f003e923de539b124233ae18afe7ce9024062a0b29a2c1dfae28234379665"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-node-27",
+    "title": "Node.js 27 Alpha 버전별 전환·검증",
+    "path": "wiki/versions/node/27.md",
+    "sha256": "6466966fa6d581bfb36d0b93f4bdec21f84017878c8fdae39944d1ca72e1743f"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-node",
+    "title": "Node.js 버전별 지식 목차·호환성",
+    "path": "wiki/versions/node/index.md",
+    "sha256": "78ed4721c2ce3484f45ddf65113a0c1b8c400e1996d1121ba0fe34a6bf182a83"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-opensearch-1-x",
+    "title": "OpenSearch 1.x 버전별 전환·검증",
+    "path": "wiki/versions/opensearch/1-x.md",
+    "sha256": "8b1a6b4ebcf9030a435746cfb79432481a9cb8a1d6efb6bb7db699f6ec17f49a"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-opensearch-2-x",
+    "title": "OpenSearch 2.x 버전별 전환·검증",
+    "path": "wiki/versions/opensearch/2-x.md",
+    "sha256": "619f136500d43ea379c097f7fdf979a6302ca6d534af769f81aee6c0cc5657b1"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-opensearch-3-x",
+    "title": "OpenSearch 3.x 버전별 전환·검증",
+    "path": "wiki/versions/opensearch/3-x.md",
+    "sha256": "16442e0923252f4fe8049539f90ccdfac9089772a17ffbe9f631e5831fbde056"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-opensearch",
+    "title": "OpenSearch 버전별 지식 목차·호환성",
+    "path": "wiki/versions/opensearch/index.md",
+    "sha256": "400075ecf0355a86c195f2c1d2f09aa082e9d87328b9763e3ec56e6bca78fd39"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-opensearch-migration",
+    "title": "OpenSearch 이전 방식별 호환성 버전별 전환·검증",
+    "path": "wiki/versions/opensearch/migration.md",
+    "sha256": "a75d7d33242571e725f92d3646c50ae74832f4fb32f440c8a383059221bcf5b3"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-prometheus-2-x",
+    "title": "Prometheus 2.x 버전별 전환·검증",
+    "path": "wiki/versions/prometheus/2-x.md",
+    "sha256": "da48eeb96327bbe70cf972ebb0be7a03b23bf70d067acd1701f004858d32cc25"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-prometheus-3-0",
+    "title": "Prometheus 3.0 버전별 전환·검증",
+    "path": "wiki/versions/prometheus/3-0.md",
+    "sha256": "ce11c673b0df3538faa4aeab599e4aa59f7cec4b212892de3c6be4d9369596f8"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-prometheus-3-x",
+    "title": "Prometheus 3.x minor 버전별 전환·검증",
+    "path": "wiki/versions/prometheus/3-x.md",
+    "sha256": "292e686505d13e7064ec963411807a70faa72027626f3d7d90ab031433d893e7"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-prometheus",
+    "title": "Prometheus 버전별 지식 목차·호환성",
+    "path": "wiki/versions/prometheus/index.md",
+    "sha256": "fbfb13942c1452f5ffa2ce5d39aea80427d26398bd3ce9cdd144e163a3781553"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-prometheus-operator",
+    "title": "Prometheus Operator·exporter 버전별 전환·검증",
+    "path": "wiki/versions/prometheus/operator.md",
+    "sha256": "e2c9d921b545c0db60b0cfd58ce62fa30fbb067cacc21dbe8144c0f7c527ad74"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-python-2-7",
+    "title": "Python 2.7 버전별 전환·검증",
+    "path": "wiki/versions/python/2-7.md",
+    "sha256": "041ce81a2d3780252bb41cc521d6845159d5bd810b30e726d2af6feaf9ba138c"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-python-3-10",
+    "title": "Python 3.10 버전별 전환·검증",
+    "path": "wiki/versions/python/3-10.md",
+    "sha256": "7a1d9f6ebfee607b1b1399e3d55b2ddd4284c8f2393852a1a3f66f079a764551"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-python-3-11",
+    "title": "Python 3.11 버전별 전환·검증",
+    "path": "wiki/versions/python/3-11.md",
+    "sha256": "cac2ede11b160248402aae46dd78c1d20a305bcdb9e885037e8946b99f51a8a7"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-python-3-12",
+    "title": "Python 3.12 버전별 전환·검증",
+    "path": "wiki/versions/python/3-12.md",
+    "sha256": "813dfa67e71cd30c09a41efc70f23c631b26225bd0f2f8cf58b9affd338e2079"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-python-3-13",
+    "title": "Python 3.13 버전별 전환·검증",
+    "path": "wiki/versions/python/3-13.md",
+    "sha256": "1a89957e8ce70562319ec1dd0c1a892d26bcdea3da47bbd2bec95a9ed78e7c01"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-python-3-14",
+    "title": "Python 3.14 버전별 전환·검증",
+    "path": "wiki/versions/python/3-14.md",
+    "sha256": "caa42a4e4252a0bf8f9c34b6fbb64da12bae3338241112381bbcede236fc6eeb"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-python-3-15",
+    "title": "Python 3.15 버전별 전환·검증",
+    "path": "wiki/versions/python/3-15.md",
+    "sha256": "6f34c6531880d495e5d35b4bbcdb71675349cd79958ebbb306982c0f7204a283"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-python-3-5-3-7",
+    "title": "Python 3.5–3.7 버전별 전환·검증",
+    "path": "wiki/versions/python/3-5-3-7.md",
+    "sha256": "0e9a08a4f614d2dddebd18cc4a09edd3bb36bd67e30a9e21a1855a1271f1b86b"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-python-3-8",
+    "title": "Python 3.8 버전별 전환·검증",
+    "path": "wiki/versions/python/3-8.md",
+    "sha256": "ce197ab6069da848c209ce4ff8ef6f727fe2ce5a168ff32fe128e7495e002757"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-python-3-9",
+    "title": "Python 3.9 버전별 전환·검증",
+    "path": "wiki/versions/python/3-9.md",
+    "sha256": "d7b29a601092beb51295b1797469142157725ab3208560b9f694dd6376851591"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-python",
+    "title": "Python 버전별 지식 목차·호환성",
+    "path": "wiki/versions/python/index.md",
+    "sha256": "1dc0f63f6d054b70014b288b5acaa9f22c69c98dc22f606e227c919cd987852d"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-react-15",
+    "title": "React 15 버전별 전환·검증",
+    "path": "wiki/versions/react/15.md",
+    "sha256": "4b4550877301ea26aaf9f1b219537c790c7b71f121a0e7fdf56e5a2f077a2545"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-react-16-8",
+    "title": "React 16.8 Hooks 버전별 전환·검증",
+    "path": "wiki/versions/react/16-8.md",
+    "sha256": "eca7b380b2c6030a5dd993a9d6b4534a7769ba96d67e4551904a00904bbd917f"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-react-16",
+    "title": "React 16 버전별 전환·검증",
+    "path": "wiki/versions/react/16.md",
+    "sha256": "a7d52d8678fadff818f03915195e208592d63f9e974aea8a3ebd02b1bc614ad5"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-react-17",
+    "title": "React 17 버전별 전환·검증",
+    "path": "wiki/versions/react/17.md",
+    "sha256": "8e9609a71203095908a221a895ce58e238442d831de7f61224b36167d36b1b23"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-react-18-3",
+    "title": "React 18.3 버전별 전환·검증",
+    "path": "wiki/versions/react/18-3.md",
+    "sha256": "522bec9fad2fc49b54e1a24b7ee8cdfdf0de3a61f7861f22dc651cc91203b104"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-react-18",
+    "title": "React 18.0–18.2 버전별 전환·검증",
+    "path": "wiki/versions/react/18.md",
+    "sha256": "0564c23805ca1ba53503b175da05183709845730f1d899a7137ca1d22d5ca470"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-react-19-0",
+    "title": "React 19.0 버전별 전환·검증",
+    "path": "wiki/versions/react/19-0.md",
+    "sha256": "360298c6ff96bc6423620aa6f9b8f7d1ede2a80a9352394c8d20777e0c4e9c99"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-react-19-1-19-3",
+    "title": "React 19.1–19.3 버전별 전환·검증",
+    "path": "wiki/versions/react/19-1-19-3.md",
+    "sha256": "47e2f3acc8846c84ffe9c6877d719e40e4c4ad577e0fe633033d8da57b0b8c88"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-react",
+    "title": "React 버전별 지식 목차·호환성",
+    "path": "wiki/versions/react/index.md",
+    "sha256": "baa0644574750fcbafabc039642b572e2720b591fdb1654c6a9a32922cd9b1d3"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-redis-5-x",
+    "title": "Redis 5.x 버전별 전환·검증",
+    "path": "wiki/versions/redis/5-x.md",
+    "sha256": "c2ae7e9035a86d6f784c4404eb74e86d4859f55281d9983cb62fdc987ccb7dd9"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-redis-6-x",
+    "title": "Redis 6.x 버전별 전환·검증",
+    "path": "wiki/versions/redis/6-x.md",
+    "sha256": "c4277efe82bafdb2cf6d003bab03f0ef334fd3a5b030132cbc1bd18a68dc97fe"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-redis-7-0",
+    "title": "Redis 7.0 버전별 전환·검증",
+    "path": "wiki/versions/redis/7-0.md",
+    "sha256": "fd66f7a7558ed9d67d25596ab5472b9334f6dccb1ad886a029582b8b6d9329ad"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-redis-7-2-7-4",
+    "title": "Redis 7.2·7.4/Stack 버전별 전환·검증",
+    "path": "wiki/versions/redis/7-2-7-4.md",
+    "sha256": "b01d76403e31f1d7706feded6d351e360f70bd454b40c27fe3574edee1af7fee"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-redis-8-x",
+    "title": "Redis 8.x 버전별 전환·검증",
+    "path": "wiki/versions/redis/8-x.md",
+    "sha256": "b972e92eab61d081d5b6e9bc6d08a3048f2e9897dd89851efeaf1529c90352b6"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-redis",
+    "title": "Redis 버전별 지식 목차·호환성",
+    "path": "wiki/versions/redis/index.md",
+    "sha256": "32a52b36dcdc54e4ccf16440d3ec4ffa0645ea68f41ed5cc1ff30fb81c54297d"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-sap-abap-platform",
+    "title": "SAP ABAP Platform·ABAP Cloud 버전별 전환·검증",
+    "path": "wiki/versions/sap/abap-platform.md",
+    "sha256": "d14db2bd831ab3582d99dc73831b59e775a64e15b67a4dfe6afd439a6d40f374"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-sap-ecc-6",
+    "title": "SAP ECC 6.0·EHP0–8 버전별 전환·검증",
+    "path": "wiki/versions/sap/ecc-6.md",
+    "sha256": "0610646067c8b826c61769b53fe22ef987874cb703297ffebf0296b42ada30de"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-sap",
+    "title": "SAP 버전별 지식 목차·호환성",
+    "path": "wiki/versions/sap/index.md",
+    "sha256": "7cd200aa4e852a8e197769cb7996043135d2b401c172eaa1975fc647c10ce9f1"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-sap-public-edition",
+    "title": "SAP S/4HANA Cloud Public Edition 버전별 전환·검증",
+    "path": "wiki/versions/sap/public-edition.md",
+    "sha256": "b0ce44ddc3c21b1a5ae387a75a87072a0f8e0e29036189988534a719cc114cad"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-sap-s4-1511-1709",
+    "title": "SAP S/4HANA 1511·1610·1709 버전별 전환·검증",
+    "path": "wiki/versions/sap/s4-1511-1709.md",
+    "sha256": "673b5ff2bd89588c26ba0b0e5bc0717fa482efc7f58459336de9140d3dd1b054"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-sap-s4-1809-1909",
+    "title": "SAP S/4HANA 1809·1909 버전별 전환·검증",
+    "path": "wiki/versions/sap/s4-1809-1909.md",
+    "sha256": "382b0b15939b11dc35140927e3dc14c23a18e3394a689c1ec79cf975dddc31cf"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-sap-s4-2020-2022",
+    "title": "SAP S/4HANA 2020·2021·2022 버전별 전환·검증",
+    "path": "wiki/versions/sap/s4-2020-2022.md",
+    "sha256": "fa00be51e3d3cf6c3270160525ef7cf3337a35257e89c7989d82b900351ae5a5"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-sap-s4-2023",
+    "title": "SAP S/4HANA 2023 버전별 전환·검증",
+    "path": "wiki/versions/sap/s4-2023.md",
+    "sha256": "7c167f9f4c43651a5011312cfc4ebc54f2be3594172ebb8785eae16df6395c0b"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-sap-s4-2025",
+    "title": "SAP S/4HANA 2025 버전별 전환·검증",
+    "path": "wiki/versions/sap/s4-2025.md",
+    "sha256": "6712a56689872b3b823ec7029de531ed6dec3ee811191a0ba8f98ecb05b79356"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-spring-4-3",
+    "title": "Spring Framework 4.3 버전별 전환·검증",
+    "path": "wiki/versions/spring/4-3.md",
+    "sha256": "774266b28dd72572f25bba29f9915c42356338365f0541285fae9fa58802391d"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-spring-5-0",
+    "title": "Spring Framework 5.0 버전별 전환·검증",
+    "path": "wiki/versions/spring/5-0.md",
+    "sha256": "85de350bf69be17e105e539936f32ed0a9c3b10500e8c5df0f384e3d960921f0"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-spring-5-3",
+    "title": "Spring Framework 5.3 버전별 전환·검증",
+    "path": "wiki/versions/spring/5-3.md",
+    "sha256": "aeedd55c5eb9abe05dd6d50eeb1a4f1b3438dbfed05f755c91f0e03fab547267"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-spring-6-0",
+    "title": "Spring Framework 6.0 버전별 전환·검증",
+    "path": "wiki/versions/spring/6-0.md",
+    "sha256": "2cbc802d0e31cffefcced56577f5011ffbebb2d848ecc3175ffaaa5b9a1cee8c"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-spring-6-1",
+    "title": "Spring Framework 6.1 버전별 전환·검증",
+    "path": "wiki/versions/spring/6-1.md",
+    "sha256": "48880b3d0b61f52de1f9448b79df6e9995fd8dfdba08bbb3e6d86b657171377f"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-spring-6-2",
+    "title": "Spring Framework 6.2 버전별 전환·검증",
+    "path": "wiki/versions/spring/6-2.md",
+    "sha256": "19013087ff45900c1e20792af85b21741782274c02a23c9859526669767e551a"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-spring-7-0",
+    "title": "Spring Framework 7.0 버전별 전환·검증",
+    "path": "wiki/versions/spring/7-0.md",
+    "sha256": "e425cfc5bfcd9b8242d4c14a58b08afa4fa07544db3ebc09a0eb975d14d71b2f"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-spring",
+    "title": "Spring Framework 버전별 지식 목차·호환성",
+    "path": "wiki/versions/spring/index.md",
+    "sha256": "be6b06fc268ca2ed30f6556973da103556ed4581c2ccffe58b4bf3c62b417aba"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-spring-boot-1-5",
+    "title": "Spring Boot 1.5 버전별 전환·검증",
+    "path": "wiki/versions/spring-boot/1-5.md",
+    "sha256": "19c3da921af6039ff8e732b61a86db18312a99c27a2f81a4e28578433ef2b9a6"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-spring-boot-2-0-2-3",
+    "title": "Spring Boot 2.0–2.3 버전별 전환·검증",
+    "path": "wiki/versions/spring-boot/2-0-2-3.md",
+    "sha256": "2bdee250a7f2adae988fa4fb72289a6e7a908d82cd4c019b85ab1cda3550dd36"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-spring-boot-2-4-2-5",
+    "title": "Spring Boot 2.4–2.5 버전별 전환·검증",
+    "path": "wiki/versions/spring-boot/2-4-2-5.md",
+    "sha256": "1cc034d52dcab1495fbe87364492c8d6a329ea7b37015caf4a1780a29abdb503"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-spring-boot-2-6",
+    "title": "Spring Boot 2.6 버전별 전환·검증",
+    "path": "wiki/versions/spring-boot/2-6.md",
+    "sha256": "6bb1ffb5ec90e6fc2af84a708cdc043a1662c8563365aa0cd6caa8f0200f04de"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-spring-boot-2-7",
+    "title": "Spring Boot 2.7 버전별 전환·검증",
+    "path": "wiki/versions/spring-boot/2-7.md",
+    "sha256": "badc442911f94beac738b5156cf8405b0d7e2c47b33a906af474e0eacd675690"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-spring-boot-3-0",
+    "title": "Spring Boot 3.0 버전별 전환·검증",
+    "path": "wiki/versions/spring-boot/3-0.md",
+    "sha256": "8da9a52f28b4f16b1661506f0829cc65bd6f0c0ffcd3d800e5d3eaba6cc3b0f3"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-spring-boot-3-1",
+    "title": "Spring Boot 3.1 버전별 전환·검증",
+    "path": "wiki/versions/spring-boot/3-1.md",
+    "sha256": "e223e57fe84ffd884c8d318451fc0a94ad232d1568fd0c047c6aeeb6840f6a63"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-spring-boot-3-2",
+    "title": "Spring Boot 3.2 버전별 전환·검증",
+    "path": "wiki/versions/spring-boot/3-2.md",
+    "sha256": "1388dab62249088cda599f63e3b2437252aebb44750ab545766f3d9dbdab730e"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-spring-boot-3-3",
+    "title": "Spring Boot 3.3 버전별 전환·검증",
+    "path": "wiki/versions/spring-boot/3-3.md",
+    "sha256": "2e0c371942a94ffb77a1dc21049a76b3a58962063b5cadb2e1b42901427249d0"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-spring-boot-3-4",
+    "title": "Spring Boot 3.4 버전별 전환·검증",
+    "path": "wiki/versions/spring-boot/3-4.md",
+    "sha256": "fdea6d8926850a06972cfe3511404d25eccc3f1122c2c33296195da156f8569b"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-spring-boot-3-5",
+    "title": "Spring Boot 3.5 버전별 전환·검증",
+    "path": "wiki/versions/spring-boot/3-5.md",
+    "sha256": "5808ce648b4c3f21e553f94ff503a620c370a8e78fe958ca01989b814fb52755"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-spring-boot-4-0",
+    "title": "Spring Boot 4.0 버전별 전환·검증",
+    "path": "wiki/versions/spring-boot/4-0.md",
+    "sha256": "10b72a7dc2da89cd25bf09745efd3fd91bcc4fdd318737efc6ca133980fe10e3"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-spring-boot-4-1",
+    "title": "Spring Boot 4.1 버전별 전환·검증",
+    "path": "wiki/versions/spring-boot/4-1.md",
+    "sha256": "5007e38d8f0157ea69883b29931f1f3fe0d9b9ac95dc4297b76483a55c4f2db3"
+  },
+  {
+    "kind": "knowledge",
+    "id": "snc-version-spring-boot",
+    "title": "Spring Boot 버전별 지식 목차·호환성",
+    "path": "wiki/versions/spring-boot/index.md",
+    "sha256": "e869d77cdd1dcdf13c905c4496a515126e8e4109051871880ea399d3c3135a96"
+  }
+]

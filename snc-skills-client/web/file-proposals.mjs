@@ -20,7 +20,7 @@ export function mentionedPaths(text) {
 export const isRemoval = info => /(?:^|\s)(?:delete|remove|삭제)(?:\s|$)/iu.test(String(info ?? ''));
 
 export function relativePath(value) {
-  const name = String(value ?? '').trim().replace(/^["'`]|["'`]$/gu, '').replaceAll('\\', '/').replace(/^\.\//u, '');
+  const name = String(value ?? '').trim().replace(/^["'`*]+|["'`*]+$/gu, '').replaceAll('\\', '/').replace(/^\.\//u, '');
   if (!name || name.length > 360 || name.startsWith('/') || /^[a-z]:/iu.test(name)) return null;
   const parts = name.split('/');
   return parts.every(part => part && part !== '.' && part !== '..') ? name : null;
@@ -56,9 +56,14 @@ export function codeBlocks(text) {
       continue;
     }
     if (fence) {
-      const named = /(?:^|\s)(?:path|file|파일)\s*[=:]\s*("[^"]+"|'[^']+'|\S+)/iu.exec(fence[2]);
+      // A block closed on its own line (```delete path=old.txt``` or ``): it has no body and opens nothing.
+      const closed = /^(.*?)\s*`{2,}\s*$/u.exec(fence[2]);
+      const info = (closed ? closed[1] : fence[2]).trim();
+      const named = /(?:^|\s)(?:path|file|파일)\s*[=:]\s*("[^"]+"|'[^']+'|\S+)/iu.exec(info);
       const guessed = !named && !/:\/\//u.test(above) ? nameAbove.exec(above)?.[1] : null;
-      open = {marker:fence[1], info:fence[2].trim(), name:relativePath(named?.[1] ?? guessed), remove:isRemoval(fence[2]), lines:[]};
+      const block = {marker:fence[1], info, name:relativePath(named?.[1] ?? guessed), remove:isRemoval(info), lines:[]};
+      if (closed) blocks.push({info, name:block.name, remove:block.remove, content:''});
+      else open = block;
     } else if (line.trim()) above = line.trim();
   }
   return blocks;

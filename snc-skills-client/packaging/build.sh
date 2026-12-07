@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $# != 3 || ( "$1" != windows && "$1" != ubuntu ) ]]; then
+  printf 'Usage: bash packaging/build.sh windows|ubuntu ELECTRON_DIST OUTPUT_DIR\n' >&2
+  exit 2
+fi
+platform="$1"
+electron="$(realpath -- "$2")"
+mkdir -p -- "$3"
+output="$(realpath -- "$3")"
+packaging="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+client="$(dirname -- "$packaging")"
+version="$(node -p 'require(process.argv[1]).version' "$client/package.json")"
+expected="$(node -p 'require(process.argv[1]).devDependencies.electron' "$client/package.json")"
+actual="$(tr -d '\r\n' < "$electron/version")"
+[[ "${actual#v}" == "$expected" ]] || { printf 'Expected Electron %s.\n' "$expected" >&2; exit 1; }
+
+stage="$(mktemp -d)"
+result=''
+cleanup() {
+  if [[ -n "$result" ]]; then rm -f -- "$result.partial"; fi
+  rm -rf -- "$stage"
+}
+trap cleanup EXIT
+app="$stage/app"
+mkdir -p -- "$app"
+cp -r -- "$client/package.json" "$client/desktop.mjs" "$client/client-records.mjs" "$client/command-history.mjs" "$client/model-provider.mjs" "$client/integrations.mjs" "$client/integration-discovery.mjs" "$client/agent-browser.mjs" "$client/browser-endpoint.mjs" "$client/browser-agent.mjs" "$client/work-agent.mjs" "$client/e2e-modules" "$client/agent-browser-pointer.mjs" "$client/playwright-fixture.mjs" "$client/file-changes.mjs" "$client/pdf-report.mjs" "$client/openviking.mjs" \
+  "$client/install-openviking.mjs" "$client/project-maps.mjs" "$client/project_map_scan.py" "$client/web" "$client/knowledge" "$app/"
+# Playwright Test comes with the app (common required tool): E2E runs in the work browser, nothing is downloaded.
+for module in @playwright/test playwright playwright-core; do
+  [[ -f "$client/node_modules/$module/package.json" ]] || { printf 'Missing node_modules/%s: run npm ci first.\n' "$module" >&2; exit 1; }
+  mkdir -p -- "$app/node_modules/$(dirname -- "$module")"
+  cp -r -- "$client/node_modules/$module" "$app/node_modules/$module"
+done
+# Playwright is a common requirement: E2E runs with the bundled runner in the work browser (no browser download).
+for module in @playwright/test playwright playwright-core; do
+  [[ -f "$client/node_modules/$module/package.json" ]] || { printf 'Run npm ci first: node_modules/%s is missing.\n' "$module" >&2; exit 1; }
+  mkdir -p -- "$app/node_modules/$(dirname -- "$module")"
+  cp -r -- "$client/node_modules/$module" "$app/node_modules/$module"
+done
+
+if [[ "$platform" == windows ]]; then
+  [[ -f "$electron/electron.exe" ]]
+  result="$output/snc-workspace-client-${version}-windows-x64.exe"
+  makensis -V2 "-DVERSION=$version" "-DELECTRON=$electron" "-DAPP=$app" \
+    "-DPACKAGING=$packaging" "-DOUTPUT=$result.partial" "$packaging/windows.nsi"
+else
+  [[ -x "$electron/electron" && -f "$electron/chrome-sandbox" ]]
+  result="$output/snc-workspace-client_${version}_amd64.deb"
+  root="$stage/deb"
+  runtime="$root/opt/snc-workspace-client"
+  mkdir -p -- "$runtime" "$root/DEBIAN" "$root/usr/bin" "$root/usr/share/applications"
+  # The staging directory and local Linux Electron installation usually share a filesystem.
+  cp -al -- "$electron/." "$runtime/"
+  install -m 4755 -- "$electron/chrome-sandbox" "$stage/chrome-sandbox"
+  mv -f -- "$stage/chrome-sandbox" "$runtime/chrome-sandbox"
+  mkdir -p -- "$runtime/resources"
+  mv -- "$app" "$runtime/resources/app"
+  install -m 0755 -- "$packaging/snc-workspace-client" "$root/usr/bin/snc-workspace-client"
+  install -m 0644 -- "$packaging/snc-workspace-client.desktop" "$root/usr/share/applications/"
+  sed -e "s/@VERSION@/$version/g" -e "s/@INSTALLED_SIZE@/$(du -sk "$root" | cut -f1)/g" \
+    "$packaging/control.in" > "$root/DEBIAN/control"
+  dpkg-deb --root-owner-group -Zzstd -z12 --build "$root" "$result.partial"
+fi
+mv -f -- "$result.partial" "$result"
+printf '%s\n' "$result"

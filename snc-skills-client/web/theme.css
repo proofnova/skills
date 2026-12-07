@@ -467,3 +467,9 @@ label { color: var(--muted); }
 .console-compose-actions .console-folder-control:hover,.console-folder-chip:hover { color: var(--theme-accent); }
 .console-json-fields dt { color: var(--muted); }
 .console-code-saveas { background: var(--theme-raised); border-bottom: 1px solid var(--line); }
+/* Work agent controls follow the theme. */
+.console-approval code { background: var(--theme-inset); color: var(--white); }
+.console-goal { color: var(--white); }
+.console-goal-chip { color: var(--white); }
+.console-commit-form textarea { border-color: var(--line); background: var(--theme-inset); color: var(--white); }
+.console-commit-author input { border-color: var(--line); background: var(--theme-inset); color: var(--white); }

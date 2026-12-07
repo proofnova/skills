@@ -40,7 +40,8 @@ test('browser tasks and tests go to the browser agent; its JSON actions are read
   const {parseAction,describeAction} = await import('../browser-agent.mjs');
   for (const text of ['네이버에서 테스트 검색하고 첫 번째 결과 클릭해줘','로그인 화면 E2E 테스트 해줘','브라우저에서 https://example.com 열고 제목 확인해줘'])
     assert.equal(needsBrowserAgent(text),true,text);
-  for (const text of ['E2E 테스트 코드 작성해줘','네이버 검색 API 연동 코드 짜줘','로그인 화면 버그 고쳐줘','playwright 테스트 스크립트 만들어줘'])
+  for (const text of ['E2E 테스트 코드 작성해줘','네이버 검색 API 연동 코드 짜줘','로그인 화면 버그 고쳐줘','playwright 테스트 스크립트 만들어줘',
+      '회원가입 기능의 테스트 시나리오를 설계해줘','로그인 화면 테스트 케이스 정리해줘','E2E 테스트 계획 세워줘','결제 페이지 검증 체크리스트 만들어줘'])
     assert.equal(needsBrowserAgent(text),false,text);
   assert.equal(browserStartUrl('브라우저에서 https://example.com/a 열고 확인해줘'),'https://example.com/a');
   assert.equal(browserStartUrl('네이버에서 날씨 찾아줘'),'https://www.naver.com/');

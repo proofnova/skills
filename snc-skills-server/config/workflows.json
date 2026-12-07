@@ -1,0 +1,2451 @@
+{
+  "schemaVersion": 2,
+  "workflows": [
+    {
+      "id": "snc-common",
+      "domain": "common",
+      "name": "필수 공통 업무",
+      "subtitle": "SNC Common Work Harness",
+      "required": true,
+      "description": "목표·범위·기억·관계 문맥·계획을 한 공통 소유자에서 관리하고, 결과 검토·보완·증거·전달 확인으로 종료합니다. Desktop Agent는 공통 화면 입력 역량으로 사용합니다.",
+      "inputs": [
+        "현재 업무 목표·범위·요구 버전",
+        "실제 대상·역할·데이터/문서 기준",
+        "사용 가능한 도구·시험 환경·관측 가능한 완료 조건"
+      ],
+      "acceptance": [
+        "현재 요청과 정정, 목표·계획·범위·금지사항·완료 기준을 같은 작업 식별자와 버전에 연결한다",
+        "확정된 입력·기억·출처를 필요한 범위만 재사용하고 조건 변경 시 관련 캐시와 검증을 무효화한다",
+        "모델 호출 전 캐시·문맥 압축·예산을 확인하며 실제 연결이 없는 기능은 미실행으로 남긴다",
+        "단일 코어 소유자를 공유하되 각 LLM 요청 전 문맥·한도 검사, 상태 전이 저장, 결과 제출·수정 후 검토를 반복하며 하위 업무의 범위·기준을 보존한다",
+        "검증 근거와 현재 상태를 대조해 종료·보류를 결정하고 기존 세션·이력 소유자로 저장한다"
+      ],
+      "pipelines": [],
+      "lifecycle": {
+        "beforeWork": [
+          "scope",
+          "recall",
+          "context",
+          "plan"
+        ],
+        "afterWork": [
+          "review",
+          "repair",
+          "verify"
+        ]
+      },
+      "stages": [
+        {
+          "id": "scope",
+          "name": "목표·범위·금지사항·완료 기준",
+          "label": "목표·범위·금지사항·완료 기준",
+          "mode": "sequential",
+          "dependsOn": [],
+          "tasks": [
+            {
+              "id": "scope-1",
+              "pieceId": "snc-interpret-intent",
+              "label": "원문과 최신 정정 이해"
+            },
+            {
+              "id": "scope-2",
+              "pieceId": "snc-intent-scope-guard",
+              "label": "현재 대상·범위·금지사항"
+            },
+            {
+              "id": "scope-3",
+              "pieceId": "snc-specify-work",
+              "label": "요구·산출물·완료 기준"
+            },
+            {
+              "id": "scope-4",
+              "pieceId": "snc-ui-input-routing",
+              "label": "상황별 화면 입력 선택",
+              "supportSkills": [
+                "snc-desktop-scope",
+                "snc-desktop-observe",
+                "snc-desktop-interact",
+                "snc-desktop-verify",
+                "snc-desktop-recovery"
+              ]
+            }
+          ],
+          "skills": [
+            "snc-interpret-intent",
+            "snc-intent-scope-guard",
+            "snc-specify-work",
+            "snc-ui-input-routing",
+            "snc-desktop-scope",
+            "snc-desktop-observe",
+            "snc-desktop-interact",
+            "snc-desktop-verify",
+            "snc-desktop-recovery"
+          ],
+          "contract": {
+            "inputs": [
+              "현재 요청",
+              "정정",
+              "대상"
+            ],
+            "outputs": [
+              "목표",
+              "범위",
+              "금지",
+              "완료 조건",
+              "입력 경로"
+            ],
+            "checks": [
+              "현재 요청의 권한과 대상이 일치한다"
+            ],
+            "handoffStageId": "recall"
+          }
+        },
+        {
+          "id": "recall",
+          "name": "상태·세션·기억·Wiki·캐시",
+          "label": "상태·세션·기억·Wiki·캐시",
+          "mode": "sequential",
+          "dependsOn": [
+            "scope"
+          ],
+          "tasks": [
+            {
+              "id": "recall-1",
+              "pieceId": "snc-memory-session",
+              "label": "작업 상태·세션 기억",
+              "supportSkills": [
+                "snc-knowledge-recall",
+                "snc-knowledge-update"
+              ]
+            },
+            {
+              "id": "recall-2",
+              "pieceId": "snc-memory-curation",
+              "label": "현재 작업의 기억 선별"
+            },
+            {
+              "id": "recall-3",
+              "pieceId": "snc-knowledge-wiki",
+              "label": "용어·절차·검증 지식"
+            },
+            {
+              "id": "recall-4",
+              "pieceId": "snc-semantic-cache",
+              "label": "캐시 적합성과 무효화"
+            }
+          ],
+          "skills": [
+            "snc-memory-session",
+            "snc-knowledge-recall",
+            "snc-knowledge-update",
+            "snc-memory-curation",
+            "snc-knowledge-wiki",
+            "snc-semantic-cache"
+          ],
+          "contract": {
+            "inputs": [
+              "작업 ID",
+              "지식 질문",
+              "기준 버전"
+            ],
+            "outputs": [
+              "현재 상태",
+              "채택 기억",
+              "Wiki/원문",
+              "캐시 판단"
+            ],
+            "checks": [
+              "출처·현재 버전·공개 범위를 확인한다"
+            ],
+            "handoffStageId": "context"
+          }
+        },
+        {
+          "id": "context",
+          "name": "관계 그래프·코드 구조·요청 압축",
+          "label": "관계 그래프·코드 구조·요청 압축",
+          "mode": "sequential",
+          "dependsOn": [
+            "recall"
+          ],
+          "tasks": [
+            {
+              "id": "context-1",
+              "pieceId": "snc-context-graph",
+              "label": "스킬·지식·코드 관계"
+            },
+            {
+              "id": "context-2",
+              "pieceId": "snc-code-relations",
+              "label": "파일·심볼·호출 관계"
+            },
+            {
+              "id": "context-3",
+              "pieceId": "snc-context-headroom",
+              "label": "지시를 보존한 요청 압축"
+            },
+            {
+              "id": "context-4",
+              "pieceId": "snc-request-control",
+              "label": "모델 요청 예산·한도"
+            }
+          ],
+          "skills": [
+            "snc-context-graph",
+            "snc-code-relations",
+            "snc-context-headroom",
+            "snc-request-control"
+          ],
+          "contract": {
+            "inputs": [
+              "요구",
+              "파일/자원 관계",
+              "실제 도구 한도"
+            ],
+            "outputs": [
+              "지도/코드 근거",
+              "압축 문맥",
+              "요청 제어 상태"
+            ],
+            "checks": [
+              "분석 안내와 근거 종류 분리가 유지된다"
+            ],
+            "handoffStageId": "plan"
+          }
+        },
+        {
+          "id": "plan",
+          "name": "실행 계획·진행 상태·감시",
+          "label": "실행 계획·진행 상태·감시",
+          "mode": "sequential",
+          "dependsOn": [
+            "context"
+          ],
+          "tasks": [
+            {
+              "id": "plan-1",
+              "pieceId": "snc-work-orchestration",
+              "label": "의존 관계와 실행 계획"
+            },
+            {
+              "id": "plan-2",
+              "pieceId": "snc-requirement-context",
+              "label": "요구와 프로젝트 문맥 연결"
+            },
+            {
+              "id": "plan-3",
+              "pieceId": "snc-execution-adapter",
+              "label": "기존 실행기와 결과 연결"
+            },
+            {
+              "id": "plan-4",
+              "pieceId": "snc-task-observer",
+              "label": "계획 대비 진행·실패 관찰"
+            }
+          ],
+          "skills": [
+            "snc-work-orchestration",
+            "snc-requirement-context",
+            "snc-execution-adapter",
+            "snc-task-observer"
+          ],
+          "contract": {
+            "inputs": [
+              "현재 명세",
+              "단계 입출력",
+              "실제 실행기"
+            ],
+            "outputs": [
+              "의존 계획",
+              "요구 연결",
+              "실행/관측 계약"
+            ],
+            "checks": [
+              "공통 단일 소유자와 하위 업무 인스턴스를 보존한다"
+            ],
+            "handoffStageId": "review"
+          }
+        },
+        {
+          "id": "review",
+          "name": "요구 일치·아이디어·지시의 양면 검토",
+          "label": "요구 일치·아이디어·지시의 양면 검토",
+          "mode": "sequential",
+          "dependsOn": [
+            "plan"
+          ],
+          "tasks": [
+            {
+              "id": "review-1",
+              "pieceId": "snc-positive-review",
+              "label": "충족한 요구와 장점 검토"
+            },
+            {
+              "id": "review-2",
+              "pieceId": "snc-negative-review",
+              "label": "누락·반례·범위 이탈 검토"
+            }
+          ],
+          "skills": [
+            "snc-positive-review",
+            "snc-negative-review"
+          ],
+          "contract": {
+            "inputs": [
+              "현재 산출물",
+              "요구별 증거"
+            ],
+            "outputs": [
+              "세 관점의 긍정/부정 검토",
+              "수정 목록"
+            ],
+            "checks": [
+              "장점과 누락·반례를 같은 요구 버전에서 검토한다"
+            ],
+            "handoffStageId": "repair"
+          }
+        },
+        {
+          "id": "repair",
+          "name": "필요한 수정과 재검증",
+          "label": "필요한 수정과 재검증",
+          "mode": "sequential",
+          "dependsOn": [
+            "review"
+          ],
+          "tasks": [
+            {
+              "id": "repair-1",
+              "pieceId": "snc-repair-iteration",
+              "label": "실패 수정과 재검증"
+            }
+          ],
+          "skills": [
+            "snc-repair-iteration"
+          ],
+          "contract": {
+            "inputs": [
+              "확인된 실패",
+              "재현",
+              "영향 범위"
+            ],
+            "outputs": [
+              "원인 수정",
+              "원래 반례 재검증",
+              "남은 상태"
+            ],
+            "checks": [
+              "실패를 숨기거나 검증 제거로 통과시키지 않는다"
+            ],
+            "handoffStageId": "verify"
+          }
+        },
+        {
+          "id": "verify",
+          "name": "근거·산출물·상태·세션·이력 종료",
+          "label": "근거·산출물·상태·세션·이력 종료",
+          "mode": "sequential",
+          "dependsOn": [
+            "repair"
+          ],
+          "tasks": [
+            {
+              "id": "verify-1",
+              "pieceId": "snc-evidence-quality",
+              "label": "주장과 실제 근거 확인"
+            },
+            {
+              "id": "verify-2",
+              "pieceId": "snc-delivery-verification",
+              "label": "산출물과 전달 조건 검증"
+            },
+            {
+              "id": "verify-3",
+              "pieceId": "snc-delivery-proof",
+              "label": "요구별 완료·미완료와 종료"
+            }
+          ],
+          "skills": [
+            "snc-evidence-quality",
+            "snc-browser-e2e",
+            "snc-delivery-verification",
+            "snc-delivery-proof"
+          ],
+          "contract": {
+            "inputs": [
+              "최종 요구",
+              "산출물",
+              "전달 경로"
+            ],
+            "outputs": [
+              "증거 적합성",
+              "실제 열기/전달",
+              "종료/재개 판정"
+            ],
+            "checks": [
+              "필수 항목 미완료를 전체 완료로 표시하지 않는다"
+            ],
+            "handoffStageId": null
+          }
+        }
+      ],
+      "reviewContract": [
+        {
+          "id": "requirements",
+          "label": "요구사항을 올바르게 분석·이해했는가",
+          "requiredReviews": [
+            "positive",
+            "negative"
+          ]
+        },
+        {
+          "id": "idea",
+          "label": "아이디어가 근거·실현 가능성·위험 측면에서 타당한가",
+          "requiredReviews": [
+            "positive",
+            "negative"
+          ]
+        },
+        {
+          "id": "routing",
+          "label": "요구사항에 맞는 업무·스킬·지시인가",
+          "requiredReviews": [
+            "positive",
+            "negative"
+          ]
+        }
+      ],
+      "events": {
+        "BEFORE_MODEL_REQUEST": [
+          "snc-context-headroom",
+          "snc-request-control"
+        ],
+        "STATE_CHANGED": [
+          "snc-task-observer",
+          "snc-memory-session"
+        ],
+        "REQUIREMENTS_CHANGED": [
+          "snc-intent-scope-guard",
+          "snc-specify-work",
+          "snc-semantic-cache"
+        ],
+        "RESULT_SUBMITTED": [
+          "snc-positive-review",
+          "snc-negative-review",
+          "snc-evidence-quality"
+        ],
+        "ARTIFACT_CHANGED": [
+          "snc-positive-review",
+          "snc-negative-review",
+          "snc-evidence-quality"
+        ]
+      },
+      "managedSkills": [
+        "snc-interpret-intent",
+        "snc-intent-scope-guard",
+        "snc-specify-work",
+        "snc-ui-input-routing",
+        "snc-desktop-scope",
+        "snc-desktop-observe",
+        "snc-desktop-interact",
+        "snc-desktop-verify",
+        "snc-desktop-recovery",
+        "snc-memory-session",
+        "snc-knowledge-recall",
+        "snc-knowledge-update",
+        "snc-memory-curation",
+        "snc-knowledge-wiki",
+        "snc-semantic-cache",
+        "snc-context-graph",
+        "snc-code-relations",
+        "snc-context-headroom",
+        "snc-request-control",
+        "snc-work-orchestration",
+        "snc-requirement-context",
+        "snc-execution-adapter",
+        "snc-task-observer",
+        "snc-positive-review",
+        "snc-negative-review",
+        "snc-repair-iteration",
+        "snc-evidence-quality",
+        "snc-browser-e2e",
+        "snc-delivery-verification",
+        "snc-delivery-proof"
+      ],
+      "contentVersion": 2
+    },
+    {
+      "id": "snc-development",
+      "domain": "development",
+      "name": "개발 업무",
+      "subtitle": "Development",
+      "description": "업무의 맥락을, 작동하는 제품으로.",
+      "inputs": [
+        "현재 업무 목표·범위·요구 버전",
+        "실제 대상·역할·데이터/문서 기준",
+        "사용 가능한 도구·시험 환경·관측 가능한 완료 조건"
+      ],
+      "acceptance": [
+        "필수 요구마다 관측 가능한 결과와 시험 방법이 있다",
+        "인증·객체 권한·저장 경계·외부 실패가 연결된다",
+        "정상·거부·중복·충돌에서 불변 조건이 유지된다",
+        "390/768/1440px·선택/해제·오류 복구를 실제 확인한다",
+        "현재 버전의 결과와 미실행·고객 확인 항목이 분리된다"
+      ],
+      "stages": [
+        {
+          "id": "requirements",
+          "name": "요구사항",
+          "skills": [
+            "snc-development-requirements",
+            "snc-testing-plan"
+          ],
+          "mode": "sequential",
+          "dependsOn": [],
+          "contract": {
+            "inputs": [
+              "요청",
+              "사용자 역할",
+              "범위"
+            ],
+            "outputs": [
+              "인수 조건 ID",
+              "상태/거부 사례",
+              "시험 계획"
+            ],
+            "checks": [
+              "필수 요구마다 관측 가능한 결과와 시험 방법이 있다"
+            ],
+            "handoffStageId": "architecture"
+          }
+        },
+        {
+          "id": "architecture",
+          "name": "설계",
+          "skills": [
+            "snc-development-architecture",
+            "snc-code-trace",
+            "snc-code-api-contract"
+          ],
+          "mode": "sequential",
+          "dependsOn": [
+            "requirements"
+          ],
+          "contract": {
+            "inputs": [
+              "인수 조건",
+              "실제 호출 경로",
+              "저장 구조"
+            ],
+            "outputs": [
+              "화면/API/저장소 경계",
+              "호환/원자성",
+              "복구 설계"
+            ],
+            "checks": [
+              "인증·객체 권한·저장 경계·외부 실패가 연결된다"
+            ],
+            "handoffStageId": "implementation"
+          }
+        },
+        {
+          "id": "implementation",
+          "name": "구현",
+          "skills": [
+            "snc-development-data-change",
+            "snc-development-security",
+            "snc-development-implementation",
+            "snc-code-concurrency"
+          ],
+          "mode": "sequential",
+          "dependsOn": [
+            "architecture"
+          ],
+          "contract": {
+            "inputs": [
+              "확정 설계",
+              "변경 전 기준",
+              "시험 데이터"
+            ],
+            "outputs": [
+              "구현",
+              "입력/권한 검사",
+              "이행안",
+              "동시성 결과"
+            ],
+            "checks": [
+              "정상·거부·중복·충돌에서 불변 조건이 유지된다"
+            ],
+            "handoffStageId": "web-experience"
+          }
+        },
+        {
+          "id": "web-experience",
+          "name": "웹 경험",
+          "skills": [
+            "snc-development-web-experience",
+            "snc-testing-accessibility",
+            "snc-testing-browser"
+          ],
+          "mode": "sequential",
+          "dependsOn": [
+            "implementation"
+          ],
+          "contract": {
+            "inputs": [
+              "핵심 UI 경로",
+              "상태",
+              "지원 화면 크기"
+            ],
+            "outputs": [
+              "상태별 화면",
+              "키보드/접근성",
+              "초안 보존 증거"
+            ],
+            "checks": [
+              "390/768/1440px·선택/해제·오류 복구를 실제 확인한다"
+            ],
+            "handoffStageId": "delivery"
+          }
+        },
+        {
+          "id": "delivery",
+          "name": "인수 정리",
+          "skills": [
+            "snc-development-observability",
+            "snc-testing-unit-integration",
+            "snc-testing-regression",
+            "snc-development-nexus-repository",
+            "snc-development-delivery"
+          ],
+          "mode": "sequential",
+          "dependsOn": [
+            "web-experience"
+          ],
+          "contract": {
+            "inputs": [
+              "최종 변경",
+              "검증",
+              "관측/복구 절차",
+              "Nexus 사용 시 저장소·권한·패키지 버전"
+            ],
+            "outputs": [
+              "요구별 인수 결과",
+              "실행/복구 안내",
+              "실제 화면",
+              "Nexus 사용 시 실제 해석 버전·체크섬·게시 상태"
+            ],
+            "checks": [
+              "현재 버전의 결과와 미실행·고객 확인 항목이 분리된다",
+              "Nexus 사용 시 아티팩트 버전·출처·무결성을 대조하고 실제 게시 여부를 구분한다"
+            ],
+            "handoffStageId": null
+          }
+        }
+      ],
+      "requiredWorkflowId": "snc-common",
+      "pipelines": [],
+      "contentVersion": 3,
+      "applicability": "요청에 실제로 해당하는 조각을 실행한다. 대상이 없으면 NOT_APPLICABLE과 이유를 남긴다. 대상은 있으나 도구·자료가 없어 실행하지 못한 항목은 NOT_RUN 또는 BLOCKED로 구분하며 통과로 세지 않는다."
+    },
+    {
+      "id": "snc-code",
+      "domain": "code",
+      "name": "코드 업무",
+      "subtitle": "Code Engineering",
+      "description": "읽기 쉬운 코드, 믿을 수 있는 변경.",
+      "inputs": [
+        "현재 업무 목표·범위·요구 버전",
+        "실제 대상·역할·데이터/문서 기준",
+        "사용 가능한 도구·시험 환경·관측 가능한 완료 조건"
+      ],
+      "acceptance": [
+        "소스 위치와 실제 사용 경로가 근거에 연결된다",
+        "권한·테넌트·오류·원자성의 실패 조건이 구체적이다",
+        "원래 반례와 인접 정상 사례가 같은 버전에서 확인된다",
+        "호환·null/빈 값·권한·충돌의 관측 결과가 명시된다",
+        "외부 동작·오류·데이터 의미를 보존하며 개선 근거가 있다"
+      ],
+      "stages": [
+        {
+          "id": "trace",
+          "name": "코드 흐름 추적",
+          "skills": [
+            "snc-code-trace",
+            "snc-code-dependency-security"
+          ],
+          "mode": "sequential",
+          "dependsOn": [],
+          "contract": {
+            "inputs": [
+              "진입점",
+              "증상",
+              "소스/의존 버전"
+            ],
+            "outputs": [
+              "호출/저장 경로",
+              "패키지 영향",
+              "동적 경계"
+            ],
+            "checks": [
+              "소스 위치와 실제 사용 경로가 근거에 연결된다"
+            ],
+            "handoffStageId": "review"
+          }
+        },
+        {
+          "id": "review",
+          "name": "변경 리뷰",
+          "skills": [
+            "snc-code-merge-conflict",
+            "snc-code-review",
+            "snc-development-security"
+          ],
+          "mode": "sequential",
+          "dependsOn": [
+            "trace"
+          ],
+          "contract": {
+            "inputs": [
+              "최종 diff",
+              "요구",
+              "역할/데이터 범위"
+            ],
+            "outputs": [
+              "재현 가능한 리뷰 발견 사항",
+              "보존할 동작"
+            ],
+            "checks": [
+              "권한·테넌트·오류·원자성의 실패 조건이 구체적이다",
+              "Git 충돌이 있으면 작업 범위를 입증하고 기존 변경·다른 기여를 보존한다"
+            ],
+            "handoffStageId": "debug"
+          }
+        },
+        {
+          "id": "debug",
+          "name": "버그 수정",
+          "skills": [
+            "snc-code-debug",
+            "snc-code-concurrency",
+            "snc-testing-unit-integration"
+          ],
+          "mode": "sequential",
+          "dependsOn": [
+            "review"
+          ],
+          "contract": {
+            "inputs": [
+              "실패 입력",
+              "기준 동작",
+              "경쟁 조건"
+            ],
+            "outputs": [
+              "원인",
+              "최소 수정",
+              "수정 전후 회귀"
+            ],
+            "checks": [
+              "원래 반례와 인접 정상 사례가 같은 버전에서 확인된다"
+            ],
+            "handoffStageId": "api-contract"
+          }
+        },
+        {
+          "id": "api-contract",
+          "name": "API 계약",
+          "skills": [
+            "snc-code-api-contract"
+          ],
+          "mode": "sequential",
+          "dependsOn": [
+            "debug"
+          ],
+          "contract": {
+            "inputs": [
+              "현재 호출자",
+              "핸들러",
+              "오류 사례"
+            ],
+            "outputs": [
+              "필드",
+              "권한",
+              "버전",
+              "오류",
+              "멱등 계약"
+            ],
+            "checks": [
+              "호환·null/빈 값·권한·충돌의 관측 결과가 명시된다"
+            ],
+            "handoffStageId": "refactor"
+          }
+        },
+        {
+          "id": "refactor",
+          "name": "리팩터링",
+          "skills": [
+            "snc-code-refactor",
+            "snc-code-performance",
+            "snc-testing-regression"
+          ],
+          "mode": "sequential",
+          "dependsOn": [
+            "api-contract"
+          ],
+          "contract": {
+            "inputs": [
+              "보존할 계약",
+              "병목 근거",
+              "최종 변경"
+            ],
+            "outputs": [
+              "구조 개선",
+              "성능 전후 결과",
+              "회귀 근거"
+            ],
+            "checks": [
+              "외부 동작·오류·데이터 의미를 보존하며 개선 근거가 있다"
+            ],
+            "handoffStageId": null
+          }
+        }
+      ],
+      "requiredWorkflowId": "snc-common",
+      "pipelines": [],
+      "contentVersion": 3,
+      "applicability": "요청에 실제로 해당하는 조각을 실행한다. 대상이 없으면 NOT_APPLICABLE과 이유를 남긴다. 대상은 있으나 도구·자료가 없어 실행하지 못한 항목은 NOT_RUN 또는 BLOCKED로 구분하며 통과로 세지 않는다."
+    },
+    {
+      "id": "snc-testing",
+      "domain": "testing",
+      "name": "테스트 업무",
+      "subtitle": "Quality Engineering",
+      "description": "검증은 근거로 남습니다.",
+      "inputs": [
+        "현재 업무 목표·범위·요구 버전",
+        "실제 대상·역할·데이터/문서 기준",
+        "사용 가능한 도구·시험 환경·관측 가능한 완료 조건"
+      ],
+      "acceptance": [
+        "각 필수 요구에 시험 또는 명시적 미실행 이유가 있다",
+        "성공 응답뿐 아니라 저장 결과와 거부 시 무변경을 확인한다",
+        "최종 저장과 새로고침 복원·목록 대체 탐색이 확인된다",
+        "성능 수치와 오류율·정합성을 함께 보고한다",
+        "수행한 환경·현재 버전·실행 수와 증거가 일치한다"
+      ],
+      "stages": [
+        {
+          "id": "plan",
+          "name": "테스트 설계",
+          "skills": [
+            "snc-testing-plan",
+            "snc-code-api-contract"
+          ],
+          "mode": "sequential",
+          "dependsOn": [],
+          "contract": {
+            "inputs": [
+              "요구",
+              "변경 경계",
+              "사용 가능한 환경"
+            ],
+            "outputs": [
+              "위험 기반 사례",
+              "격리 데이터",
+              "기대 결과"
+            ],
+            "checks": [
+              "각 필수 요구에 시험 또는 명시적 미실행 이유가 있다"
+            ],
+            "handoffStageId": "unit-integration"
+          }
+        },
+        {
+          "id": "unit-integration",
+          "name": "단위·통합 검증",
+          "skills": [
+            "snc-testing-unit-integration",
+            "snc-testing-security"
+          ],
+          "mode": "sequential",
+          "dependsOn": [
+            "plan"
+          ],
+          "contract": {
+            "inputs": [
+              "핵심 불변 조건",
+              "저장/API 경계",
+              "역할"
+            ],
+            "outputs": [
+              "단위/통합",
+              "권한 거부",
+              "동시성 결과"
+            ],
+            "checks": [
+              "성공 응답뿐 아니라 저장 결과와 거부 시 무변경을 확인한다"
+            ],
+            "handoffStageId": "browser"
+          }
+        },
+        {
+          "id": "browser",
+          "name": "브라우저 검증",
+          "skills": [
+            "snc-testing-browser",
+            "snc-testing-accessibility"
+          ],
+          "mode": "sequential",
+          "dependsOn": [
+            "unit-integration"
+          ],
+          "contract": {
+            "inputs": [
+              "대표 사용자 경로",
+              "화면/키보드 환경"
+            ],
+            "outputs": [
+              "UI",
+              "초점",
+              "오류/초안 보존",
+              "접근성 근거"
+            ],
+            "checks": [
+              "최종 저장과 새로고침 복원·목록 대체 탐색이 확인된다"
+            ],
+            "handoffStageId": "regression"
+          }
+        },
+        {
+          "id": "regression",
+          "name": "회귀 점검",
+          "skills": [
+            "snc-testing-regression",
+            "snc-testing-performance"
+          ],
+          "mode": "sequential",
+          "dependsOn": [
+            "browser"
+          ],
+          "contract": {
+            "inputs": [
+              "영향 호출자",
+              "이전 데이터",
+              "성능 목표"
+            ],
+            "outputs": [
+              "회귀",
+              "이전 버전 호환",
+              "부하 결과"
+            ],
+            "checks": [
+              "성능 수치와 오류율·정합성을 함께 보고한다"
+            ],
+            "handoffStageId": "evidence"
+          }
+        },
+        {
+          "id": "evidence",
+          "name": "검증 근거 정리",
+          "skills": [
+            "snc-testing-evidence"
+          ],
+          "mode": "sequential",
+          "dependsOn": [
+            "regression"
+          ],
+          "contract": {
+            "inputs": [
+              "원본 로그",
+              "명령",
+              "코드/환경 버전"
+            ],
+            "outputs": [
+              "요구별 PASS/FAIL/BLOCKED/NOT_RUN/N/A와 증거"
+            ],
+            "checks": [
+              "수행한 환경·현재 버전·실행 수와 증거가 일치한다"
+            ],
+            "handoffStageId": null
+          }
+        }
+      ],
+      "requiredWorkflowId": "snc-common",
+      "pipelines": [],
+      "contentVersion": 2,
+      "applicability": "요청에 실제로 해당하는 조각을 실행한다. 대상이 없으면 NOT_APPLICABLE과 이유를 남긴다. 대상은 있으나 도구·자료가 없어 실행하지 못한 항목은 NOT_RUN 또는 BLOCKED로 구분하며 통과로 세지 않는다."
+    },
+    {
+      "id": "snc-esh",
+      "domain": "esh",
+      "name": "ESH 업무",
+      "subtitle": "Environment · Safety · Health",
+      "description": "현장의 안전을, 시스템의 원칙으로.",
+      "inputs": [
+        "현재 업무 목표·범위·요구 버전",
+        "실제 대상·역할·데이터/문서 기준",
+        "사용 가능한 도구·시험 환경·관측 가능한 완료 조건"
+      ],
+      "acceptance": [
+        "일반 공개 지침과 실제 사업장 기준을 구분한다",
+        "만료·조건 누락·자기 승인·동시 승인이 서버에서 검증된다",
+        "근거 없는 점수·허용 위험·통제 효력을 만들지 않는다",
+        "행위자·시각·원본·정정·접근 범위가 보존된다",
+        "서버·UI·저장 값이 일치하며 실제 현장 확인은 별도다"
+      ],
+      "stages": [
+        {
+          "id": "process",
+          "name": "ESH 업무 분석",
+          "skills": [
+            "snc-esh-process",
+            "snc-esh-obligations"
+          ],
+          "mode": "sequential",
+          "dependsOn": [],
+          "contract": {
+            "inputs": [
+              "사업장",
+              "작업",
+              "역할",
+              "적용 원문"
+            ],
+            "outputs": [
+              "상태 전이",
+              "기준→시스템 조건",
+              "미확정 목록"
+            ],
+            "checks": [
+              "일반 공개 지침과 실제 사업장 기준을 구분한다"
+            ],
+            "handoffStageId": "permit"
+          }
+        },
+        {
+          "id": "permit",
+          "name": "안전작업허가",
+          "skills": [
+            "snc-esh-permit",
+            "snc-esh-control-verification"
+          ],
+          "mode": "sequential",
+          "dependsOn": [
+            "process"
+          ],
+          "contract": {
+            "inputs": [
+              "작업/설비",
+              "시각",
+              "권한",
+              "통제 증거"
+            ],
+            "outputs": [
+              "허가 전이",
+              "거부/충돌 조건",
+              "통제 이행 기록"
+            ],
+            "checks": [
+              "만료·조건 누락·자기 승인·동시 승인이 서버에서 검증된다"
+            ],
+            "handoffStageId": "risk"
+          }
+        },
+        {
+          "id": "risk",
+          "name": "위험성평가",
+          "skills": [
+            "snc-esh-risk",
+            "snc-esh-control-verification"
+          ],
+          "mode": "sequential",
+          "dependsOn": [
+            "permit"
+          ],
+          "contract": {
+            "inputs": [
+              "작업 단계",
+              "노출",
+              "현장 평가 척도"
+            ],
+            "outputs": [
+              "위험/통제",
+              "책임",
+              "기한",
+              "잔여 위험 확인"
+            ],
+            "checks": [
+              "근거 없는 점수·허용 위험·통제 효력을 만들지 않는다"
+            ],
+            "handoffStageId": "audit"
+          }
+        },
+        {
+          "id": "audit",
+          "name": "ESH 이력·감사",
+          "skills": [
+            "snc-esh-audit",
+            "snc-esh-incident"
+          ],
+          "mode": "sequential",
+          "dependsOn": [
+            "risk"
+          ],
+          "contract": {
+            "inputs": [
+              "업무 키",
+              "변경 이벤트",
+              "사고/첨부 원본"
+            ],
+            "outputs": [
+              "당시 조건 재구성",
+              "사건/조치",
+              "원본 정정 이력"
+            ],
+            "checks": [
+              "행위자·시각·원본·정정·접근 범위가 보존된다"
+            ],
+            "handoffStageId": "validation"
+          }
+        },
+        {
+          "id": "validation",
+          "name": "ESH 시나리오 검증",
+          "skills": [
+            "snc-esh-validation",
+            "snc-testing-security"
+          ],
+          "mode": "sequential",
+          "dependsOn": [
+            "audit"
+          ],
+          "contract": {
+            "inputs": [
+              "전이/권한 기준",
+              "시험용 작업",
+              "증적"
+            ],
+            "outputs": [
+              "정상/거부/만료/중지/재개",
+              "이력 검증"
+            ],
+            "checks": [
+              "서버·UI·저장 값이 일치하며 실제 현장 확인은 별도다"
+            ],
+            "handoffStageId": null
+          }
+        }
+      ],
+      "requiredWorkflowId": "snc-common",
+      "pipelines": [],
+      "contentVersion": 2,
+      "applicability": "요청에 실제로 해당하는 조각을 실행한다. 대상이 없으면 NOT_APPLICABLE과 이유를 남긴다. 대상은 있으나 도구·자료가 없어 실행하지 못한 항목은 NOT_RUN 또는 BLOCKED로 구분하며 통과로 세지 않는다."
+    },
+    {
+      "id": "snc-erp",
+      "domain": "erp",
+      "name": "ERP 업무",
+      "subtitle": "SAP & Enterprise",
+      "description": "업무와 데이터가 자연스럽게 이어지도록.",
+      "inputs": [
+        "현재 업무 목표·범위·요구 버전",
+        "실제 대상·역할·데이터/문서 기준",
+        "사용 가능한 도구·시험 환경·관측 가능한 완료 조건"
+      ],
+      "acceptance": [
+        "원천 거래와 실제 ERP 문서의 연결·기간·조직을 설명한다",
+        "HTTP 성공과 실제 업무 성공을 구분한다",
+        "응답 유실·부분 성공·재시작에서도 중복 기표하지 않는다",
+        "건수·합계뿐 아니라 개별 키와 취소/지연을 대사한다",
+        "코드 롤백과 실제 거래 취소를 나누고 실기표 미실행을 표시한다"
+      ],
+      "stages": [
+        {
+          "id": "process-map",
+          "name": "ERP 업무 매핑",
+          "skills": [
+            "snc-erp-process-map",
+            "snc-erp-master-data"
+          ],
+          "mode": "sequential",
+          "dependsOn": [],
+          "contract": {
+            "inputs": [
+              "회사/조직",
+              "모듈",
+              "업무/문서 키",
+              "기준정보"
+            ],
+            "outputs": [
+              "프로세스",
+              "키/유효기간/소유자 매핑"
+            ],
+            "checks": [
+              "원천 거래와 실제 ERP 문서의 연결·기간·조직을 설명한다"
+            ],
+            "handoffStageId": "interface"
+          }
+        },
+        {
+          "id": "interface",
+          "name": "인터페이스",
+          "skills": [
+            "snc-erp-interface",
+            "snc-code-api-contract"
+          ],
+          "mode": "sequential",
+          "dependsOn": [
+            "process-map"
+          ],
+          "contract": {
+            "inputs": [
+              "원천/대상 계약",
+              "인증",
+              "필드",
+              "샘플"
+            ],
+            "outputs": [
+              "타입/통화/단위/시각",
+              "성공/부분 실패 계약"
+            ],
+            "checks": [
+              "HTTP 성공과 실제 업무 성공을 구분한다"
+            ],
+            "handoffStageId": "idempotency"
+          }
+        },
+        {
+          "id": "idempotency",
+          "name": "중복·재처리",
+          "skills": [
+            "snc-erp-idempotency",
+            "snc-erp-transaction-boundary"
+          ],
+          "mode": "sequential",
+          "dependsOn": [
+            "interface"
+          ],
+          "contract": {
+            "inputs": [
+              "업무 키",
+              "요청 해시",
+              "커밋/조회 경계"
+            ],
+            "outputs": [
+              "중복/충돌/결과 불명",
+              "재조회/재개 설계"
+            ],
+            "checks": [
+              "응답 유실·부분 성공·재시작에서도 중복 기표하지 않는다"
+            ],
+            "handoffStageId": "reconciliation"
+          }
+        },
+        {
+          "id": "reconciliation",
+          "name": "정합성 대사",
+          "skills": [
+            "snc-erp-reconciliation"
+          ],
+          "mode": "sequential",
+          "dependsOn": [
+            "idempotency"
+          ],
+          "contract": {
+            "inputs": [
+              "동일 기준시점의 원천/ERP 자료"
+            ],
+            "outputs": [
+              "키별 누락/중복/금액 차이",
+              "조치"
+            ],
+            "checks": [
+              "건수·합계뿐 아니라 개별 키와 취소/지연을 대사한다"
+            ],
+            "handoffStageId": "release-check"
+          }
+        },
+        {
+          "id": "release-check",
+          "name": "ERP 변경 점검",
+          "skills": [
+            "snc-erp-access-segregation",
+            "snc-erp-release-check",
+            "snc-testing-security"
+          ],
+          "mode": "sequential",
+          "dependsOn": [
+            "reconciliation"
+          ],
+          "contract": {
+            "inputs": [
+              "권한/직무",
+              "최종 변경",
+              "대사",
+              "복구 절차"
+            ],
+            "outputs": [
+              "인수",
+              "역할/조직 거부",
+              "전송/복구",
+              "운영 확인 목록"
+            ],
+            "checks": [
+              "코드 롤백과 실제 거래 취소를 나누고 실기표 미실행을 표시한다"
+            ],
+            "handoffStageId": null
+          }
+        }
+      ],
+      "requiredWorkflowId": "snc-common",
+      "pipelines": [],
+      "contentVersion": 2,
+      "applicability": "요청에 실제로 해당하는 조각을 실행한다. 대상이 없으면 NOT_APPLICABLE과 이유를 남긴다. 대상은 있으나 도구·자료가 없어 실행하지 못한 항목은 NOT_RUN 또는 BLOCKED로 구분하며 통과로 세지 않는다."
+    },
+    {
+      "id": "snc-monitoring",
+      "domain": "operations",
+      "name": "모니터링·장애 개선",
+      "subtitle": "Monitoring & Incident Response",
+      "description": "메트릭·로그·트레이스에서 이상을 찾고, 영향·원인·수정·독립 복구 검증과 재발 방지를 하나의 업무로 연결합니다.",
+      "inputs": [
+        "대상 서비스·환경·버전과 변경 권한",
+        "운영 신호·장애 시간·정상 비교 구간",
+        "재현 환경과 사용자 영향·복구 완료 기준"
+      ],
+      "acceptance": [
+        "대상 서비스·시간·버전이 고정되고 지표·로그·트레이스의 누락 상태가 드러난다",
+        "장애·원인 가설·수정 대상이 추적되고 변경 전 실패와 변경 후 결과가 대조된다",
+        "독립 회귀와 사용 경로를 검증하고 재발 감시 조건·담당·기한을 남긴다",
+        "승인 범위 밖 운영 변경과 관측되지 않은 결과는 실행 완료로 기록하지 않는다"
+      ],
+      "stages": [
+        {
+          "id": "monitoring-baseline",
+          "name": "모니터링 범위·기준선",
+          "skills": [
+            "snc-operations-monitoring-baseline",
+            "snc-development-observability"
+          ],
+          "mode": "sequential",
+          "dependsOn": [],
+          "contract": {
+            "inputs": [
+              "서비스·환경·버전과 조회·변경 범위",
+              "시간대·집계 주기·대조할 정상 구간",
+              "기존 SLI/SLO·경보·데이터 소스"
+            ],
+            "outputs": [
+              "대상·권한 확인 기록",
+              "지표의 정의·분모·기준선·데이터 신선도 표"
+            ],
+            "checks": [
+              "환경·서비스·버전·시간대가 고정됐다",
+              "같은 분모·단위·집계 주기의 정상 구간과 비교할 수 있다"
+            ],
+            "handoffStageId": "signal-correlation"
+          }
+        },
+        {
+          "id": "signal-correlation",
+          "name": "메트릭·로그·트레이스 대조",
+          "skills": [
+            "snc-operations-signal-correlation",
+            "snc-code-trace"
+          ],
+          "mode": "sequential",
+          "dependsOn": [
+            "monitoring-baseline"
+          ],
+          "contract": {
+            "inputs": [
+              "기준선과 증상 시각",
+              "허용된 지표·로그·트레이스 조회 경로",
+              "관측된 서비스·요청 상관 키"
+            ],
+            "outputs": [
+              "관측 시각·조회 식·신호별 결과와 한계",
+              "증상·배포·의존성의 시간선"
+            ],
+            "checks": [
+              "두 신호 이상에서 시각과 대상을 대조하거나 한 신호만 확인한 이유를 기록했다",
+              "신선도·누락·타임아웃이 결과에 반영됐다"
+            ],
+            "handoffStageId": "incident-triage"
+          }
+        },
+        {
+          "id": "incident-triage",
+          "name": "경보 분류·영향 평가",
+          "skills": [
+            "snc-operations-incident-triage"
+          ],
+          "mode": "sequential",
+          "dependsOn": [
+            "signal-correlation"
+          ],
+          "contract": {
+            "inputs": [
+              "경보·증상 시간선과 영향받은 사용자 경로",
+              "현재 SLO·온콜 책임과 복구 범위"
+            ],
+            "outputs": [
+              "심각도·영향 범위·담당·다음 확인 시각",
+              "완화 필요 여부와 재평가 조건"
+            ],
+            "checks": [
+              "심각도 근거가 사용자 영향 또는 검증 가능한 서비스 기준과 연결됐다",
+              "경보 중복 제거 과정에서 최초 관측과 영향 범위가 보존됐다"
+            ],
+            "handoffStageId": "root-cause"
+          }
+        },
+        {
+          "id": "root-cause",
+          "name": "장애 원인 분석·재현",
+          "skills": [
+            "snc-operations-root-cause",
+            "snc-code-debug"
+          ],
+          "mode": "sequential",
+          "dependsOn": [
+            "incident-triage"
+          ],
+          "contract": {
+            "inputs": [
+              "장애 시간선·증상·버전·변경 이력",
+              "격리 환경과 재현용 입력·의존성"
+            ],
+            "outputs": [
+              "재현 절차와 정상 대조군 결과",
+              "근거·반증·수정 후보를 담은 원인 기록"
+            ],
+            "checks": [
+              "대상 버전과 재현 입력이 기록됐다",
+              "단순 시간 상관과 입증된 원인이 분리됐다"
+            ],
+            "handoffStageId": "controlled-remediation"
+          }
+        },
+        {
+          "id": "controlled-remediation",
+          "name": "원인 수정·되돌리기",
+          "skills": [
+            "snc-operations-controlled-remediation",
+            "snc-development-implementation"
+          ],
+          "mode": "sequential",
+          "dependsOn": [
+            "root-cause"
+          ],
+          "contract": {
+            "inputs": [
+              "검증한 원인·재현 테스트",
+              "허용된 변경 범위·현재 버전",
+              "복구 절차와 중단 조건"
+            ],
+            "outputs": [
+              "변경 파일·설정 또는 완화 작업의 실제 상태",
+              "실패 사례 검사·변경 전후·복구 절차"
+            ],
+            "checks": [
+              "재현된 원인과 변경 대상이 연결됐다",
+              "운영 반영 상태와 복구 지점이 명확하다"
+            ],
+            "handoffStageId": "recovery-verification"
+          }
+        },
+        {
+          "id": "recovery-verification",
+          "name": "복구 확인·독립 회귀 검증",
+          "skills": [
+            "snc-operations-recovery-verification",
+            "snc-testing-regression",
+            "snc-testing-evidence"
+          ],
+          "mode": "sequential",
+          "dependsOn": [
+            "controlled-remediation"
+          ],
+          "contract": {
+            "inputs": [
+              "장애 재현 계약·변경 버전·검증 환경",
+              "대조 구간·충분한 표본수·관측 종료 조건"
+            ],
+            "outputs": [
+              "재현 및 독립 회귀 결과",
+              "시간대·버전·표본수·대조 지표를 담은 복구 근거"
+            ],
+            "checks": [
+              "같은 입력의 전후 결과와 독립 회귀 근거가 있다",
+              "관측 도구나 운영 반영이 미확인인 항목이 통과로 집계되지 않았다"
+            ],
+            "handoffStageId": "incident-follow-up"
+          }
+        },
+        {
+          "id": "incident-follow-up",
+          "name": "재발 방지·운영 인계",
+          "skills": [
+            "snc-operations-incident-follow-up",
+            "snc-development-delivery"
+          ],
+          "mode": "sequential",
+          "dependsOn": [
+            "recovery-verification"
+          ],
+          "contract": {
+            "inputs": [
+              "원인·완화·수정·복구 근거",
+              "현재 경보·대시보드와 운영 담당자"
+            ],
+            "outputs": [
+              "장애 요약과 재발 방지 과제",
+              "경보 검증 결과·담당·기한·운영 인계 기록"
+            ],
+            "checks": [
+              "재발 감시 조건과 담당이 명확하다",
+              "운영 이력과 공개 가능한 교훈이 구분됐다"
+            ],
+            "handoffStageId": null
+          }
+        }
+      ],
+      "requiredWorkflowId": "snc-common",
+      "pipelines": [],
+      "contentVersion": 1,
+      "applicability": "연결되지 않은 관측 도구의 결과는 미실행으로 기록한다. 업무 시작 전 시스템 분석을 안내하고, 코드·리소스 분석이 필요한 경우 Graft·Graphify 자료를 연결한다."
+    },
+    {
+      "id": "snc-log-cache",
+      "domain": "operations",
+      "name": "로그 캐시 관리",
+      "subtitle": "Project Log Cache",
+      "description": "프로젝트 로그의 파일명과 출처로 캐시를 구분하고 키 만료·삭제와 원본 보존을 점검한다.",
+      "inputs": [
+        "등록 프로젝트·연결 폴더와 선택한 텍스트 로그",
+        "원본 로그 파일명·상대 경로 및 현행 캐시 정책"
+      ],
+      "acceptance": [
+        "같은 파일명이 경로별로 격리됐다",
+        "키가 없어지면 캐시 파일도 제거되고 원본 해시는 유지됐다"
+      ],
+      "stages": [
+        {
+          "id": "log-cache-scope",
+          "name": "파일·캐시 범위 확인",
+          "skills": [
+            "snc-operations-log-cache"
+          ],
+          "mode": "sequential",
+          "dependsOn": [],
+          "contract": {
+            "inputs": [
+              "등록 프로젝트·연결 폴더와 선택한 텍스트 로그",
+              "원본 로그 파일명·상대 경로 및 현행 캐시 정책"
+            ],
+            "outputs": [
+              "로그 파일별 캐시 키·만료·용량 목록"
+            ],
+            "checks": [
+              "같은 파일명이 경로별로 격리됐다"
+            ],
+            "handoffStageId": "log-cache-verify"
+          }
+        },
+        {
+          "id": "log-cache-verify",
+          "name": "만료·삭제 검증",
+          "skills": [
+            "snc-testing-regression",
+            "snc-testing-evidence"
+          ],
+          "mode": "sequential",
+          "dependsOn": [
+            "log-cache-scope"
+          ],
+          "contract": {
+            "inputs": [
+              "로그 파일별 캐시 키·만료·용량 목록"
+            ],
+            "outputs": [
+              "캐시 사본 정리와 원본 보존 증거"
+            ],
+            "checks": [
+              "키가 없어지면 캐시 파일도 제거되고 원본 해시는 유지됐다"
+            ],
+            "handoffStageId": null
+          }
+        }
+      ],
+      "requiredWorkflowId": "snc-common",
+      "pipelines": [],
+      "contentVersion": 1,
+      "applicability": "프로젝트에 연결한 로컬 텍스트 로그와 해당 캐시 사본의 수명주기에 적용한다."
+    },
+    {
+      "id": "snc-methodology",
+      "domain": "methodology",
+      "name": "SNC 방법론 · 개발 전체",
+      "subtitle": "SNC Engineering Delivery",
+      "description": "D1~D5 개발을 하나의 업무에서 관리할 때 사용합니다.",
+      "inputs": [
+        "사용자 요청과 현재 시스템",
+        "작업 폴더·기준 리비전 및 관련 이력"
+      ],
+      "acceptance": [
+        "요구·검사·리비전과 검토 결과가 같은 변경을 가리킨다",
+        "구현자와 검증자를 구분하고 Critical·High 미해결 0건을 확인한다",
+        "UI 차이는 동일·의도한 차이·결함으로 구분한다",
+        "실패·미실행 수용 조건과 결함으로 판정한 화면 차이가 0건이다"
+      ],
+      "stages": [
+        {
+          "id": "start",
+          "name": "목표·변경 범위 합의",
+          "skills": [
+            "snc-engineering-start"
+          ],
+          "mode": "sequential",
+          "dependsOn": [],
+          "contract": {
+            "inputs": [
+              "사용자 요청과 현재 시스템",
+              "작업 폴더·기준 리비전 및 관련 이력"
+            ],
+            "outputs": [
+              "목표·대상 사용자·실행 환경",
+              "포함·제외 범위와 보존 조건",
+              "질문 및 위험 목록"
+            ],
+            "checks": [
+              "가정·미확인 정보·합의 사항을 구분한다",
+              "현재 동작과 보존할 항목을 남긴다"
+            ],
+            "handoffStageId": "spec"
+          }
+        },
+        {
+          "id": "spec",
+          "name": "요구사항 명세·G1 승인",
+          "skills": [
+            "snc-engineering-spec"
+          ],
+          "mode": "sequential",
+          "dependsOn": [
+            "start"
+          ],
+          "contract": {
+            "inputs": [
+              "합의된 목표·범위와 미결 질문",
+              "현행 동작·대상 사용자·위험"
+            ],
+            "outputs": [
+              "REQ-ID·P1~P3·EARS 명세",
+              "정상·필수 예외 수용 조건",
+              "독립 범위 검토와 G1 승인 기록"
+            ],
+            "checks": [
+              "각 요구를 검증 가능한 조건에 연결한다",
+              "대상 밖 가정과 미해결 위험을 확인한다",
+              "독립 범위 검토와 명시 승인으로 G1을 통과한다"
+            ],
+            "handoffStageId": "design"
+          },
+          "gate": {
+            "code": "G1",
+            "fields": [
+              {
+                "id": "requirements",
+                "label": "요구사항·수용 조건 명세",
+                "type": "reference"
+              },
+              {
+                "id": "scopeReview",
+                "label": "독립 범위 검토 근거",
+                "type": "reference"
+              },
+              {
+                "id": "approver",
+                "label": "승인자",
+                "type": "reference"
+              },
+              {
+                "id": "approval",
+                "label": "G1 승인 문구",
+                "type": "approval"
+              }
+            ]
+          }
+        },
+        {
+          "id": "design",
+          "name": "설계 비교·G3 승인",
+          "skills": [
+            "snc-engineering-design"
+          ],
+          "mode": "sequential",
+          "dependsOn": [
+            "spec"
+          ],
+          "contract": {
+            "inputs": [
+              "G1 승인 명세와 요구·수용 조건 ID",
+              "기존 구성·화면 및 기술 제약"
+            ],
+            "outputs": [
+              "설계서와 요구↔기능 목록",
+              "대안 비교 및 범위 밖 질문 5건",
+              "G3 승인과 승인본 SHA-256"
+            ],
+            "checks": [
+              "대안별 비용·위험·적용 조건과 선택 근거를 기록한다",
+              "기능 목록에서 각 요구를 추적하고 독립 범위 검사를 완료한다",
+              "UI가 포함되면 4가지 시안을 실제 사용 흐름과 비교한다"
+            ],
+            "handoffStageId": "harness"
+          },
+          "gate": {
+            "code": "G3",
+            "fields": [
+              {
+                "id": "design",
+                "label": "승인 설계서",
+                "type": "reference"
+              },
+              {
+                "id": "featureList",
+                "label": "요구–기능 목록",
+                "type": "reference"
+              },
+              {
+                "id": "scopeReview",
+                "label": "독립 명세 검토 근거",
+                "type": "reference"
+              },
+              {
+                "id": "designSha256",
+                "label": "승인 설계 SHA-256",
+                "type": "sha256"
+              },
+              {
+                "id": "approver",
+                "label": "승인자",
+                "type": "reference"
+              },
+              {
+                "id": "approval",
+                "label": "G3 승인 문구",
+                "type": "approval"
+              }
+            ]
+          }
+        },
+        {
+          "id": "harness",
+          "name": "검증 환경·하네스 준비",
+          "skills": [
+            "snc-engineering-harness"
+          ],
+          "mode": "sequential",
+          "dependsOn": [
+            "design"
+          ],
+          "contract": {
+            "inputs": [
+              "G3 승인 설계·기능 목록과 대상 리비전",
+              "실행 환경·기존 검사·테스트 데이터 제약"
+            ],
+            "outputs": [
+              "스모크·빠른 검사·전체 검사 진입점",
+              "빈 DB·시드 DB 등 격리 픽스처",
+              "재현 절차·결과 보관 위치"
+            ],
+            "checks": [
+              "초기 스모크와 빠른 검사 및 전체 검사 방법을 구분한다",
+              "각 검사에 픽스처·실행 명령·기대 결과를 연결한다",
+              "격리 데이터로 실패를 반복해 재현할 수 있다"
+            ],
+            "handoffStageId": "build-loop"
+          }
+        },
+        {
+          "id": "build-loop",
+          "name": "기능별 구현·독립 재검증",
+          "skills": [
+            "snc-engineering-build-loop"
+          ],
+          "mode": "sequential",
+          "dependsOn": [
+            "harness"
+          ],
+          "contract": {
+            "inputs": [
+              "승인 설계·기능 ID와 동작 가능한 하네스",
+              "기준 트리·대상 변경 범위"
+            ],
+            "outputs": [
+              "스모크·변경 전 실패·최소 수정·빠른 검사 결과",
+              "같은 변경 트리의 독립 확인 기록",
+              "기능별 완료·보류 상태"
+            ],
+            "checks": [
+              "수정 전 실패가 해당 AC의 실제 위반을 보여 준다",
+              "수정 후 같은 사례와 관련 회귀를 다시 실행한다",
+              "독립 확인과 구현 결과의 리비전 및 트리 식별자가 일치한다"
+            ],
+            "handoffStageId": "review"
+          }
+        },
+        {
+          "id": "review",
+          "name": "전체 회귀·독립 리뷰",
+          "skills": [
+            "snc-engineering-review"
+          ],
+          "mode": "sequential",
+          "dependsOn": [
+            "build-loop"
+          ],
+          "contract": {
+            "inputs": [
+              "구현·실패 재현·빠른 검사 기록",
+              "동일 트리 식별자와 승인된 설계"
+            ],
+            "outputs": [
+              "전체 회귀·역할별 경로 검사 결과",
+              "독립 검토자·결함 심각도·미실행 기록"
+            ],
+            "checks": [
+              "독립 검토자가 동일 트리의 실제 근거를 확인했다",
+              "미해결 Critical·High 결함이 0건이다",
+              "미실행을 통과로 포함하지 않는다"
+            ],
+            "handoffStageId": "proof"
+          }
+        },
+        {
+          "id": "proof",
+          "name": "검증 증적·G6 승인",
+          "skills": [
+            "snc-engineering-proof"
+          ],
+          "mode": "sequential",
+          "dependsOn": [
+            "review"
+          ],
+          "contract": {
+            "inputs": [
+              "독립 전체 검토 결과와 승인된 설계",
+              "같은 트리의 검사 결과·변경 식별자"
+            ],
+            "outputs": [
+              "REQ→AC→테스트→실행 결과→변경 리비전 추적표",
+              "테스트·커버리지 근거와 승인 설계 해시",
+              "독립 검증자와 G6 승인 기록"
+            ],
+            "checks": [
+              "요구·검사·리비전과 검토 결과가 같은 변경을 가리킨다",
+              "구현자와 검증자를 구분하고 Critical·High 미해결 0건을 확인한다",
+              "UI 차이는 동일·의도한 차이·결함으로 구분한다",
+              "실패·미실행 수용 조건과 결함으로 판정한 화면 차이가 0건이다"
+            ],
+            "handoffStageId": null
+          },
+          "gate": {
+            "code": "G6",
+            "fields": [
+              {
+                "id": "traceability",
+                "label": "요구–검사–결과 추적표",
+                "type": "reference"
+              },
+              {
+                "id": "revision",
+                "label": "검증한 변경 리비전",
+                "type": "reference"
+              },
+              {
+                "id": "results",
+                "label": "독립 전체 검사·커버리지 근거",
+                "type": "reference"
+              },
+              {
+                "id": "testSha256",
+                "label": "전체 테스트 결과 SHA-256",
+                "type": "sha256"
+              },
+              {
+                "id": "coverageSha256",
+                "label": "커버리지 SHA-256",
+                "type": "sha256"
+              },
+              {
+                "id": "pendingAcceptance",
+                "label": "실패·미실행 수용 조건 건수",
+                "type": "zero"
+              },
+              {
+                "id": "openDesignDefects",
+                "label": "미해결 화면 설계 차이 건수 (UI 미대상은 0)",
+                "type": "zero"
+              },
+              {
+                "id": "designSha256",
+                "label": "승인 설계 SHA-256",
+                "type": "sha256"
+              },
+              {
+                "id": "implementer",
+                "label": "구현자",
+                "type": "reference"
+              },
+              {
+                "id": "verifier",
+                "label": "독립 검증자",
+                "type": "reference"
+              },
+              {
+                "id": "openCriticalHigh",
+                "label": "미해결 Critical·High 건수",
+                "type": "zero"
+              },
+              {
+                "id": "approver",
+                "label": "승인자",
+                "type": "reference"
+              },
+              {
+                "id": "approval",
+                "label": "G6 승인 문구",
+                "type": "approval"
+              }
+            ]
+          }
+        }
+      ],
+      "requiredWorkflowId": "snc-common",
+      "pipelines": [],
+      "contentVersion": 1,
+      "applicability": "D1~D5 개발을 하나의 업무에서 관리할 때 사용합니다."
+    },
+    {
+      "id": "snc-methodology-spec",
+      "domain": "methodology",
+      "name": "SNC 방법론 · 요구사항 명세",
+      "subtitle": "Requirements and G1",
+      "description": "변경 요구와 정상·예외 수용 조건을 명세하고 G1에서 승인합니다.",
+      "inputs": [
+        "사용자 요청과 현재 시스템",
+        "작업 폴더·기준 리비전 및 관련 이력"
+      ],
+      "acceptance": [
+        "각 요구를 검증 가능한 조건에 연결한다",
+        "대상 밖 가정과 미해결 위험을 확인한다",
+        "독립 범위 검토와 명시 승인으로 G1을 통과한다"
+      ],
+      "stages": [
+        {
+          "id": "start",
+          "name": "목표·변경 범위 합의",
+          "skills": [
+            "snc-engineering-start"
+          ],
+          "mode": "sequential",
+          "dependsOn": [],
+          "contract": {
+            "inputs": [
+              "사용자 요청과 현재 시스템",
+              "작업 폴더·기준 리비전 및 관련 이력"
+            ],
+            "outputs": [
+              "목표·대상 사용자·실행 환경",
+              "포함·제외 범위와 보존 조건",
+              "질문 및 위험 목록"
+            ],
+            "checks": [
+              "가정·미확인 정보·합의 사항을 구분한다",
+              "현재 동작과 보존할 항목을 남긴다"
+            ],
+            "handoffStageId": "spec"
+          }
+        },
+        {
+          "id": "spec",
+          "name": "요구사항 명세·G1 승인",
+          "skills": [
+            "snc-engineering-spec"
+          ],
+          "mode": "sequential",
+          "dependsOn": [
+            "start"
+          ],
+          "contract": {
+            "inputs": [
+              "합의된 목표·범위와 미결 질문",
+              "현행 동작·대상 사용자·위험"
+            ],
+            "outputs": [
+              "REQ-ID·P1~P3·EARS 명세",
+              "정상·필수 예외 수용 조건",
+              "독립 범위 검토와 G1 승인 기록"
+            ],
+            "checks": [
+              "각 요구를 검증 가능한 조건에 연결한다",
+              "대상 밖 가정과 미해결 위험을 확인한다",
+              "독립 범위 검토와 명시 승인으로 G1을 통과한다"
+            ],
+            "handoffStageId": null
+          },
+          "gate": {
+            "code": "G1",
+            "fields": [
+              {
+                "id": "requirements",
+                "label": "요구사항·수용 조건 명세",
+                "type": "reference"
+              },
+              {
+                "id": "scopeReview",
+                "label": "독립 범위 검토 근거",
+                "type": "reference"
+              },
+              {
+                "id": "approver",
+                "label": "승인자",
+                "type": "reference"
+              },
+              {
+                "id": "approval",
+                "label": "G1 승인 문구",
+                "type": "approval"
+              }
+            ]
+          }
+        }
+      ],
+      "requiredWorkflowId": "snc-common",
+      "pipelines": [],
+      "contentVersion": 1,
+      "applicability": "변경 요구와 정상·예외 수용 조건을 명세하고 G1에서 승인합니다."
+    },
+    {
+      "id": "snc-methodology-design",
+      "domain": "methodology",
+      "name": "SNC 방법론 · 설계 확정",
+      "subtitle": "Design and G3",
+      "description": "G1 명세를 바탕으로 설계 대안을 비교하고 승인본을 G3에서 확정합니다.",
+      "inputs": [
+        "G1 승인 명세와 요구·수용 조건 ID",
+        "기존 구성·화면 및 기술 제약"
+      ],
+      "acceptance": [
+        "대안별 비용·위험·적용 조건과 선택 근거를 기록한다",
+        "기능 목록에서 각 요구를 추적하고 독립 범위 검사를 완료한다",
+        "UI가 포함되면 4가지 시안을 실제 사용 흐름과 비교한다"
+      ],
+      "stages": [
+        {
+          "id": "design",
+          "name": "설계 비교·G3 승인",
+          "skills": [
+            "snc-engineering-design"
+          ],
+          "mode": "sequential",
+          "dependsOn": [],
+          "contract": {
+            "inputs": [
+              "G1 승인 명세와 요구·수용 조건 ID",
+              "기존 구성·화면 및 기술 제약"
+            ],
+            "outputs": [
+              "설계서와 요구↔기능 목록",
+              "대안 비교 및 범위 밖 질문 5건",
+              "G3 승인과 승인본 SHA-256"
+            ],
+            "checks": [
+              "대안별 비용·위험·적용 조건과 선택 근거를 기록한다",
+              "기능 목록에서 각 요구를 추적하고 독립 범위 검사를 완료한다",
+              "UI가 포함되면 4가지 시안을 실제 사용 흐름과 비교한다"
+            ],
+            "handoffStageId": null
+          },
+          "gate": {
+            "code": "G3",
+            "fields": [
+              {
+                "id": "design",
+                "label": "승인 설계서",
+                "type": "reference"
+              },
+              {
+                "id": "featureList",
+                "label": "요구–기능 목록",
+                "type": "reference"
+              },
+              {
+                "id": "scopeReview",
+                "label": "독립 명세 검토 근거",
+                "type": "reference"
+              },
+              {
+                "id": "designSha256",
+                "label": "승인 설계 SHA-256",
+                "type": "sha256"
+              },
+              {
+                "id": "approver",
+                "label": "승인자",
+                "type": "reference"
+              },
+              {
+                "id": "approval",
+                "label": "G3 승인 문구",
+                "type": "approval"
+              }
+            ]
+          }
+        }
+      ],
+      "requiredWorkflowId": "snc-common",
+      "pipelines": [],
+      "contentVersion": 1,
+      "applicability": "G1 명세를 바탕으로 설계 대안을 비교하고 승인본을 G3에서 확정합니다."
+    },
+    {
+      "id": "snc-methodology-build",
+      "domain": "methodology",
+      "name": "SNC 방법론 · 구현과 빠른 검증",
+      "subtitle": "Harness and Build",
+      "description": "G3 승인 설계에 따라 하네스를 마련하고 기능별 구현과 독립 재실행을 기록합니다.",
+      "inputs": [
+        "G3 승인 설계·기능 목록과 대상 리비전",
+        "실행 환경·기존 검사·테스트 데이터 제약"
+      ],
+      "acceptance": [
+        "수정 전 실패가 해당 AC의 실제 위반을 보여 준다",
+        "수정 후 같은 사례와 관련 회귀를 다시 실행한다",
+        "독립 확인과 구현 결과의 리비전 및 트리 식별자가 일치한다"
+      ],
+      "stages": [
+        {
+          "id": "harness",
+          "name": "검증 환경·하네스 준비",
+          "skills": [
+            "snc-engineering-harness"
+          ],
+          "mode": "sequential",
+          "dependsOn": [],
+          "contract": {
+            "inputs": [
+              "G3 승인 설계·기능 목록과 대상 리비전",
+              "실행 환경·기존 검사·테스트 데이터 제약"
+            ],
+            "outputs": [
+              "스모크·빠른 검사·전체 검사 진입점",
+              "빈 DB·시드 DB 등 격리 픽스처",
+              "재현 절차·결과 보관 위치"
+            ],
+            "checks": [
+              "초기 스모크와 빠른 검사 및 전체 검사 방법을 구분한다",
+              "각 검사에 픽스처·실행 명령·기대 결과를 연결한다",
+              "격리 데이터로 실패를 반복해 재현할 수 있다"
+            ],
+            "handoffStageId": "build-loop"
+          }
+        },
+        {
+          "id": "build-loop",
+          "name": "기능별 구현·독립 재검증",
+          "skills": [
+            "snc-engineering-build-loop"
+          ],
+          "mode": "sequential",
+          "dependsOn": [
+            "harness"
+          ],
+          "contract": {
+            "inputs": [
+              "승인 설계·기능 ID와 동작 가능한 하네스",
+              "기준 트리·대상 변경 범위"
+            ],
+            "outputs": [
+              "스모크·변경 전 실패·최소 수정·빠른 검사 결과",
+              "같은 변경 트리의 독립 확인 기록",
+              "기능별 완료·보류 상태"
+            ],
+            "checks": [
+              "수정 전 실패가 해당 AC의 실제 위반을 보여 준다",
+              "수정 후 같은 사례와 관련 회귀를 다시 실행한다",
+              "독립 확인과 구현 결과의 리비전 및 트리 식별자가 일치한다"
+            ],
+            "handoffStageId": null
+          }
+        }
+      ],
+      "requiredWorkflowId": "snc-common",
+      "pipelines": [],
+      "contentVersion": 1,
+      "applicability": "G3 승인 설계에 따라 하네스를 마련하고 기능별 구현과 독립 재실행을 기록합니다."
+    },
+    {
+      "id": "snc-methodology-review",
+      "domain": "methodology",
+      "name": "SNC 방법론 · 독립 리뷰",
+      "subtitle": "Independent Review",
+      "description": "구현을 인계받아 같은 변경 트리의 전체 회귀와 미해결 결함을 검토합니다.",
+      "inputs": [
+        "구현·실패 재현·빠른 검사 기록",
+        "동일 트리 식별자와 승인된 설계"
+      ],
+      "acceptance": [
+        "독립 검토자가 동일 트리의 실제 근거를 확인했다",
+        "미해결 Critical·High 결함이 0건이다",
+        "미실행을 통과로 포함하지 않는다"
+      ],
+      "stages": [
+        {
+          "id": "review",
+          "name": "전체 회귀·독립 리뷰",
+          "skills": [
+            "snc-engineering-review"
+          ],
+          "mode": "sequential",
+          "dependsOn": [],
+          "contract": {
+            "inputs": [
+              "구현·실패 재현·빠른 검사 기록",
+              "동일 트리 식별자와 승인된 설계"
+            ],
+            "outputs": [
+              "전체 회귀·역할별 경로 검사 결과",
+              "독립 검토자·결함 심각도·미실행 기록"
+            ],
+            "checks": [
+              "독립 검토자가 동일 트리의 실제 근거를 확인했다",
+              "미해결 Critical·High 결함이 0건이다",
+              "미실행을 통과로 포함하지 않는다"
+            ],
+            "handoffStageId": null
+          }
+        }
+      ],
+      "requiredWorkflowId": "snc-common",
+      "pipelines": [],
+      "contentVersion": 1,
+      "applicability": "구현을 인계받아 같은 변경 트리의 전체 회귀와 미해결 결함을 검토합니다."
+    },
+    {
+      "id": "snc-methodology-proof",
+      "domain": "methodology",
+      "name": "SNC 방법론 · 검증 증적과 승인",
+      "subtitle": "Release Evidence and G6",
+      "description": "요구부터 실행 결과와 수정 리비전까지 연결하고 G6에서 최종 승인합니다.",
+      "inputs": [
+        "독립 전체 검토 결과와 승인된 설계",
+        "같은 트리의 검사 결과·변경 식별자"
+      ],
+      "acceptance": [
+        "요구·검사·리비전과 검토 결과가 같은 변경을 가리킨다",
+        "구현자와 검증자를 구분하고 Critical·High 미해결 0건을 확인한다",
+        "UI 차이는 동일·의도한 차이·결함으로 구분한다",
+        "실패·미실행 수용 조건과 결함으로 판정한 화면 차이가 0건이다"
+      ],
+      "stages": [
+        {
+          "id": "proof",
+          "name": "검증 증적·G6 승인",
+          "skills": [
+            "snc-engineering-proof"
+          ],
+          "mode": "sequential",
+          "dependsOn": [],
+          "contract": {
+            "inputs": [
+              "독립 전체 검토 결과와 승인된 설계",
+              "같은 트리의 검사 결과·변경 식별자"
+            ],
+            "outputs": [
+              "REQ→AC→테스트→실행 결과→변경 리비전 추적표",
+              "테스트·커버리지 근거와 승인 설계 해시",
+              "독립 검증자와 G6 승인 기록"
+            ],
+            "checks": [
+              "요구·검사·리비전과 검토 결과가 같은 변경을 가리킨다",
+              "구현자와 검증자를 구분하고 Critical·High 미해결 0건을 확인한다",
+              "UI 차이는 동일·의도한 차이·결함으로 구분한다",
+              "실패·미실행 수용 조건과 결함으로 판정한 화면 차이가 0건이다"
+            ],
+            "handoffStageId": null
+          },
+          "gate": {
+            "code": "G6",
+            "fields": [
+              {
+                "id": "traceability",
+                "label": "요구–검사–결과 추적표",
+                "type": "reference"
+              },
+              {
+                "id": "revision",
+                "label": "검증한 변경 리비전",
+                "type": "reference"
+              },
+              {
+                "id": "results",
+                "label": "독립 전체 검사·커버리지 근거",
+                "type": "reference"
+              },
+              {
+                "id": "testSha256",
+                "label": "전체 테스트 결과 SHA-256",
+                "type": "sha256"
+              },
+              {
+                "id": "coverageSha256",
+                "label": "커버리지 SHA-256",
+                "type": "sha256"
+              },
+              {
+                "id": "pendingAcceptance",
+                "label": "실패·미실행 수용 조건 건수",
+                "type": "zero"
+              },
+              {
+                "id": "openDesignDefects",
+                "label": "미해결 화면 설계 차이 건수 (UI 미대상은 0)",
+                "type": "zero"
+              },
+              {
+                "id": "designSha256",
+                "label": "승인 설계 SHA-256",
+                "type": "sha256"
+              },
+              {
+                "id": "implementer",
+                "label": "구현자",
+                "type": "reference"
+              },
+              {
+                "id": "verifier",
+                "label": "독립 검증자",
+                "type": "reference"
+              },
+              {
+                "id": "openCriticalHigh",
+                "label": "미해결 Critical·High 건수",
+                "type": "zero"
+              },
+              {
+                "id": "approver",
+                "label": "승인자",
+                "type": "reference"
+              },
+              {
+                "id": "approval",
+                "label": "G6 승인 문구",
+                "type": "approval"
+              }
+            ]
+          }
+        }
+      ],
+      "requiredWorkflowId": "snc-common",
+      "pipelines": [],
+      "contentVersion": 1,
+      "applicability": "요구부터 실행 결과와 수정 리비전까지 연결하고 G6에서 최종 승인합니다."
+    },
+    {
+      "id": "snc-methodology-bugfix",
+      "domain": "methodology",
+      "name": "SNC 방법론 · 결함 수정",
+      "subtitle": "Reproduction and Repair",
+      "description": "현행·기대·유지 동작을 먼저 합의하고 원인과 전후 검증을 남깁니다.",
+      "inputs": [
+        "결함 제보·환경·대상 리비전",
+        "현행·기대·유지 동작"
+      ],
+      "acceptance": [
+        "동일한 절차에서 수정 전 실패와 수정 후 통과를 확인한다",
+        "원인과 보존할 정상 동작을 검사한다"
+      ],
+      "stages": [
+        {
+          "id": "bugfix",
+          "name": "결함 재현·원인 수정",
+          "skills": [
+            "snc-engineering-bugfix"
+          ],
+          "mode": "sequential",
+          "dependsOn": [],
+          "contract": {
+            "inputs": [
+              "결함 제보·환경·대상 리비전",
+              "현행·기대·유지 동작"
+            ],
+            "outputs": [
+              "수정 전 실패와 원인 확인",
+              "최소 수정과 수정 후 정상·회귀 결과"
+            ],
+            "checks": [
+              "동일한 절차에서 수정 전 실패와 수정 후 통과를 확인한다",
+              "원인과 보존할 정상 동작을 검사한다"
+            ],
+            "handoffStageId": null
+          }
+        }
+      ],
+      "requiredWorkflowId": "snc-common",
+      "pipelines": [],
+      "contentVersion": 1,
+      "applicability": "현행·기대·유지 동작을 먼저 합의하고 원인과 전후 검증을 남깁니다."
+    },
+    {
+      "id": "snc-methodology-retro",
+      "domain": "methodology",
+      "name": "SNC 방법론 · 개발 회고",
+      "subtitle": "Engineering Retrospective",
+      "description": "실제 완료 기능을 기준으로 회고하고 검증 가능한 개선안을 제안합니다.",
+      "inputs": [
+        "실제 완료 기능과 기존 검증 기록",
+        "이전 개선 제안 및 적용 결과"
+      ],
+      "acceptance": [
+        "완료 10건 회고 및 100건 종합 평가가 겹치면 종합 근거를 보존한다",
+        "품질 30·단순성 25·효율 20·최신성 15·증적 10으로 90점을 목표로 평가한다",
+        "제안에 개선 전후 확인 방법과 담당을 남긴다"
+      ],
+      "stages": [
+        {
+          "id": "retro",
+          "name": "방법론 회고·개선 제안",
+          "skills": [
+            "snc-engineering-retro"
+          ],
+          "mode": "sequential",
+          "dependsOn": [],
+          "contract": {
+            "inputs": [
+              "실제 완료 기능과 기존 검증 기록",
+              "이전 개선 제안 및 적용 결과"
+            ],
+            "outputs": [
+              "품질·단순성·효율·최신성·증적 점수와 관측 근거",
+              "재측정 방법을 포함한 개선 제안"
+            ],
+            "checks": [
+              "완료 10건 회고 및 100건 종합 평가가 겹치면 종합 근거를 보존한다",
+              "품질 30·단순성 25·효율 20·최신성 15·증적 10으로 90점을 목표로 평가한다",
+              "제안에 개선 전후 확인 방법과 담당을 남긴다"
+            ],
+            "handoffStageId": null
+          }
+        }
+      ],
+      "requiredWorkflowId": "snc-common",
+      "pipelines": [],
+      "contentVersion": 1,
+      "applicability": "실제 완료 기능을 기준으로 회고하고 검증 가능한 개선안을 제안합니다."
+    }
+  ],
+  "revision": 2
+}

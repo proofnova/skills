@@ -23,6 +23,9 @@ test('explicit file instructions and path= code blocks become files to save; uns
   assert.deepEqual(fileProposals('**src/app.js**\n```js\nconst a = 1;\n```\n### README.md\n```md\n# t\n```\nhttps://a.com/b.js\n```js\nno\n```\n예시입니다\n```js\nno\n```'),
     [{name:'src/app.js', content:'const a = 1;\n'}, {name:'README.md', content:'# t\n'}]);
   assert.equal(nameFromLine('파일: tools/run.py'), 'tools/run.py');
+  // A model closing a delete block on its own line must not swallow the next block (seen with a real model).
+  assert.deepEqual(fileProposals('```delete path=notes.txt``\n\n```md path=README.md\n# 소개\n```'),
+    [{name:'notes.txt', content:null}, {name:'README.md', content:'# 소개\n'}]);
   assert.deepEqual(mentionedPaths('src/app.js의 버그 고치고 README.md도 수정해줘. https://example.com/a.js, www.naver.com 제외'), ['src/app.js','README.md']);
 });
 
