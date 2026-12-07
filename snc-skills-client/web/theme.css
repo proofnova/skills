@@ -284,7 +284,6 @@ dialog::backdrop { background: #142f4da6; }
 .console-tools .console-branch-commit-list code { color: var(--theme-accent-hover); }
 .console-tools :is(.console-change-danger,.console-change-undo-error,[data-state=error]) { color: #9c2947; }
 .console-tools .console-branches-status[data-state=success] { color: #28634d; }
-.console-tools .console-browser-connect { align-self: center; margin-inline-start: auto; white-space: nowrap; }
 .console-tools .console-agent-browser > summary:hover { color: var(--theme-accent-hover); }
 .console-tools :is(.console-change-count,.console-change-symbol,.console-change-button) {
   color: var(--theme-accent-hover); background: var(--theme-button-surface); border-color: var(--line);
@@ -448,3 +447,7 @@ label { color: var(--muted); }
   --waiting-highlight: #e3b062;
 }
 .console-elapsed { color: var(--muted); }
+
+.console-live-steps,.console-live-preview { color: var(--muted); }
+.console-live-steps li[data-state="current"] { color: var(--theme-accent); }
+.console-browser-capture { border-color: var(--line); box-shadow: var(--theme-card-shadow); }

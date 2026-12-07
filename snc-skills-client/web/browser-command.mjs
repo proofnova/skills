@@ -1,0 +1,49 @@
+// One-line browser instructions in the command prompt ("네이버 열어줘", "네이버에 테스트라고 검색해줘").
+// They open or search in the work browser directly instead of going to the model, which has no browser tools.
+const sites = [
+  {names:['네이버','naver'], label:'네이버', home:'https://www.naver.com/', search:'https://search.naver.com/search.naver?query='},
+  {names:['구글','google'], label:'구글', home:'https://www.google.com/', search:'https://www.google.com/search?q='},
+  {names:['유튜브','youtube'], label:'유튜브', home:'https://www.youtube.com/', search:'https://www.youtube.com/results?search_query='},
+  {names:['daum'], label:'다음', home:'https://www.daum.net/', search:'https://search.daum.net/search?q='},
+  {names:['빙','bing'], label:'Bing', home:'https://www.bing.com/', search:'https://www.bing.com/search?q='},
+];
+const siteNames = sites.flatMap(site=>site.names).sort((a,b)=>b.length-a.length).map(name=>name.replace(/[.*+?^${}()|[\]\\]/gu,'\\$&')).join('|');
+const please = String.raw`(?:\s*(?:해\s*줘|해\s*주세요|해\s*줄래|해\s*봐|해|하기|좀|줘|주세요|봐))?\s*[.!?~]*\s*$`;
+const objectParticle = String.raw`(?:\s*(?:이라고|라고|라는\s*걸|을|를))?`;
+const siteFirst = new RegExp(String.raw`^\s*(${siteNames})\s*(?:에서|에|으로|로)?\s+(.+?)${objectParticle}\s*검색${please}`,'iu');
+const queryFirst = new RegExp(String.raw`^\s*(.+?)${objectParticle}\s*(${siteNames})\s*(?:에서|에|으로|로)\s*검색${please}`,'iu');
+const english = new RegExp(String.raw`^\s*search\s+(?:for\s+)?(.+?)\s+(?:on|in)\s+(${siteNames})\s*[.!]*\s*$`,'iu');
+const openSite = new RegExp(String.raw`^\s*(?:open\s+)?(${siteNames})\s*(?:홈페이지|사이트|메인|화면)?\s*(?:을|를|에)?\s*(?:(?:열어|켜|접속해|들어가)(?:\s*(?:줘|주세요|봐|줄래))?)?\s*[.!?~]*\s*$`,'iu');
+const openAddress = /^\s*(?:open\s+)?((?:https?:\/\/)?(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d{2,5})?(?:\/\S*)?)\s*(?:을|를|에|으로|로)?\s*(?:열어|켜|접속해|들어가)(?:\s*(?:줘|주세요|봐|줄래))?\s*[.!?~]*\s*$/iu;
+
+const siteOf = name => sites.find(site=>site.names.includes(name.toLowerCase()));
+const cleanQuery = text => text.trim().replace(/^["'“‘「『](.*)["'”’」』]$/u,'$1').trim();
+
+const openWorkBrowser = /^\s*(?:e2e|E2E|테스트|작업|에이전트)\s*(?:용\s*)?브라우저\s*(?:을|를)?\s*(?:열어|켜|띄워|준비해|연결해)(?:\s*(?:줘|주세요|봐|줄래))?\s*[.!?~]*\s*$/iu;
+// Instructions about E2E or browser tests: the work browser is opened so the test run connects to it.
+export const needsWorkBrowser = text => typeof text === 'string' &&
+  /(?:\be2e\b|playwright|플레이라이트|브라우저\s*테스트|화면\s*테스트|ui\s*테스트|엔드\s*투\s*엔드)/iu.test(text);
+
+/** Returns {url, site, query?} for a browser instruction ({url:null} to only open the work browser), or null. */
+export function parseBrowserCommand(text) {
+  if (typeof text !== 'string' || text.length > 300 || text.includes('\n')) return null;
+  if (openWorkBrowser.test(text)) return {url:null, site:'작업 브라우저'};
+  let match = siteFirst.exec(text), site, query;
+  if (match) { site = siteOf(match[1]); query = cleanQuery(match[2]); }
+  else if ((match = queryFirst.exec(text))) { site = siteOf(match[2]); query = cleanQuery(match[1]); }
+  else if ((match = english.exec(text))) { site = siteOf(match[2]); query = cleanQuery(match[1]); }
+  if (site && query && query.length <= 200) return {url:site.search+encodeURIComponent(query), site:site.label, query};
+  if ((match = openSite.exec(text))) { site = siteOf(match[1]); return {url:site.home, site:site.label}; }
+  if ((match = openAddress.exec(text))) {
+    const address = /^https?:\/\//iu.test(match[1]) ? match[1] : 'https://'+match[1];
+    try { const url = new URL(address); return {url:url.href, site:url.hostname}; } catch { return null; }
+  }
+  return null;
+}
+
+/** The sentence shown in the transcript for a completed browser instruction. */
+export const describeBrowserCommand = (command,endpoint) => !command.url
+  ? `작업 브라우저를 열었습니다. Playwright E2E는 이 브라우저에 자동으로 연결됩니다.${endpoint ? '\nCDP ' + endpoint : ''}`
+  : command.query
+    ? `${command.site}에서 '${command.query}'을(를) 검색했습니다.\n${command.url}`
+    : `${command.site}을(를) 열었습니다.\n${command.url}`;

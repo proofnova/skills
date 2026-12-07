@@ -1,0 +1,381 @@
+import {spawn} from 'node:child_process';
+import {randomUUID} from 'node:crypto';
+import {access,mkdtemp,readFile,readdir,rm} from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
+
+const getAddress = port => `http://127.0.0.1:${port}`;
+const targetId = /^[a-z0-9_-]{1,128}$/iu;
+const maxFrame = 4 * 1024 * 1024;
+
+function localPort(value) {
+  const parsed = /^(?:http:\/\/(?:localhost|127\.0\.0\.1):)?([1-9]\d{0,4})\/?$/u.exec(String(value ?? '').trim());
+  const port = Number(parsed?.[1]);
+  if (!port || port > 65535) throw new Error('로컬 Chromium의 디버깅 포트 또는 http://127.0.0.1:포트 형식의 주소를 입력하세요.');
+  return port;
+}
+
+async function chromiumPath() {
+  const windows = ['Microsoft/Edge/Application/msedge.exe','Google/Chrome/Application/chrome.exe'];
+  const linux = ['/usr/bin/google-chrome-stable','/usr/bin/google-chrome','/usr/bin/microsoft-edge','/usr/bin/chromium','/usr/bin/chromium-browser'];
+  const system = process.platform === 'win32' ? [process.env['ProgramFiles(x86)'],process.env.ProgramFiles,process.env.LOCALAPPDATA]
+    .filter(Boolean).flatMap(root=>windows.map(exe=>path.join(root,exe))) : linux;
+  const candidates = [];
+  const cache = process.env.PLAYWRIGHT_BROWSERS_PATH === '0' ? null : process.env.PLAYWRIGHT_BROWSERS_PATH ||
+    (process.platform === 'win32' ? process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA,'ms-playwright') : path.join(os.homedir(),'.cache','ms-playwright'));
+  if (cache) {
+    const stations = await readdir(cache,{withFileTypes:true}).catch(()=>[]);
+    const installed = stations.filter(item=>item.isDirectory() && /^chromium-\d+$/u.test(item.name))
+      .sort((a,b)=>b.name.localeCompare(a.name,undefined,{numeric:true})).slice(0,2);
+    for (const item of installed) {
+      const names = process.platform === 'win32' ? ['chrome-win64/chrome.exe','chrome-win/chrome.exe'] : ['chrome-linux64/chrome','chrome-linux/chrome'];
+      candidates.push(...names.map(name=>path.resolve(cache,item.name,name)));
+    }
+  }
+  const available = [];
+  for (const file of [...candidates,...system]) if (await access(file).then(()=>true,()=>false)) available.push(file);
+  if (available.length) return [...new Set(available)];
+  throw new Error('Chrome, Edge 또는 Playwright Chromium을 찾지 못했습니다. 설치된 브라우저에서 열거나 에이전트의 로컬 CDP 주소로 연결하세요.');
+}
+
+async function tabsAt(port) {
+  const response = await fetch(`${getAddress(port)}/json/list`,{redirect:'error',signal:AbortSignal.timeout(2600)});
+  if (!response.ok) throw new Error('Chromium의 CDP 탭 목록을 읽을 수 없습니다.');
+  const buffer = [];
+  let size = 0;
+  for await (const chunk of response.body) {
+    size += chunk.length;
+    if (size > 512 * 1024) throw new Error('브라우저 탭 목록이 너무 큽니다.');
+    buffer.push(chunk);
+  }
+  const values = JSON.parse(Buffer.concat(buffer).toString('utf8'));
+  if (!Array.isArray(values)) throw new Error('연결 주소가 Chromium CDP 탭 목록을 반환하지 않습니다.');
+  return values.filter(tab=>tab?.type === 'page' && typeof tab.id === 'string' && targetId.test(tab.id) &&
+    typeof tab.webSocketDebuggerUrl === 'string' && typeof tab.url === 'string' && /^(?:https?:\/\/|about:blank$)/u.test(tab.url))
+    .map(tab=>{
+      const url = new URL(tab.url);
+      url.username = url.password = '';
+      url.search = url.hash = '';
+      return {id:tab.id,title:typeof tab.title === 'string' ? tab.title.slice(0,180) : '',url:url.href.slice(0,400)};
+    });
+}
+
+async function withPage(port, tab, use) {
+  const socket = new WebSocket(`ws://127.0.0.1:${port}/devtools/page/${tab}`);
+  const pending = new Map();
+  let number = 0;
+  let stopped;
+  const failure = new Promise((_,reject)=>{ stopped = reject; });
+  const unavailable = () => stopped(new Error('브라우저 탭 연결을 확인하세요.'));
+  socket.addEventListener('error',unavailable,{once:true});
+  socket.addEventListener('close',unavailable,{once:true});
+  socket.addEventListener('message',event=>{
+    if (typeof event.data !== 'string' || event.data.length > maxFrame*2) { unavailable(); return; }
+    let reply;
+    try { reply = JSON.parse(event.data); } catch { return; }
+    const command = pending.get(reply.id);
+    if (!command) return;
+    pending.delete(reply.id);
+    if (reply.error) command.reject(new Error('브라우저가 요청을 처리하지 못했습니다.'));
+    else command.resolve(reply.result);
+  });
+  const timer = setTimeout(unavailable,4000);
+  try {
+    const opened = new Promise(resolve=>socket.addEventListener('open',resolve,{once:true}));
+    return await Promise.race([failure,opened.then(()=>use((method,params)=>new Promise((resolve,reject)=>{
+      const id = ++number;
+      socket.send(JSON.stringify({id,method,params}));
+      pending.set(id,{resolve,reject});
+    })))]);
+  } finally {
+    clearTimeout(timer);
+    for (const command of pending.values()) command.reject(new Error('브라우저 탭 연결이 종료되었습니다.'));
+    socket.close();
+  }
+}
+
+async function captureFrame(port,tab) {
+  return withPage(port,tab,async send=>{
+    const {cssVisualViewport:view} = await send('Page.getLayoutMetrics');
+    const size = view?.clientWidth > 0 && view?.clientHeight > 0
+      ? {tab,width:view.clientWidth,height:view.clientHeight} : null;
+    const scale = size ? Math.min(1,1440/size.width,960/size.height) : 1;
+    const clip = scale < 1 ? {x:view.pageX,y:view.pageY,width:size.width,height:size.height,scale} : undefined;
+    const {data:frame} = await send('Page.captureScreenshot',{format:'jpeg',quality:70,fromSurface:true,captureBeyondViewport:false,clip});
+    if (typeof frame !== 'string' || frame.length > maxFrame || !/^[a-z0-9+/]+={0,2}$/iu.test(frame))
+      throw new Error('미리 보기용 화면을 캡처할 수 없습니다.');
+    return {frame,size};
+  });
+}
+
+const invalidInput = () => new Error('브라우저 입력을 확인하세요.');
+const isInteger = (value,min,max) => Number.isInteger(value) && value >= min && value <= max;
+const isFraction = value => Number.isFinite(value) && value >= 0 && value <= 1;
+
+function pageInput(event, view) {
+  if (!event || !isInteger(event.modifiers,0,15)) throw invalidInput();
+  const {kind,modifiers} = event;
+  if (kind === 'text') {
+    if (typeof event.text !== 'string' || event.text.length > 16384 || !event.text) throw invalidInput();
+    return ['Input.insertText',{text:event.text}];
+  }
+  if (kind === 'keyDown' || kind === 'keyUp') {
+    const {key,code,keyCode,repeat,text} = event;
+    if (typeof key !== 'string' || key.length > 48 || typeof code !== 'string' || code.length > 48 ||
+        !isInteger(keyCode,0,255) || typeof repeat !== 'boolean' || typeof text !== 'string' || text.length > 2 ||
+        (text && (kind !== 'keyDown' || key !== text || modifiers & 7))) throw invalidInput();
+    return ['Input.dispatchKeyEvent',{type:kind === 'keyDown' && !text ? 'rawKeyDown' : kind,
+      key,code,modifiers,windowsVirtualKeyCode:keyCode,autoRepeat:repeat,text:text || undefined}];
+  }
+  if (!view || !isFraction(event.x) || !isFraction(event.y) || !isInteger(event.buttons,0,7)) throw invalidInput();
+  const point = {x:Math.min(view.width-1,event.x*view.width),y:Math.min(view.height-1,event.y*view.height),
+    buttons:event.buttons,modifiers};
+  if (kind === 'mouseWheel') {
+    if (![event.deltaX,event.deltaY].every(value=>Number.isFinite(value) && Math.abs(value)<=5000)) throw invalidInput();
+    return ['Input.dispatchMouseEvent',{type:kind,...point,deltaX:event.deltaX,deltaY:event.deltaY}];
+  }
+  if (kind === 'mouseMoved') return ['Input.dispatchMouseEvent',{type:kind,...point}];
+  if (!['mousePressed','mouseReleased'].includes(kind) || !['left','middle','right'].includes(event.button) ||
+      !isInteger(event.clickCount,1,3)) throw invalidInput();
+  return ['Input.dispatchMouseEvent',{type:kind,...point,button:event.button,clickCount:event.clickCount}];
+}
+
+function browserUrl(value) {
+  if (typeof value !== 'string' || !value.trim() || value.length > 2048) throw new Error('웹 주소를 확인하세요.');
+  let url;
+  try { url = new URL(value); } catch {}
+  if (!url || !['http:','https:'].includes(url.protocol) || url.username || url.password)
+    throw new Error('계정 정보가 없는 HTTP 또는 HTTPS 주소를 입력하세요.');
+  return url.href;
+}
+
+async function controlPage(port,tab,action,input,view) {
+  if (action === 'input') {
+    if (!Array.isArray(input.events) || !isInteger(input.events.length,1,16)) throw invalidInput();
+    const commands = input.events.map(event=>pageInput(event,view));
+    return withPage(port,tab,async send=>{
+      for (const [method,params] of commands) await send(method,params);
+    });
+  }
+  if (action === 'navigate') {
+    const url = browserUrl(input.url);
+    await withPage(port,tab,async send=>{
+      const result = await send('Page.navigate',{url});
+      if (result.errorText) throw new Error('웹 주소를 열 수 없습니다.');
+    });
+    return;
+  }
+  await withPage(port,tab,async send=>{
+    if (action === 'reload') { await send('Page.reload'); return; }
+    const {currentIndex,entries} = await send('Page.getNavigationHistory');
+    const entry = entries[currentIndex+(action === 'back' ? -1 : 1)];
+    if (entry) await send('Page.navigateToHistoryEntry',{entryId:entry.id});
+  });
+}
+
+function createBrowserConnection(browserPath) {
+  let browser;
+  let managed;
+  let queue = Promise.resolve();
+  let framePending = false;
+  let closing = false;
+
+  async function stop() {
+    browser = null;
+    const previous = managed;
+    managed = null;
+    if (!previous) return;
+    if (previous.child.exitCode === null) previous.child.kill();
+    await Promise.race([previous.closed,delay(1200)]);
+    await rm(previous.profile,{recursive:true,force:true,maxRetries:2,retryDelay:100}).catch(()=>{});
+  }
+
+  async function launch(exe) {
+    const profile = await mkdtemp(path.join(os.tmpdir(),'snc-web-agent-'));
+    const launcherFlags = /(?:^|[\\/])msedge\.exe$/iu.test(exe) ? ['--edge-skip-compat-layer-relaunch'] : [];
+    const child = spawn(exe,[`--user-data-dir=${profile}`,'--remote-debugging-address=127.0.0.1','--remote-debugging-port=0',
+      '--headless=new','--window-size=1280,800','--no-first-run','--no-default-browser-check','--disable-sync','--disable-background-networking',...launcherFlags,'about:blank'],
+    {stdio:'ignore',windowsHide:true});
+    let exited = false;
+    const closed = new Promise(resolve=>{
+      const exit = ()=>{exited = true; resolve();};
+      child.once('close',exit);
+      child.once('error',exit);
+    });
+    managed = {child,profile,closed};
+    try {
+      for (let attempt=0; attempt<54; attempt++) {
+        if (closing || exited || child.exitCode !== null) break;
+        const address = await readFile(path.join(profile,'DevToolsActivePort'),'utf8').catch(()=> '');
+        if (/^\d+\r?\n/u.test(address)) {
+          const port = localPort(address.split(/\r?\n/u)[0]);
+          await tabsAt(port);
+          if (closing) break;
+          browser = {port,managed:true};
+          return true;
+        }
+        await delay(125);
+      }
+    } catch { /* Try the next available Chromium runtime. */ }
+    await stop();
+    return false;
+  }
+
+  async function start() {
+    const resolved = await browserPath();
+    for (const exe of (Array.isArray(resolved) ? resolved : [resolved]).slice(0,4)) {
+      if (closing || await launch(exe)) return;
+    }
+    throw new Error('로컬 브라우저를 시작하지 못했습니다. 에이전트가 실행한 Chromium의 CDP 주소로 연결하세요.');
+  }
+
+  async function list() {
+    if (!browser) return {connected:false,tabs:[]};
+    const now = Date.now();
+    if (!browser.tabs || now-browser.listed > 450) {
+      const entries = await tabsAt(browser.port);
+      const current = entries.find(tab=>tab.id === browser.follow);
+      const opened = browser.tabs && entries.find(tab=>tab.url !== 'about:blank' && !browser.tabs.some(old=>old.id === tab.id && old.url !== 'about:blank'));
+      browser.follow = (opened ?? (current?.url !== 'about:blank' ? current : null) ??
+        entries.find(tab=>tab.url !== 'about:blank') ?? entries[0])?.id;
+      browser.tabs = entries;
+      browser.listed = now;
+    }
+    return {connected:true,managed:browser.managed,endpoint:getAddress(browser.port),tabs:browser.tabs};
+  }
+
+  async function dispatch(action,input) {
+    if (action === 'start') await start();
+    if (action === 'connect') {
+      const {port} = input;
+      const tabs = await tabsAt(port).catch(()=>{throw new Error('로컬 Chromium CDP에 연결하지 못했습니다. 브라우저와 포트를 확인하세요.');});
+      browser = {port,managed:false,tabs,listed:Date.now(),follow:(tabs.find(tab=>tab.url !== 'about:blank') ?? tabs[0])?.id};
+    }
+    const snapshot = await list();
+    if (['start','connect'].includes(action)) return snapshot;
+    if (action !== 'frame') {
+      const tab = snapshot.tabs.find(item=>item.id === input.tab);
+      if (!tab || (action === 'input' && browser.view?.tab !== tab.id))
+        throw new Error('화면이 바뀌었습니다. 브라우저 화면을 확인한 뒤 다시 조작하세요.');
+      await controlPage(browser.port,tab.id,action,input,browser.view);
+      if (action !== 'input') browser.listed = 0;
+      return {accepted:true};
+    }
+    const tab = snapshot.tabs.find(item=>item.id === browser.follow) ?? snapshot.tabs[0];
+    if (!tab) return snapshot;
+    try {
+      const {frame,size} = await captureFrame(browser.port,tab.id);
+      browser.view = size;
+      return {...snapshot,tab:tab.id,frame,interactive:Boolean(size)};
+    } catch {
+      browser.view = null;
+      return {...snapshot,tab:tab.id,waiting:true};
+    }
+  }
+
+  return {
+    request(action,input) {
+      if (action === 'frame' && framePending) return Promise.resolve({busy:true});
+      const result = queue.then(()=>closing ? {connected:false,tabs:[]} : dispatch(action,input));
+      queue = result.catch(()=>{});
+      if (action === 'frame') {
+        framePending = true;
+        queue = queue.finally(()=>{framePending=false;});
+      }
+      return result;
+    },
+    close() { closing = true; queue = queue.then(stop); return queue; },
+  };
+}
+
+// publishEndpoint receives the CDP address of the most recently opened work browser (null when none),
+// so Playwright E2E runs find it without SNC_BROWSER_CDP.
+export function createAgentBrowser({account = ()=>'local', browserPath = chromiumPath, publishEndpoint = ()=>{}} = {}) {
+  const entries = new Map();
+  let identity;
+  let generation = 0;
+  let number = 0;
+  let mutations = Promise.resolve();
+  let retirement = Promise.resolve();
+
+  let published;
+  function publish() {
+    const endpoint = [...entries.values()].filter(entry=>entry.state).at(-1)?.state.endpoint ?? null;
+    if (endpoint === published) return;
+    published = endpoint;
+    Promise.resolve().then(()=>publishEndpoint(endpoint)).catch(()=>{});
+  }
+
+  function close() {
+    const old = [...entries.values()];
+    const pending = mutations;
+    entries.clear();
+    generation++;
+    number = 0;
+    identity = undefined;
+    mutations = Promise.resolve();
+    publish();
+    retirement = Promise.allSettled([retirement,pending,...old.map(entry=>entry.connection.close())]).then(()=>{});
+    return retirement;
+  }
+
+  const overview = () => ({browsers:[...entries.values()].filter(entry=>entry.state).map(entry=>entry.state)});
+
+  return {
+    async request(action,input = {}) {
+      const controls = ['input','navigate','back','forward','reload'];
+      if (!['status','start','connect','disconnect','frame',...controls].includes(action) || !input || typeof input !== 'object')
+        throw new Error('브라우저 요청을 확인하세요.');
+      const owner = account();
+      if (!owner) throw new Error('앱에 다시 연결하세요.');
+      if (identity !== owner) { void close(); identity = owner; }
+      const marker = generation;
+      const check = ()=>{
+        if (marker !== generation || owner !== account()) throw new Error('앱에 다시 연결하세요.');
+      };
+      if (action === 'status') return overview();
+      if (action === 'frame' || controls.includes(action)) {
+        const entry = entries.get(input.browserId);
+        if (!entry?.state) return {removed:true};
+        const result = await entry.connection.request(action,input);
+        check();
+        if (entries.get(entry.id) !== entry) return {removed:true};
+        if (action !== 'frame' || result.busy) return result;
+        const {frame,tab,waiting,interactive,...state} = result;
+        entry.state = {id:entry.id,number:entry.number,...state};
+        return {...entry.state,frame,tab,waiting,interactive};
+      }
+      const result = mutations.then(async()=>{
+        check();
+        if (action === 'disconnect') {
+          const entry = entries.get(input.browserId);
+          if (entry) { entries.delete(entry.id); await entry.connection.close(); }
+          check();
+          publish();
+          return overview();
+        }
+        const port = action === 'connect' ? localPort(input.endpoint) : null;
+        const existing = port && [...entries.values()].find(entry=>entry.state?.endpoint === getAddress(port));
+        if (existing) return {...overview(),selected:existing.id};
+        const id = randomUUID();
+        const entry = {id,number:++number,connection:createBrowserConnection(browserPath)};
+        entries.set(id,entry);
+        try {
+          const snapshot = await entry.connection.request(action,{port});
+          check();
+          entry.state = {id,number:entry.number,...snapshot};
+          publish();
+          return {...overview(),selected:id};
+        } catch (error) {
+          entries.delete(id);
+          await entry.connection.close();
+          throw error;
+        }
+      });
+      mutations = result.catch(()=>{});
+      return result;
+    },
+    close,
+  };
+}

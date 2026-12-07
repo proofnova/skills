@@ -2,6 +2,7 @@ import {hasIntegrationReference,integrationCompletion,integrationMentions,integr
 import {isMonitoringCommand,runMonitoringCommand} from "./monitoring-command.mjs";
 import {createFileChangesView} from './file-changes-view.mjs';
 import {createBrowserView} from './browser-view.mjs';
+import {describeBrowserCommand,needsWorkBrowser,parseBrowserCommand} from './browser-command.mjs';
 
 const labels = { project: "프로젝트", employee: "직원", business: "업무" };
 const imageTypes = ['image/png', 'image/jpeg', 'image/webp'];
@@ -19,6 +20,11 @@ const activityLabels = {
   DRAFTING: "답변 작성 중",
   REVIEWING: "요구사항 대비 자체 검토 중",
   REVISING: "검토 결과를 반영해 다시 작성 중",
+};
+// Short names for the step trail shown while an answer is being prepared.
+const stepNames = {
+  READING_FILES: "소스 읽기", FILE_PREFLIGHT: "파일 확인", FILE_RUNNING: "스크립트 실행", FILE_VERIFYING: "결과 확인",
+  ANALYZING_REQUIREMENTS: "요구사항 정리", DRAFTING: "답변 작성", REVIEWING: "검토", REVISING: "보완",
 };
 const icons = {
   new: ["M12 5H7a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5", "M10 14l1-4 7-7 3 3-7 7-4 1z"],
@@ -625,6 +631,14 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       }
       if (turn.output) {
         result.append(turn.monitoring ? make("pre", turn.output, "console-monitoring-output") : responseBody(turn.output));
+        if (turn.capture) {
+          const shot = make("img", "", "console-browser-capture");
+          shot.src = turn.capture;
+          shot.alt = "브라우저 화면 캡처";
+          // The capture gets its height only once decoded; the newest one is then scrolled into view.
+          if (turn === turns.at(-1)) shot.addEventListener("load", () => { transcript.scrollTop = transcript.scrollHeight; }, { once: true });
+          result.append(shot);
+        }
         const copy = iconButton("copy", "응답 복사", () => void run(async () => {
           await window.navigator.clipboard.writeText(turn.output);
           copy.replaceChildren(svgIcon("done"));
@@ -644,8 +658,13 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
           const elapsed = make("time", "", "console-elapsed");
           elapsed.setAttribute("aria-hidden", "true");
           activity.append(feedback, elapsed);
-          result.append(activity, liveText);
-          liveView = { id: turn.id, activity, feedback, liveText, targetText: "", frame: null, failures: 0 };
+          // While the answer is prepared only the steps and a one-line preview show; the answer itself appears when done.
+          const steps = make("ol", "", "console-live-steps");
+          steps.setAttribute("aria-label", "진행 단계");
+          const preview = make("p", "", "console-live-preview");
+          preview.setAttribute("aria-hidden", "true");
+          result.append(activity, steps, preview, liveText);
+          liveView = { id: turn.id, activity, feedback, steps, preview, liveText, targetText: "", frame: null, failures: 0 };
           const started = turn.started || Date.now();
           const updateElapsed = () => {
             const seconds = Math.max(0, Math.floor((Date.now() - started) / 1000));
@@ -694,6 +713,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     else view.frame = window.requestAnimationFrame(reveal);
   }
 
+  const phaseTrails = new Map();
   function updateLiveView(progress, retryAt) {
     if (!liveView) return;
     const output = progress?.output ?? "";
@@ -701,7 +721,21 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     liveView.failures = 0;
     msg(liveView.feedback, retryAt ? "재요청 대기" :
       activityLabels[progress?.phase] ?? (output ? "응답 작성 중" : states.RUNNING));
-    if (output && output !== liveView.targetText) revealText(liveView, output);
+    const keepBottom = transcript.scrollHeight - transcript.clientHeight - transcript.scrollTop < 56;
+    const phase = progress?.phase;
+    const trail = phaseTrails.get(liveView.id) ?? [];
+    if (stepNames[phase] && trail.at(-1)?.phase !== phase) {
+      trail.push({ phase, round: trail.filter(step => step.phase === phase).length + 1 });
+      phaseTrails.set(liveView.id, trail.slice(-12));
+    }
+    liveView.steps.replaceChildren(...trail.slice(-6).map((step, index, shown) => {
+      const item = make("li", stepNames[step.phase] + (step.round > 1 ? " " + step.round + "차" : ""));
+      item.dataset.state = index === shown.length - 1 ? "current" : "done";
+      return item;
+    }));
+    const flat = output.replace(/\s+/gu, " ").trim();
+    msg(liveView.preview, flat.length > 120 ? "…" + flat.slice(-120) : flat);
+    if (keepBottom) transcript.scrollTop = transcript.scrollHeight;
   }
   function observeProgress(sessionId, turnId, observe) {
     let timer, stopped = false;
@@ -743,6 +777,8 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
         const completed = next.turns.find(turn => turn.id === turnId);
         if (liveView?.id === turnId && completed?.output && completed.provider !== "local-script") {
           msg(liveView.feedback, "응답 작성 중");
+          msg(liveView.preview, "");
+          phaseTrails.delete(turnId);
           revealText(liveView, completed.output, finish);
         } else finish();
       } catch (error) {
@@ -1086,6 +1122,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     const requested = prompt.value;
     const hasIntegration = hasIntegrationReference(requested);
     const monitoring = !hasIntegration && isMonitoringCommand(requested);
+    const browsing = !hasIntegration && !monitoring && !attachments.length && !images.length && !skillIds.length && parseBrowserCommand(requested);
     const uploads = [...attachments];
     const files = uploads.map(file=>file.name);
     const imageUploads = images.map(({name,mime,base64}) => ({ name, mime, base64 }));
@@ -1103,8 +1140,25 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     submitting = true;
     drawControls(); drawSessions();
     status.classList.add("console-waiting");
-    msg(status, hasIntegration ? "등록된 연결을 호출하는 중" : monitoring ? "모니터링 조회 중" : "요청을 준비하는 중");
+    msg(status, hasIntegration ? "등록된 연결을 호출하는 중" : monitoring ? "모니터링 조회 중" :
+      browsing ? (browsing.query ? browsing.site + "에서 검색하는 중" : browsing.site + " 여는 중") : "요청을 준비하는 중");
     void run(async () => {
+      if (browsing) {
+        let output, capture;
+        try {
+          const opened = await browserView.open(browsing.url);
+          output = describeBrowserCommand(browsing, opened.endpoint);
+          capture = opened.capture;
+        } catch (error) { output = "브라우저에서 열지 못했습니다: " + error.message + (browsing.url ? "\n" + browsing.url : ""); }
+        if (disposed || marker !== sequence) return;
+        monitoringTurns = [...monitoringTurns, {sessionId:current?.id ?? null, request:requested, output, capture,
+          attachments:[], status:"COMPLETED", monitoring:true, started:Date.now()}].slice(-8);
+        if (prompt.value === requested) prompt.value = "";
+        msg(status, "");
+        sizePrompt();
+        drawTranscript(true);
+        return;
+      }
       if (monitoring) {
         const output = await runMonitoringCommand(requested, {get,post});
         if (disposed || marker !== sequence) return;
@@ -1116,6 +1170,8 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
         drawTranscript(true);
         return;
       }
+      // E2E and browser test instructions open the work browser so the test run connects to it.
+      if (needsWorkBrowser(requested)) void browserView.ensure().catch(() => {});
       if (!current && !(await createSession(requested.trim().replace(/\s+/gu, " ").slice(0, 60), marker))) return;
       const id = current.id;
       const fingerprint = JSON.stringify([id, requested, uploads, skills, imageUploads]);

@@ -1,0 +1,12 @@
+{
+  "name": "snc-skills-client",
+  "version": "1.0.17",
+  "productName": "SNC Workspace Client",
+  "private": true,
+  "type": "module",
+  "main": "desktop.mjs",
+  "files": ["desktop.mjs", "client-records.mjs", "command-history.mjs", "model-provider.mjs", "integrations.mjs", "integration-discovery.mjs", "agent-browser.mjs", "browser-endpoint.mjs", "agent-browser-pointer.mjs", "playwright-fixture.mjs", "file-changes.mjs", "project-maps.mjs", "project_map_scan.py", "pdf-report.mjs", "openviking.mjs", "install-openviking.mjs", "install-ubuntu.sh", "start.sh", "web/", "knowledge/"],
+  "engines": { "node": ">=22.13" },
+  "scripts": { "start": "electron .", "runtime:install": "node install-openviking.mjs", "test": "node --test test/*.test.mjs", "test:browser-e2e": "node --test test/agent-browser-e2e.test.mjs" },
+  "devDependencies": { "@playwright/test": "1.64.1", "electron": "45.5.0" }
+}
