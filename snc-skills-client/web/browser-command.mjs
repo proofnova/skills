@@ -24,6 +24,25 @@ const openWorkBrowser = /^\s*(?:e2e|E2E|테스트|작업|에이전트)\s*(?:용\
 export const needsWorkBrowser = text => typeof text === 'string' &&
   /(?:\be2e\b|playwright|플레이라이트|브라우저\s*테스트|화면\s*테스트|ui\s*테스트|엔드\s*투\s*엔드)/iu.test(text);
 
+// A task or test to carry out in the browser (the model drives it step by step), as opposed to a plain
+// open/search instruction or work that only mentions a site.
+const browserVerbs = /(클릭|눌러|입력|로그인|회원\s*가입|검색해\s*보고|들어가서|이동해서|열어서|확인해|테스트|검증|찾아\s*줘|찾아봐|따라가|작성해\s*보고|제출)/u;
+export function needsBrowserAgent(text) {
+  if (typeof text !== 'string' || text.length > 4000) return false;
+  if (/브라우저\s*(?:에서|로|를\s*(?:써서|이용해))/u.test(text)) return true;
+  if (needsWorkBrowser(text) && !/(?:코드|스크립트|파일|spec|테스트\s*코드)\s*(?:를|을)?\s*(?:작성|만들|짜)/iu.test(text)) return true;
+  const mentionsPage = new RegExp(String.raw`(?:https?:\/\/|www\.|(?:^|\s)(?:${siteNames})(?:에서|에|으로|로|\s))`,'iu').test(text);
+  return mentionsPage && browserVerbs.test(text) && !/(?:API|코드|연동|구현|개발)/iu.test(text);
+}
+
+/** The page a browser task starts from: an address or a known site in the text, or null for the current page. */
+export function browserStartUrl(text) {
+  const address = /(https?:\/\/[^\s"'<>]+|www\.[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/[^\s"'<>]*)?)/iu.exec(text ?? '')?.[1];
+  if (address) { try { return new URL(/^https?:/iu.test(address) ? address : 'https://'+address).href; } catch {} }
+  const name = new RegExp(String.raw`(${siteNames})`,'iu').exec(text ?? '')?.[1];
+  return name ? siteOf(name).home : null;
+}
+
 /** Returns {url, site, query?} for a browser instruction ({url:null} to only open the work browser), or null. */
 export function parseBrowserCommand(text) {
   if (typeof text !== 'string' || text.length > 300 || text.includes('\n')) return null;

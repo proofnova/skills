@@ -579,7 +579,7 @@ export function createBrowserView({document,post}) {
       if (url) await record.card.open(url);
       element.scrollIntoView({block:'nearest'});
       const browser = browsers.find(item=>item.id === record.id);
-      return {endpoint:browser?.endpoint, capture:await capture(record.id,url)};
+      return {browserId:record.id, endpoint:browser?.endpoint, capture:url ? await capture(record.id,url) : undefined};
     },
     async ensure() {
       if (cards.has(selected)) return;

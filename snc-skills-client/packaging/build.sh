@@ -25,7 +25,7 @@ cleanup() {
 trap cleanup EXIT
 app="$stage/app"
 mkdir -p -- "$app"
-cp -r -- "$client/package.json" "$client/desktop.mjs" "$client/client-records.mjs" "$client/command-history.mjs" "$client/model-provider.mjs" "$client/integrations.mjs" "$client/integration-discovery.mjs" "$client/agent-browser.mjs" "$client/browser-endpoint.mjs" "$client/agent-browser-pointer.mjs" "$client/playwright-fixture.mjs" "$client/file-changes.mjs" "$client/pdf-report.mjs" "$client/openviking.mjs" \
+cp -r -- "$client/package.json" "$client/desktop.mjs" "$client/client-records.mjs" "$client/command-history.mjs" "$client/model-provider.mjs" "$client/integrations.mjs" "$client/integration-discovery.mjs" "$client/agent-browser.mjs" "$client/browser-endpoint.mjs" "$client/browser-agent.mjs" "$client/agent-browser-pointer.mjs" "$client/playwright-fixture.mjs" "$client/file-changes.mjs" "$client/pdf-report.mjs" "$client/openviking.mjs" \
   "$client/install-openviking.mjs" "$client/project-maps.mjs" "$client/project_map_scan.py" "$client/web" "$client/knowledge" "$app/"
 
 if [[ "$platform" == windows ]]; then

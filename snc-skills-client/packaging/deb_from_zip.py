@@ -14,7 +14,7 @@ PACKAGING = Path(__file__).resolve().parent
 CLIENT = PACKAGING.parent
 APP_PREFIX = "./opt/snc-workspace-client/resources/app/"
 RUNTIME_PREFIX = "./opt/snc-workspace-client/"
-APP_FILES = ("package.json", "desktop.mjs", "client-records.mjs", "integrations.mjs", "integration-discovery.mjs", "agent-browser.mjs", "browser-endpoint.mjs", "agent-browser-pointer.mjs", "playwright-fixture.mjs",
+APP_FILES = ("package.json", "desktop.mjs", "client-records.mjs", "integrations.mjs", "integration-discovery.mjs", "agent-browser.mjs", "browser-endpoint.mjs", "browser-agent.mjs", "agent-browser-pointer.mjs", "playwright-fixture.mjs",
              "file-changes.mjs", "project-maps.mjs", "project_map_scan.py", "pdf-report.mjs", "openviking.mjs", "install-openviking.mjs")
 
 

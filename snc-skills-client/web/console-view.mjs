@@ -2,7 +2,8 @@ import {hasIntegrationReference,integrationCompletion,integrationMentions,integr
 import {isMonitoringCommand,runMonitoringCommand} from "./monitoring-command.mjs";
 import {createFileChangesView} from './file-changes-view.mjs';
 import {createBrowserView} from './browser-view.mjs';
-import {describeBrowserCommand,needsWorkBrowser,parseBrowserCommand} from './browser-command.mjs';
+import {browserStartUrl,describeBrowserCommand,needsBrowserAgent,needsWorkBrowser,parseBrowserCommand} from './browser-command.mjs';
+import {fileProposals,parseFileCommand} from './file-proposals.mjs';
 
 const labels = { project: "프로젝트", employee: "직원", business: "업무" };
 const imageTypes = ['image/png', 'image/jpeg', 'image/webp'];
@@ -477,14 +478,45 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       else node.append(part);
     }
   }
+  // Markdown tables (| a | b | with a |---| row) become real tables, as in the downloaded .md result.
+  const tableRow = line => /^\s*\|.*\|\s*$/u.test(line);
+  const tableCells = line => line.trim().replace(/^\|/u, "").replace(/\|$/u, "").split(/(?<!\\)\|/u).map(cell => cell.trim().replace(/\\\|/gu, "|"));
+  const tableRule = line => tableRow(line) && tableCells(line).every(cell => /^:?-{3,}:?$/u.test(cell));
+  function markdownTable(rows) {
+    const wrap = make("div", "", "console-table-wrap");
+    const table = make("table");
+    const align = tableCells(rows[1]).map(cell => cell.startsWith(":") && cell.endsWith(":") ? "center" : cell.endsWith(":") ? "right" : "");
+    const head = make("thead"), headRow = make("tr");
+    tableCells(rows[0]).forEach((cell, index) => { const th = make("th"); inlineText(th, cell); if (align[index]) th.style.textAlign = align[index]; headRow.append(th); });
+    head.append(headRow);
+    const bodyRows = make("tbody");
+    for (const row of rows.slice(2)) {
+      const tr = make("tr");
+      tableCells(row).forEach((cell, index) => { const td = make("td"); inlineText(td, cell); if (align[index]) td.style.textAlign = align[index]; tr.append(td); });
+      bodyRows.append(tr);
+    }
+    table.append(head, bodyRows);
+    wrap.append(table);
+    return wrap;
+  }
   function responseBody(text) {
     const body = make("div", "", "console-response-text");
     let paragraph = null, list = null, fence = null;
-    for (const line of text.split(/\r?\n/u)) {
+    const lines = text.split(/\r?\n/u);
+    for (let index = 0; index < lines.length; index++) {
+      const line = lines[index];
       const marker = line.match(/^\s{0,3}(\x60{3,}|~{3,})(.*)$/u);
       if (fence) {
         if (marker && marker[1][0] === fence.marker[0] && marker[1].length >= fence.marker.length && !marker[2].trim()) fence = null;
         else fence.code.append((fence.lines++ ? "\n" : "") + line);
+        continue;
+      }
+      if (tableRow(line) && tableRule(lines[index + 1] ?? "")) {
+        let end = index + 2;
+        while (end < lines.length && tableRow(lines[end])) end++;
+        body.append(markdownTable(lines.slice(index, end)));
+        paragraph = list = null;
+        index = end - 1;
         continue;
       }
       const heading = line.match(/^(#{1,6})\s+(.+)$/u);
@@ -551,6 +583,18 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
         refs.append(referenceChip("integration", entry.name));
       if (refs.childElementCount) request.append(refs);
       item.append(request);
+      if (turn.agent) {
+        item.append(agentResult(turn, turn === turns.at(-1)));
+        transcript.append(item);
+        continue;
+      }
+      if (turn.files) {
+        const result = make("div", "", "console-result");
+        result.append(filePlanView(turn.key, turn.files));
+        item.append(result);
+        transcript.append(item);
+        continue;
+      }
       if(turn.contextEvidence?.messagesSha256){
         const e=turn.contextEvidence,proof=make('details','','console-route console-context-evidence');
         const delivered=e.transport==='HTTP_RESPONSE'?`API 응답 확인 · HTTP ${e.httpStatus}`:e.transport==='DISPATCH_ATTEMPT'?'API 요청 시도':'API 전송 준비';
@@ -639,6 +683,11 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
           if (turn === turns.at(-1)) shot.addEventListener("load", () => { transcript.scrollTop = transcript.scrollHeight; }, { once: true });
           result.append(shot);
         }
+        if (!turn.monitoring && turn.status === "COMPLETED") {
+          const proposals = fileProposals(turn.output);
+          if (proposals.length) result.append(filePlanView(turn.id, proposals));
+        }
+        if (workLogs.get(turn.id)?.entries.length) result.append(workLogView(turn.id).element);
         const copy = iconButton("copy", "응답 복사", () => void run(async () => {
           await window.navigator.clipboard.writeText(turn.output);
           copy.replaceChildren(svgIcon("done"));
@@ -658,13 +707,13 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
           const elapsed = make("time", "", "console-elapsed");
           elapsed.setAttribute("aria-hidden", "true");
           activity.append(feedback, elapsed);
-          // While the answer is prepared only the steps and a one-line preview show; the answer itself appears when done.
+          // While the answer is prepared: the current step as a shimmering title, the whole plan at once, and a
+          // collapsible log where the text of each step accumulates. The answer itself appears when done.
           const steps = make("ol", "", "console-live-steps");
-          steps.setAttribute("aria-label", "진행 단계");
-          const preview = make("p", "", "console-live-preview");
-          preview.setAttribute("aria-hidden", "true");
-          result.append(activity, steps, preview, liveText);
-          liveView = { id: turn.id, activity, feedback, steps, preview, liveText, targetText: "", frame: null, failures: 0 };
+          steps.setAttribute("aria-label", "진행 계획");
+          const log = workLogView(turn.id);
+          result.append(activity, steps, log.element, liveText);
+          liveView = { id: turn.id, activity, feedback, steps, log, liveText, targetText: "", frame: null, failures: 0 };
           const started = turn.started || Date.now();
           const updateElapsed = () => {
             const seconds = Math.max(0, Math.floor((Date.now() - started) / 1000));
@@ -713,7 +762,208 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     else view.frame = window.requestAnimationFrame(reveal);
   }
 
-  const phaseTrails = new Map();
+  // Per turn: the planned steps (all shown at once) and the text each step produced, kept for this window.
+  const workLogs = new Map();
+  let qualityMode = null;
+  const loadQualityMode = () => get("/api/local-model/profile").then(profile => { qualityMode = profile?.quality ?? null; }, () => {});
+  function plannedSteps(mode) {
+    const step = (phase, label, optional = false) => ({ phase, label, optional, state: "pending" });
+    if (mode === "standard") return [step("DRAFTING", "답변 작성")];
+    if (mode === "maximum") return [step("ANALYZING_REQUIREMENTS", "요구사항 정리"), step("DRAFTING", "답변 후보 작성"),
+      step("REVIEWING", "후보 비교 검토"), step("REVISING", "후보 종합", true), step("REVIEWING", "재검토", true), step("REVISING", "보완", true)];
+    if (mode === "enhanced") return [step("ANALYZING_REQUIREMENTS", "요구사항 정리"), step("DRAFTING", "답변 작성"), step("REVIEWING", "검토"),
+      step("REVISING", "보완", true), step("REVIEWING", "재검토", true), step("REVISING", "보완 2차", true), step("REVIEWING", "재검토 2차", true)];
+    return [];
+  }
+  function workLog(id) {
+    if (!workLogs.has(id)) workLogs.set(id, { plan: plannedSteps(qualityMode), current: -1, entries: [], open: false });
+    return workLogs.get(id);
+  }
+  function enterPhase(log, phase, output = "") {
+    // Text already on screen when a step starts belongs to the earlier step (steps that do not stream keep it).
+    log.baseline = output;
+    let next = log.plan.findIndex((step, index) => index > log.current && step.phase === phase);
+    if (next < 0) { log.plan.push({ phase, label: stepNames[phase], optional: false, state: "pending" }); next = log.plan.length - 1; }
+    for (let index = Math.max(0, log.current); index < next; index++)
+      if (log.plan[index].state !== "done") log.plan[index].state = index === log.current || !log.plan[index].optional ? "done" : "skipped";
+    log.plan[next].state = "current";
+    log.current = next;
+    log.entries.push({ label: log.plan[next].label, text: "" });
+  }
+  function finishLog(id) {
+    const log = workLogs.get(id);
+    if (!log) return;
+    for (const step of log.plan) if (step.state !== "done") step.state = step.state === "current" ? "done" : step.optional || step.state === "pending" ? "skipped" : step.state;
+  }
+  function drawPlan(list, plan) {
+    list.replaceChildren(...plan.map(step => {
+      const item = make("li", step.label + (step.optional && step.state !== "done" && step.state !== "current" ? " (필요 시)" : ""));
+      item.dataset.state = step.state;
+      return item;
+    }));
+    list.hidden = !plan.length;
+  }
+  function workLogView(id, entries = workLog(id).entries) {
+    const log = workLogs.get(id);
+    const element = make("details", "", "console-work-log");
+    element.open = Boolean(log?.open);
+    element.addEventListener("toggle", () => { if (log) log.open = element.open; });
+    const summary = make("summary", "");
+    const body = make("div", "", "console-work-log-body");
+    element.append(summary, body);
+    const draw = () => {
+      msg(summary, "진행 내용 · " + entries.length + "개");
+      body.replaceChildren(...entries.map(entry => {
+        const section = make("section");
+        section.append(make("h5", entry.label));
+        if (entry.text) section.append(make("pre", entry.text));
+        else section.append(make("p", "이 단계는 내부 점검용이라 화면에 내용을 보내지 않습니다.", "console-note"));
+        return section;
+      }));
+    };
+    draw();
+    return { element, draw };
+  }
+  // Saving files into the session's work folder on this PC (Git 및 파일 변경점). Each file is saved only when
+  // the reader presses 저장; a file changed since it was read is not overwritten.
+  const fileSaves = new Map();
+  const fileKinds = { create: "추가", replace: "변경", remove: "삭제" };
+  async function saveProposal(key, proposal) {
+    const saves = fileSaves.get(key) ?? new Map();
+    fileSaves.set(key, saves);
+    saves.set(proposal.name, { state: "saving" });
+    drawTranscript();
+    const id = current?.id ?? null;
+    try {
+      const before = await post("/api/local-changes/read", { id, name: proposal.name });
+      const saved = await post("/api/local-changes/write", { id, name: proposal.name, content: proposal.content, expected: before.hash });
+      saves.set(proposal.name, { state: "saved", message: fileKinds[saved.kind] + " 완료" });
+      void fileChanges.setSession(id);
+    } catch (error) {
+      saves.set(proposal.name, { state: "error", message: error.message });
+    }
+    if (!disposed) drawTranscript();
+  }
+  function filePlanView(key, proposals) {
+    const saves = fileSaves.get(key) ?? new Map();
+    const box = make("section", "", "console-file-plan");
+    const head = make("div", "", "console-file-plan-head");
+    head.append(make("strong", "작업 폴더에 저장할 파일 · " + proposals.length + "개"));
+    const pending = proposals.filter(item => !["saved", "saving"].includes(saves.get(item.name)?.state));
+    if (pending.length > 1) {
+      const all = make("button", "모두 저장", "console-change-button");
+      all.type = "button";
+      all.addEventListener("click", () => void (async () => { for (const item of pending) await saveProposal(key, item); })());
+      head.append(all);
+    }
+    box.append(head);
+    const list = make("ul");
+    for (const proposal of proposals) {
+      const entry = saves.get(proposal.name);
+      const row = make("li");
+      const lines = proposal.content === null ? "삭제" : proposal.content.split("\n").length + "줄";
+      row.append(make("code", proposal.name), make("span", lines, "console-note"));
+      if (entry?.state === "saved") row.append(make("span", "✓ " + entry.message, "console-file-saved"));
+      else {
+        if (entry?.state === "error") row.append(make("span", entry.message, "console-file-error"));
+        const save = make("button", entry?.state === "saving" ? "저장 중…" : proposal.content === null ? "삭제" : "저장", "console-change-button");
+        save.type = "button";
+        save.disabled = entry?.state === "saving";
+        save.addEventListener("click", () => void saveProposal(key, proposal));
+        row.append(save);
+      }
+      list.append(row);
+    }
+    box.append(list);
+    return box;
+  }
+  const agentPhases = { READING: "페이지를 읽는 중", THINKING: "다음 동작을 정하는 중", ACTING: "브라우저에서 동작하는 중" };
+  // A browser task in the transcript: while running, the shimmering step title, the steps so far and a stop
+  // button; when done, the outcome, a capture of the page and the collapsible list of steps.
+  function agentResult(turn, newest) {
+    const result = make("div", "", "console-result");
+    const state = turn.agent, steps = state.steps ?? [];
+    if (turn.status === "RUNNING") {
+      const activity = make("div", "", "console-live-activity");
+      const title = make("p", (agentPhases[state.phase] ?? "브라우저 작업 준비 중") + (steps.length ? " · " + steps.length + "단계 진행" : ""),
+        "console-note console-waiting");
+      title.setAttribute("role", "status");
+      const seconds = Math.max(0, Math.floor((Date.now() - turn.started) / 1000));
+      const elapsed = make("time", seconds >= 60 ? Math.floor(seconds / 60) + "분 " + seconds % 60 + "초" : seconds + "초", "console-elapsed");
+      const stop = make("button", "중지", "console-change-button");
+      stop.type = "button";
+      stop.disabled = !state.id || Boolean(state.stopping);
+      stop.addEventListener("click", () => {
+        state.stopping = stop.disabled = true;
+        void post("/api/browser-agent/stop", { id: state.id }).catch(() => {});
+      });
+      activity.append(title, elapsed, stop);
+      const plan = make("ol", "", "console-live-steps");
+      plan.setAttribute("aria-label", "진행 단계");
+      for (const step of steps) { const item = make("li", step.label); item.dataset.state = "done"; plan.append(item); }
+      const next = make("li", agentPhases[state.phase] ? "다음 동작" : "시작");
+      next.dataset.state = "current";
+      plan.append(next);
+      result.append(activity, plan);
+    } else {
+      result.append(responseBody(turn.output ?? ""));
+      if (turn.capture) {
+        const shot = make("img", "", "console-browser-capture");
+        shot.src = turn.capture;
+        shot.alt = "브라우저 화면 캡처";
+        if (newest) shot.addEventListener("load", () => { transcript.scrollTop = transcript.scrollHeight; }, { once: true });
+        result.append(shot);
+      }
+    }
+    if (steps.length) {
+      const log = make("details", "", "console-work-log");
+      log.open = Boolean(state.open);
+      log.addEventListener("toggle", () => { state.open = log.open; });
+      log.append(make("summary", "진행 내용 · " + steps.length + "단계"));
+      const body = make("div", "", "console-work-log-body");
+      for (const step of steps) {
+        const section = make("section");
+        section.append(make("h5", step.step + ". " + step.label));
+        if (step.thought) section.append(make("p", step.thought));
+        section.append(make("p", [step.title || step.url, step.outcome].filter(Boolean).join(" · "), "console-note"));
+        body.append(section);
+      }
+      log.append(body);
+      result.append(log);
+    }
+    return result;
+  }
+  async function runBrowserAgent(requested, marker) {
+    const turn = { sessionId: current?.id ?? null, request: requested, attachments: [], status: "RUNNING", monitoring: true,
+      started: Date.now(), agent: { phase: null, steps: [], open: false } };
+    monitoringTurns = [...monitoringTurns, turn].slice(-8);
+    if (prompt.value === requested) prompt.value = "";
+    msg(status, "");
+    sizePrompt();
+    drawTranscript(true);
+    try {
+      const opened = await browserView.open(browserStartUrl(requested));
+      const { id } = await post("/api/browser-agent/start", { browserId: opened.browserId, goal: requested });
+      turn.agent.id = id;
+      for (;;) {
+        await new Promise(resolve => window.setTimeout(resolve, 800));
+        if (disposed) return;
+        const state = await post("/api/browser-agent/status", { id });
+        Object.assign(turn.agent, state, { open: turn.agent.open, stopping: turn.agent.stopping });
+        if (state.status !== "RUNNING") break;
+        drawTranscript();
+      }
+      const state = turn.agent;
+      const verdict = state.status === "FAILED" ? "❌ 진행 실패" : state.status === "STOPPED" ? "■ 중지했습니다" :
+        state.result === "pass" ? "✅ 통과" : state.result === "fail" ? "❌ 실패" : "ℹ️ 완료";
+      turn.output = verdict + "\n\n" + ((state.status === "FAILED" ? state.error : state.summary) || "");
+      turn.capture = state.capture;
+    } catch (error) {
+      turn.output = "브라우저 작업을 시작하지 못했습니다: " + error.message;
+    }
+    turn.status = "COMPLETED";
+    if (!disposed) drawTranscript(true);
+  }
   function updateLiveView(progress, retryAt) {
     if (!liveView) return;
     const output = progress?.output ?? "";
@@ -722,19 +972,19 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     msg(liveView.feedback, retryAt ? "재요청 대기" :
       activityLabels[progress?.phase] ?? (output ? "응답 작성 중" : states.RUNNING));
     const keepBottom = transcript.scrollHeight - transcript.clientHeight - transcript.scrollTop < 56;
+    const log = workLog(liveView.id);
     const phase = progress?.phase;
-    const trail = phaseTrails.get(liveView.id) ?? [];
-    if (stepNames[phase] && trail.at(-1)?.phase !== phase) {
-      trail.push({ phase, round: trail.filter(step => step.phase === phase).length + 1 });
-      phaseTrails.set(liveView.id, trail.slice(-12));
+    if (stepNames[phase] && log.plan[log.current]?.phase !== phase) enterPhase(log, phase, output);
+    if (output && output !== log.baseline) {
+      log.baseline = null;
+      if (!log.entries.length) log.entries.push({ label: "답변 작성", text: "" });
+      const entry = log.entries.at(-1);
+      // A new pass (another candidate, a continuation) starts its own entry.
+      if (entry.text && !output.startsWith(entry.text.slice(0, 40))) log.entries.push({ label: entry.label + " (이어서)", text: output });
+      else entry.text = output;
     }
-    liveView.steps.replaceChildren(...trail.slice(-6).map((step, index, shown) => {
-      const item = make("li", stepNames[step.phase] + (step.round > 1 ? " " + step.round + "차" : ""));
-      item.dataset.state = index === shown.length - 1 ? "current" : "done";
-      return item;
-    }));
-    const flat = output.replace(/\s+/gu, " ").trim();
-    msg(liveView.preview, flat.length > 120 ? "…" + flat.slice(-120) : flat);
+    drawPlan(liveView.steps, log.plan);
+    liveView.log.draw();
     if (keepBottom) transcript.scrollTop = transcript.scrollHeight;
   }
   function observeProgress(sessionId, turnId, observe) {
@@ -777,10 +1027,9 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
         const completed = next.turns.find(turn => turn.id === turnId);
         if (liveView?.id === turnId && completed?.output && completed.provider !== "local-script") {
           msg(liveView.feedback, "응답 작성 중");
-          msg(liveView.preview, "");
-          phaseTrails.delete(turnId);
+          finishLog(turnId);
           revealText(liveView, completed.output, finish);
-        } else finish();
+        } else { finishLog(turnId); finish(); }
       } catch (error) {
         if (disposed || !attached || current?.id !== id || liveTurn()?.id !== turnId) return;
         if (liveView?.id === turnId) {
@@ -1122,7 +1371,12 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     const requested = prompt.value;
     const hasIntegration = hasIntegrationReference(requested);
     const monitoring = !hasIntegration && isMonitoringCommand(requested);
-    const browsing = !hasIntegration && !monitoring && !attachments.length && !images.length && !skillIds.length && parseBrowserCommand(requested);
+    const plain = !hasIntegration && !monitoring && !attachments.length && !images.length && !skillIds.length;
+    const browsing = plain && parseBrowserCommand(requested);
+    // Browser tasks and tests: the model drives the work browser one action at a time (browser-agent.mjs).
+    const fileCommand = plain && !browsing && parseFileCommand(requested);
+    const agentTask = plain && !browsing && !fileCommand && needsBrowserAgent(requested);
+    if (!browsing && !agentTask) void loadQualityMode();
     const uploads = [...attachments];
     const files = uploads.map(file=>file.name);
     const imageUploads = images.map(({name,mime,base64}) => ({ name, mime, base64 }));
@@ -1141,8 +1395,22 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     drawControls(); drawSessions();
     status.classList.add("console-waiting");
     msg(status, hasIntegration ? "등록된 연결을 호출하는 중" : monitoring ? "모니터링 조회 중" :
-      browsing ? (browsing.query ? browsing.site + "에서 검색하는 중" : browsing.site + " 여는 중") : "요청을 준비하는 중");
+      browsing ? (browsing.query ? browsing.site + "에서 검색하는 중" : browsing.site + " 여는 중") :
+      agentTask ? "브라우저 작업을 시작하는 중" : "요청을 준비하는 중");
     void run(async () => {
+      if (fileCommand) {
+        monitoringTurns = [...monitoringTurns, { sessionId: current?.id ?? null, request: requested, attachments: [], status: "COMPLETED",
+          monitoring: true, started: Date.now(), key: window.crypto.randomUUID(), files: [fileCommand] }].slice(-8);
+        if (prompt.value === requested) prompt.value = "";
+        msg(status, "");
+        sizePrompt();
+        drawTranscript(true);
+        return;
+      }
+      if (agentTask) {
+        await runBrowserAgent(requested, marker);
+        return;
+      }
       if (browsing) {
         let output, capture;
         try {

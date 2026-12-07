@@ -453,6 +453,33 @@ button.console-attachment:hover > svg:last-child { color: var(--console-ink); }
   .console-live-steps li[data-state="current"]::before { animation: console-step-pulse 1.2s ease-in-out infinite; }
   @keyframes console-step-pulse { 50% { opacity: .3; } }
 }
-.console-live-preview { margin: 6px 0 0; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: .8rem; color: var(--console-muted); opacity: .85; }
-.console-live-preview:empty { display: none; }
 .console-browser-capture { display: block; width: 100%; max-width: 720px; margin: 10px 0 4px; border: 1px solid var(--console-line); border-radius: 12px; box-shadow: 0 6px 22px #0b172633; }
+/* Planned steps: done, current (pulsing), pending and skipped are all shown from the start. */
+.console-live-steps li[data-state="pending"] { opacity: .55; }
+.console-live-steps li[data-state="pending"]::before { content: "○"; font-weight: 400; }
+.console-live-steps li[data-state="skipped"] { opacity: .4; text-decoration: line-through; }
+.console-live-steps li[data-state="skipped"]::before { content: "–"; }
+.console-live-activity .console-change-button { margin-inline-start: auto; }
+/* The text each step produced, collapsed by default. */
+.console-work-log { margin: 10px 0 4px; border: 1px solid var(--console-line); border-radius: 10px; }
+.console-work-log > summary { cursor: pointer; padding: 8px 12px; font-size: .8rem; color: var(--console-muted); }
+.console-work-log-body { display: grid; gap: 10px; max-height: 420px; overflow: auto; padding: 4px 12px 12px; }
+.console-work-log-body h5 { margin: 0 0 4px; font-size: .78rem; }
+.console-work-log-body pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: .8rem; line-height: 1.6; }
+.console-work-log-body p { margin: 2px 0; font-size: .8rem; }
+/* Markdown tables in answers. */
+.console-table-wrap { max-width: 100%; overflow-x: auto; margin: 10px 0; }
+.console-table-wrap table { border-collapse: collapse; font-size: .84rem; min-width: 60%; }
+.console-table-wrap :is(th,td) { border: 1px solid var(--console-line); padding: 6px 10px; text-align: left; vertical-align: top; }
+.console-table-wrap th { font-weight: 650; background: #ffffff0a; }
+/* Steps run top to bottom. */
+.console-live-steps { flex-direction: column; align-items: flex-start; gap: 4px; }
+/* Files to save into the work folder. */
+.console-file-plan { margin: 12px 0 4px; padding: 10px 12px; border: 1px solid var(--console-line); border-radius: 10px; }
+.console-file-plan-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: .84rem; }
+.console-file-plan ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.console-file-plan li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: .82rem; }
+.console-file-plan li code { overflow-wrap: anywhere; }
+.console-file-plan li .console-change-button { margin-inline-start: auto; }
+.console-file-saved { margin-inline-start: auto; color: #3d9c75; font-weight: 650; }
+.console-file-error { color: #d0674f; flex-basis: 100%; }

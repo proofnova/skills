@@ -7,6 +7,7 @@ import {clientRoot,createOpenViking,localBank,localDocument} from './openviking.
 import {createFileChanges} from './file-changes.mjs';
 import {createAgentBrowser} from './agent-browser.mjs';
 import {writeEndpoint} from './browser-endpoint.mjs';
+import {createBrowserAgent} from './browser-agent.mjs';
 import {createProjectMaps} from './project-maps.mjs';
 import {createClientRecords} from './client-records.mjs';
 import {createModelProvider} from './model-provider.mjs';
@@ -22,7 +23,7 @@ const localServer = /^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/u.test(process.env.SNC
 const files=new Map([
   ['/','index.html'],['/activation/','activation.html'],['/activation/style.css','activation.css'],
   ['/activation/form.js','activation.js'],
-  ...['app.js','console-view.mjs','file-changes-view.mjs','browser-view.mjs','report-view.mjs','report-templates.mjs','report-print.css','console.css','graph3d.js','organization.js','project-maps-view.mjs','organization.css','style.css','typography.css','workspace.css','theme.css','monitoring-command.mjs','browser-command.mjs','integrations-view.mjs','integration-reference.mjs','integrations.css',
+  ...['app.js','console-view.mjs','file-changes-view.mjs','browser-view.mjs','report-view.mjs','report-templates.mjs','report-print.css','console.css','graph3d.js','organization.js','project-maps-view.mjs','organization.css','style.css','typography.css','workspace.css','theme.css','monitoring-command.mjs','browser-command.mjs','file-proposals.mjs','integrations-view.mjs','integration-reference.mjs','integrations.css',
     'history-map.mjs','history-pipeline.mjs','history-map.css','model-provider-view.mjs',...reportTemplates.map(template=>`assets/report-${template.id}.png`),
     'assets/snc-ui-variable.woff2','assets/snc-heading-variable.woff2','assets/snc-sans-regular.woff2',
     'assets/snc-sans-bold.woff2','assets/snc-display.woff2','assets/snc-glass.webp'].map(name=>['/'+name,name]),
@@ -59,6 +60,7 @@ let window,connection,fileChanges,reportService,registering=false,quitting=false
 const printPages=new Map();
 const connectionIdentity=()=>connection ? JSON.stringify([connection.server,connection.license]) : '';
 const agentBrowser=createAgentBrowser({account:connectionIdentity,publishEndpoint:writeEndpoint});
+const browserAgent=createBrowserAgent({browser:(action,input)=>agentBrowser.request(action,input)});
 let projectIndex={owner:'',projects:new Map()};
 const projectMaps=createProjectMaps({
   directory:localBank(),account:connectionIdentity,
@@ -181,6 +183,17 @@ async function serve(request){
         const result=await records.commandHistory(settings,route.endsWith('/command')?id:undefined);
         return result?json(result):json({error:'이 PC에서 명령 이력을 찾을 수 없습니다.'},404);
       }
+      if(route.startsWith('/api/browser-agent/')){
+        const action=route.slice('/api/browser-agent/'.length);
+        if(!['start','status','stop'].includes(action))return json({},404);
+        if(request.method!=='POST')return json({},405);
+        const body=await request.text();
+        if(Buffer.byteLength(body)>16000)return json({error:'브라우저 작업 요청이 너무 큽니다.'},413);
+        const input=JSON.parse(body);
+        if(action!=='start')return json(browserAgent[action](input));
+        const {account}=await records.prepare(settings);
+        return json(browserAgent.start({...input,connection:()=>modelConnection().connection(account)}));
+      }
       if(route.startsWith('/api/local-model/')){
         const action=route.slice('/api/local-model/'.length);
         if(!['profile','save','test'].includes(action))return json({},404);
@@ -287,6 +300,7 @@ async function serve(request){
       if(route.startsWith('/api/integrations/')&&error.status!==401)
         return json({error:error.status?error.message:'이 PC의 연결 설정을 읽거나 저장할 수 없습니다.'},error.status||503);
       if(route.startsWith('/api/local-report/'))return json({error:error.code?'PDF 파일을 저장할 경로와 폴더 권한을 확인하세요.':error.message},503);
+      if(route.startsWith('/api/browser-agent/')&&error.status!==401)return json({error:error instanceof SyntaxError?'브라우저 작업 요청을 확인하세요.':error.message},409);
       if(route.startsWith('/api/browser-view/')){
         const message=error.name==='TimeoutError' || error instanceof TypeError ? '로컬 브라우저 연결을 확인하세요.' : error.message;
         return json({error:message},503);

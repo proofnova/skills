@@ -1,0 +1,684 @@
+import {execFile} from 'node:child_process';
+import {createHash,randomUUID} from 'node:crypto';
+import {lstat,mkdir,open,readFile,readdir,realpath,rename,unlink,writeFile} from 'node:fs/promises';
+import path from 'node:path';
+import {promisify} from 'node:util';
+import {changeBlocks,compareLines} from './web/file-changes-view.mjs';
+
+const exec = promisify(execFile);
+const maxFile = 512 * 1024;
+const maxSnapshot = 16 * 1024 * 1024;
+const maxEntries = 10000;
+const decoder = new TextDecoder('utf-8', {fatal:true, ignoreBOM:true});
+const excluded = /^(?:\.git|\.svn|\.hg|node_modules|\.venv|venv|__pycache__|\.pytest_cache|\.cache|\.next|\.gradle|dist|build|target|\.local|\.ssh|\.aws|\.codex-attachments|\.env(?:\..*)?|connection\.json|credentials(?:\..*)?|.*\.(?:pem|p12|pfx|key))$/iu;
+const sessionId = /^[a-z0-9_-]{1,128}$/iu;
+const oidPattern = /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/u;
+
+function text(buffer) {
+  if (buffer.includes(0)) return null;
+  try { return decoder.decode(buffer); } catch { return null; }
+}
+
+function safeName(name) {
+  return typeof name === 'string' && name.split('/').every(part => part && part !== '.' && part !== '..' &&
+    !/[\\:\x00-\x1f\ufffd]/u.test(part) && !excluded.test(part) &&
+    (process.platform !== 'win32' || !/[. ]$/u.test(part)));
+}
+
+async function localFile(root, name) {
+  const file = path.join(root, ...name.split('/'));
+  let handle;
+  try {
+    const info = await lstat(file);
+    if (!info.isFile() || await realpath(file) !== file || info.size > maxFile) return {omitted:true};
+    handle = await open(file, 'r');
+    const opened = await handle.stat();
+    if (!opened.isFile() || opened.ino !== info.ino || opened.dev !== info.dev || await realpath(file) !== file)
+      return {omitted:true};
+    const buffer = Buffer.allocUnsafe(Math.min(opened.size + 1, maxFile + 1));
+    let offset = 0;
+    while (offset < buffer.length) {
+      const {bytesRead} = await handle.read(buffer, offset, buffer.length - offset, offset);
+      if (!bytesRead) break;
+      offset += bytesRead;
+    }
+    return offset > maxFile || offset !== opened.size ? {omitted:true} : buffer.subarray(0, offset);
+  } catch (error) {
+    if (['ENOENT','ENOTDIR'].includes(error.code)) return null;
+    if (['EACCES','EPERM','ELOOP'].includes(error.code)) return {omitted:true};
+    throw error;
+  } finally { await handle?.close(); }
+}
+
+async function git(directory, args, maxBuffer = 8 * 1024 * 1024, timeout = 12000) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_/iu.test(key)));
+  const literal = ['ls-tree','ls-files','diff'].includes(args[0]) ? ['--literal-pathspecs'] : [];
+  const {stdout} = await exec('git', ['--no-optional-locks','--no-pager',...literal,'-c','core.fsmonitor=false','-c','protocol.ext.allow=never','-C',directory,...args], {
+    env:{...env,LC_ALL:'C',GIT_TERMINAL_PROMPT:'0',GIT_NO_LAZY_FETCH:'1'},
+    encoding:'buffer',windowsHide:true,timeout,maxBuffer,
+  });
+  return stdout;
+}
+
+async function currentBranch(repository) {
+  try {
+    return (await git(repository,['symbolic-ref','--quiet','HEAD'])).toString().trimEnd().slice('refs/heads/'.length);
+  } catch (error) {
+    if (error.code === 1 && !error.stderr?.length) return null;
+    throw error;
+  }
+}
+
+async function branchInfo(repository) {
+  const [branch,remotes,refs] = await Promise.all([
+    currentBranch(repository), git(repository,['remote']),
+    git(repository,['for-each-ref','--format=%(refname)%00%(objectname)%00%(symref)%00%(upstream:remotename)%00%(upstream:remoteref)','refs/heads/','refs/remotes/']),
+  ]);
+  const remoteNames = remotes.toString().split(/\r?\n/u).filter(Boolean);
+  const byLength = [...remoteNames].sort((a,b)=>b.length-a.length);
+  const local = [], remote = [];
+  for (const row of refs.toString().trimEnd().split(/\r?\n/u)) {
+    const [ref,oid,symbolic,upstream,upstreamRef] = row.split('\0');
+    if (!oidPattern.test(oid) || symbolic) continue;
+    if (ref.startsWith('refs/heads/')) {
+      local.push({name:ref.slice(11),oid,upstream:upstream || null,
+        upstreamBranch:upstreamRef?.startsWith('refs/heads/') ? upstreamRef.slice(11) : null});
+    } else {
+      const name = ref.slice('refs/remotes/'.length);
+      const host = byLength.find(item=>name.startsWith(item+'/'));
+      if (host) remote.push({name:name.slice(host.length+1),remote:host,oid});
+    }
+  }
+  return {branch,remotes:remoteNames,local,remote,integration:await integrationState(repository)};
+}
+
+const gitOperations = ['fetch','pull','push','switch','track','delete-local','delete-remote'];
+const integrationOperations = ['merge','merge-selected','cherry-pick','continue','abort','skip'];
+const stashOperations = ['stash-save','stash-apply','stash-pop','stash-drop'];
+
+async function stashes(repository) {
+  const entries = (await git(repository,['stash','list','--format=%gd%x00%H%x00%gs'])).toString().trimEnd();
+  return entries.split(/\r?\n/u).filter(Boolean).map(row=>{
+    const [ref,oid,message] = row.split('\0');
+    return {ref,oid,message};
+  });
+}
+
+async function applyStash(repository,action,input,info) {
+  if (info.branch !== input.expectedBranch) throw new Error('현재 브랜치가 변경되었습니다. 브랜치 정보를 다시 확인하세요.');
+  if (info.integration) throw new Error('현재 진행 중인 Git 작업을 먼저 마치세요.');
+  let args;
+  if (action === 'stash-save') {
+    const label = typeof input.label === 'string' ? input.label.trim() : '';
+    if (label.length > 120 || /[\x00-\x1f]/u.test(label)) throw new Error('보관 이름은 한 줄로 120자까지 입력하세요.');
+    args=['stash','push',...(input.untracked === true ? ['--include-untracked'] : []),...(label ? ['-m',label] : [])];
+  } else {
+    const stash = (await stashes(repository)).find(item=>item.ref === input.ref && item.oid === input.oid);
+    if (!stash) throw new Error('Stash 목록이 변경되었습니다. 다시 열어 확인하세요.');
+    const operation = action.slice('stash-'.length);
+    args=['stash',operation,...(operation !== 'drop' && input.restoreIndex === true ? ['--index'] : []),'--',operation === 'apply' ? stash.oid : stash.ref];
+  }
+  try {
+    const result = (await git(repository,args,2*1024*1024,90000)).toString();
+    if (/no local changes to save/iu.test(result)) return '보관할 변경이 없습니다.';
+  } catch (error) { throw gitError(error); }
+  return {'stash-save':'변경을 Stash에 보관했습니다.','stash-apply':'선택한 Stash를 적용했습니다.',
+    'stash-pop':'선택한 Stash를 적용하고 목록에서 제거했습니다.','stash-drop':'선택한 Stash를 삭제했습니다.'}[action];
+}
+
+async function integrationState(repository) {
+  const states = ['MERGE_HEAD','CHERRY_PICK_HEAD','REVERT_HEAD','rebase-merge','rebase-apply','sequencer/todo'];
+  const refs = (await git(repository,['rev-parse','--path-format=absolute',...states.flatMap(name=>['--git-path',name])])).toString().trimEnd().split(/\r?\n/u);
+  const exists = async file => lstat(file).then(()=>true,error=>{
+    if (error.code === 'ENOENT') return false;
+    throw error;
+  });
+  const [merge,pick,revert,rebase,am,sequence] = await Promise.all(refs.map(exists));
+  if (!merge && !pick && !sequence && !revert && !rebase && !am) return null;
+  const todo = sequence && !merge && !pick ? await readFile(refs.at(-1),'utf8').catch(()=> '') : '';
+  const kind = revert || rebase || am ? 'other' : merge ? 'merge' : pick || /^pick\s/mu.test(todo) ? 'cherry-pick' : 'other';
+  const conflicts = (await git(repository,['diff','--name-only','--diff-filter=U','-z'])).toString().split('\0').filter(Boolean);
+  return {kind,conflicts};
+}
+
+const findBranch = (info,name,remoteName) => remoteName ? info.remote.find(item=>item.name === name && item.remote === remoteName) : info.local.find(item=>item.name === name);
+
+async function integrationPlan(repository,info,input) {
+  const from = findBranch(info,input.name,input.remoteName);
+  const head = info.local.find(item=>item.name === info.branch)?.oid;
+  if (!from || !head || (input.remoteName == null && input.name === info.branch))
+    throw new Error('현재 브랜치와 다른 원본 브랜치를 선택하세요.');
+  const log = await git(repository,['log','--reverse','--topo-order','--encoding=UTF-8','--format=%H%x00%P%x00%s',`${head}..${from.oid}`,'--']);
+  const commits = log.toString().split(/\r?\n/u).filter(Boolean).map(row=>{
+    const [oid,parents,subject] = row.split('\0');
+    return {oid,subject,merge:parents.includes(' ')};
+  });
+  return {id:randomUUID(),head,tip:from.oid,name:from.name,remoteName:input.remoteName,commits};
+}
+
+async function integrate(repository,action,input,info,plan) {
+  if (info.branch !== input.expectedBranch) throw new Error('현재 브랜치가 변경되었습니다. 브랜치 정보를 다시 확인하세요.');
+  let args, message;
+  if (['continue','abort','skip'].includes(action)) {
+    const state = info.integration;
+    if (!state || !['merge','cherry-pick'].includes(state.kind) || (action === 'skip' && state.kind !== 'cherry-pick'))
+      throw new Error('진행 중인 Git 작업을 확인하세요.');
+    if (action === 'continue' && state.conflicts.length) throw new Error('충돌을 해결하고 git add로 해결 결과를 등록한 뒤 Continue를 누르세요.');
+    args=['-c','core.editor=true',state.kind,`--${action}`];
+    message=action === 'abort' ? 'Git 작업을 취소했습니다.' : 'Git 작업을 이어서 처리했습니다.';
+  } else {
+    const from = plan && findBranch(info,plan.name,plan.remoteName);
+    const head = info.local.find(item=>item.name === info.branch)?.oid;
+    if (!plan || plan.id !== input.planId || plan.head !== head || plan.tip !== from?.oid)
+      throw new Error('브랜치가 변경되었습니다. 커밋 목록을 다시 열어 확인하세요.');
+    if (info.integration) throw new Error('현재 진행 중인 Git 작업을 먼저 마치세요.');
+    const status = await git(repository,['status','--porcelain=v1','--untracked-files=all']);
+    if (status.length) throw new Error('작업 폴더의 변경을 커밋하거나 임시 보관한 뒤 다시 실행하세요.');
+    if (action === 'merge') {
+      args=['merge','--no-edit','--no-overwrite-ignore',plan.tip];
+      message='브랜치를 병합했습니다.';
+    } else {
+      if (action === 'merge-selected' && plan.commits.some(commit=>commit.merge))
+        throw new Error('병합 커밋이 포함되어 있습니다. 일반 커밋을 Cherry-pick하거나 전체 Merge를 사용하세요.');
+      if (!Array.isArray(input.commits) || !input.commits.length || new Set(input.commits).size !== input.commits.length)
+        throw new Error('적용할 커밋을 하나 이상 선택하세요.');
+      const selected = new Set(input.commits);
+      const commits = plan.commits.filter(commit=>!commit.merge && selected.has(commit.oid)).map(commit=>commit.oid);
+      if (commits.length !== selected.size || !commits.every(oid=>oidPattern.test(oid)))
+        throw new Error('목록에 표시된 일반 커밋을 선택하세요.');
+      args=['cherry-pick',...commits];
+      message=`선택한 커밋 ${commits.length}개를 적용했습니다.`;
+    }
+  }
+  try { await git(repository,args,2*1024*1024,90000); }
+  catch (error) {
+    const state = await integrationState(repository);
+    if (state) return state.conflicts.length ? '충돌이 발생했습니다. 해결 후 Continue를 누르거나 Abort로 취소하세요.' : 'Git 작업이 일시 중지되었습니다. 상태를 확인한 뒤 Continue, Skip 또는 Abort를 사용하세요.';
+    throw gitError(error);
+  }
+  return message;
+}
+
+function gitError(error) {
+  const details=error.stderr?.toString().replace(/[a-z][a-z0-9+.-]*:\/\/[^\s'"<>]+/giu,'[원격 주소]').trim();
+  if (error.killed) return new Error('Git 응답 시간이 초과되었습니다. 다시 실행하기 전에 브랜치 상태를 확인하세요.');
+  return new Error(details ? `Git 작업을 완료하지 못했습니다.\n${details.slice(0,900)}` : 'Git 작업에 실패했습니다. 저장소 접근 권한과 Git 설정을 확인하세요.');
+}
+
+async function applyGit(repository, action, input, info) {
+  const {branch,remotes,local,remote} = info;
+  const {name,remoteName,oid,expectedBranch} = input;
+  if (expectedBranch !== branch) throw new Error('현재 브랜치가 변경되었습니다. 브랜치 정보를 다시 확인하세요.');
+  if (info.integration && action !== 'fetch') throw new Error('현재 진행 중인 Git 작업을 먼저 마치세요.');
+  if (['fetch','push','track','delete-remote'].includes(action) && !remotes.includes(remoteName))
+    throw new Error('등록된 원격 저장소를 선택하세요.');
+  const active = local.find(item=>item.name === branch);
+  const target = local.find(item=>item.name === name);
+  const upstream = remote.find(item=>item.remote === remoteName && item.name === name);
+  let args, message;
+  switch (action) {
+    case 'fetch':
+      args=['fetch','--no-tags','--no-prune-tags','--no-recurse-submodules','--prune','--',remoteName,`+refs/heads/*:refs/remotes/${remoteName}/*`];
+      message=`${remoteName} 브랜치를 가져왔습니다.`;
+      break;
+    case 'pull': {
+      const tracked = active?.upstreamBranch && remotes.includes(active.upstream);
+      const host = tracked ? active.upstream : remoteName;
+      const source = tracked ? active.upstreamBranch : branch;
+      if (!active || name !== source || remoteName !== host || (!tracked && (!upstream || !remotes.includes(host))))
+        throw new Error('Pull 대상 브랜치를 새로고침하고 원격 브랜치를 확인하세요.');
+      args=['pull','--ff-only','--no-rebase','--no-recurse-submodules','--',host,`refs/heads/${source}`];
+      message=`${host}/${source}에서 가져왔습니다.`;
+      break;
+    }
+    case 'push': {
+      if (!active) throw new Error('커밋이 있는 로컬 브랜치로 전환하세요.');
+      const destination=active.upstream === remoteName && active.upstreamBranch ? active.upstreamBranch : branch;
+      if (name !== destination) throw new Error('Push 대상 브랜치가 변경되었습니다. 정보를 다시 확인하세요.');
+      args=['push','--no-follow-tags','--recurse-submodules=no',...(!active.upstream ? ['--set-upstream'] : []),'--',remoteName,`refs/heads/${branch}:refs/heads/${destination}`];
+      message=`${remoteName}/${destination}에 푸시했습니다.`;
+      break;
+    }
+    case 'switch':
+      if (!target) throw new Error('전환할 로컬 브랜치를 선택하세요.');
+      args=['switch','--no-guess','--no-overwrite-ignore','--',name];
+      message=`${name} 브랜치로 전환했습니다.`;
+      break;
+    case 'track':
+      if (!upstream || target) throw new Error('이미 같은 이름의 로컬 브랜치가 있거나 원격 브랜치가 변경되었습니다.');
+      args=['switch','--no-overwrite-ignore','--track','-c',name,'--',`refs/remotes/${remoteName}/${name}`];
+      message=`${remoteName}/${name} 브랜치를 추적하도록 전환했습니다.`;
+      break;
+    case 'delete-local':
+      if (!target || target.oid !== oid || target.name === branch)
+        throw new Error('현재 브랜치는 삭제할 수 없습니다. 대상이 바뀌었다면 목록을 새로고침하세요.');
+      args=['branch','-d','--',name];
+      message=`로컬 브랜치를 삭제했습니다. · ${name}`;
+      break;
+    case 'delete-remote':
+      if (!upstream || upstream.oid !== oid) throw new Error('삭제 대상이 변경되었습니다. Fetch 후 다시 확인하세요.');
+      args=['push','--no-follow-tags','--recurse-submodules=no',`--force-with-lease=refs/heads/${name}:${oid}`,'--delete','--',remoteName,`refs/heads/${name}`];
+      message=`원격 브랜치를 삭제했습니다. · ${remoteName}/${name}`;
+      break;
+  }
+  try { await git(repository,args,2*1024*1024,90000); }
+  catch (error) { throw gitError(error); }
+  return message;
+}
+
+async function gitRoot(directory) {
+  try {
+    const result = await git(directory, ['rev-parse','--show-toplevel']);
+    return await realpath(result.toString('utf8').replace(/\r?\n$/u,''));
+  } catch (error) {
+    if (error.code === 'ENOENT' || /not a git repository/iu.test(error.stderr?.toString() ?? '')) return null;
+    throw new Error('Git 저장소를 읽을 수 없습니다. 폴더 접근 권한과 Git 설정을 확인하세요.');
+  }
+}
+
+async function gitHead(repository) {
+  try { return (await git(repository,['rev-parse','--verify','HEAD'])).toString().trim(); }
+  catch (error) {
+    if (/needed a single revision/iu.test(error.stderr?.toString() ?? '')) return undefined;
+    throw error;
+  }
+}
+
+async function gitFiles(directory, repository) {
+  const relative = path.relative(repository,directory).split(path.sep).join('/');
+  const scope = relative ? [relative] : [];
+  const head = await gitHead(repository);
+  const [tracked,index,untracked,autoCrlf] = await Promise.all([
+    head && oidPattern.test(head) ? git(repository,['ls-tree','-rz',head,'--',...scope]) : Buffer.alloc(0),
+    git(repository,['ls-files','-c','--eol','-z','--',...scope]),
+    git(repository,['ls-files','-o','--exclude-standard','-z','--',...scope]),
+    git(repository,['config','--get','core.autocrlf']).then(buffer=>buffer.toString().trim()).catch(error=>{
+      if (error.code === 1 && !error.stderr?.length) return '';
+      throw error;
+    }),
+  ]);
+  const prefix = relative ? relative + '/' : '';
+  const baseline = new Map();
+  const names = new Set();
+  const normalize = new Set();
+  const add = full => {
+    if (!full.startsWith(prefix)) return null;
+    const name = full.slice(prefix.length);
+    if (!safeName(name)) return null;
+    names.add(name);
+    return name;
+  };
+  for (const row of tracked.toString('utf8').split('\0')) {
+    const match = /^(100644|100755) blob ([a-f0-9]+)\t([\s\S]+)$/u.exec(row);
+    if (!match || !oidPattern.test(match[2])) continue;
+    const name = add(match[3]);
+    if (name) baseline.set(name,match[2]);
+  }
+  for (const row of index.toString('utf8').split('\0')) {
+    const separator = row.indexOf('\t');
+    if (separator < 0) continue;
+    const name = add(row.slice(separator+1));
+    const attributes = row.slice(0,separator).trimEnd();
+    if (name && /^i\/lf\s+w\/crlf\s+attr\//u.test(attributes) && !attributes.includes('attr/-text') &&
+        (/attr\/(?:text|eol=)/u.test(attributes) || /^(true|input)$/i.test(autoCrlf))) normalize.add(name);
+  }
+  for (const name of untracked.toString('utf8').split('\0')) add(name);
+  return {names:[...names],baseline,normalize,head};
+}
+
+async function walk(root) {
+  const names = [];
+  let visited = 0;
+  let limited = false;
+  async function scan(relative) {
+    const directory = path.join(root,relative);
+    if (await realpath(directory) !== directory) return;
+    const entries = await readdir(directory,{withFileTypes:true});
+    entries.sort((a,b)=>a.name.localeCompare(b.name));
+    for (const entry of entries) {
+      const name = relative ? `${relative}/${entry.name}` : entry.name;
+      if (!safeName(name)) continue;
+      if (++visited > maxEntries) { limited = true; return; }
+      if (entry.isDirectory()) await scan(name);
+      if (entry.isFile()) names.push(name);
+      if (limited) return;
+    }
+  }
+  await scan('').catch(error => {
+    if (error.code !== 'ENOENT') throw error;
+    limited = true;
+  });
+  return {names,limited};
+}
+
+async function snapshot(root) {
+  const {names,limited} = await walk(root);
+  const entries = [];
+  let bytes = 0;
+  let omitted = Number(limited);
+  for (const name of names) {
+    const file = await localFile(root,name);
+    if (!file) continue;
+    if (file.omitted || bytes + file.length > maxSnapshot) { entries.push([name,null]); omitted++; continue; }
+    bytes += file.length;
+    entries.push([name,{hash:createHash('sha256').update(file).digest('hex'),text:text(file)}]);
+  }
+  return {entries,omitted,limited};
+}
+
+function gitHash(file, oid) {
+  return createHash(oid.length === 64 ? 'sha256' : 'sha1').update(`blob ${file.length}\0`).update(file).digest('hex');
+}
+
+const fingerprint = change => createHash('sha256').update(JSON.stringify(change)).digest('hex');
+
+function restoreBlock(change,block) {
+  if (block.whole) return change.before;
+  const tokens = value => value.match(/[^\n]*\n|[^\n]+$/g) ?? [];
+  const before = tokens(change.before);
+  const current = tokens(change.after);
+  const eol = /\r\n/u.test(change.after) && !/(^|[^\r])\n/u.test(change.after) ? '\r\n' : '\n';
+  const original = before.slice(block.oldStart,block.oldStart+block.oldCount).map(line=>
+    eol === '\r\n' ? line.replace(/\r?\n$/u,'\r\n') : line);
+  current.splice(block.newStart,block.newCount,...original);
+  for (let index=0; index<current.length-1; index++) if (!current[index].endsWith('\n')) current[index] += eol;
+  if (block.oldStart + block.oldCount === before.length && block.newStart + original.length === current.length &&
+      current.length && !change.before.endsWith('\n')) current[current.length-1] = current.at(-1).replace(/\r?\n$/u,'');
+  return current.join('');
+}
+
+function parsePatch(diff) {
+  const parts = diff.split(/(?=^@@ -)/mu);
+  const header = parts.shift();
+  const hunks = parts.map(patch=>{
+    const match = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/u.exec(patch);
+    if (!match) return null;
+    const oldCount = Number(match[2] ?? 1), newCount = Number(match[4] ?? 1);
+    return {patch,oldCount,newCount,oldStart:Number(match[1])-Number(oldCount>0),newStart:Number(match[3])-Number(newCount>0)};
+  }).filter(Boolean);
+  return {header,hunks};
+}
+
+const sha256 = buffer => createHash('sha256').update(buffer).digest('hex');
+
+// Reading and saving one file of the session's work folder for the command prompt (explicit 파일 추가/변경/삭제
+// and files the model proposed). The folder is the one chosen in Git 및 파일 변경점 on this PC.
+async function readWorkFile(root, name) {
+  if (!safeName(name) || name.length > 360) throw new Error('작업 폴더 안의 상대 경로를 확인하세요.');
+  const buffer = await localFile(root, name);
+  if (buffer === null) return {name, exists:false, hash:null, content:''};
+  if (buffer.omitted) throw new Error('이 파일은 크기나 형식 때문에 읽을 수 없습니다.');
+  const content = text(buffer);
+  if (content === null) throw new Error('텍스트 파일만 저장할 수 있습니다.');
+  return {name, exists:true, hash:sha256(buffer), content};
+}
+
+async function writeWorkFile(root, name, {content, expected}) {
+  const current = await readWorkFile(root, name);
+  if (expected !== undefined && expected !== current.hash) throw new Error('확인한 뒤 파일이 바뀌었습니다. 다시 확인하고 저장하세요.');
+  if (content === null) {
+    if (!current.exists) throw new Error('삭제할 파일이 없습니다.');
+    await unlink(path.join(root, ...name.split('/')));
+    return {name, kind:'remove', before:current.hash, after:null};
+  }
+  if (typeof content !== 'string' || Buffer.byteLength(content) > maxFile) throw new Error('저장할 내용은 512KB 이하 텍스트여야 합니다.');
+  const parts = name.split('/');
+  let parent = root;
+  for (const part of parts.slice(0, -1)) {
+    parent = path.join(parent, part);
+    await mkdir(parent).catch(error => { if (error.code !== 'EEXIST') throw error; });
+    const info = await lstat(parent);
+    if (!info.isDirectory() || await realpath(parent) !== parent) throw new Error('작업 폴더 밖이나 링크된 폴더에는 저장할 수 없습니다.');
+  }
+  const target = path.join(parent, parts.at(-1));
+  const temporary = `${target}.${randomUUID()}.snc-tmp`;
+  try {
+    await writeFile(temporary, content, {flag:'wx'});
+    await rename(temporary, target);
+  } finally { await unlink(temporary).catch(()=>{}); }
+  return {name, kind:current.exists ? 'replace' : 'create', before:current.hash, after:sha256(Buffer.from(content))};
+}
+
+export function createFileChanges(store, pickFolder, {account = () => ''} = {}) {
+  let selectedFolder, selectedRepository;
+  let latest;
+  let pending = Promise.resolve();
+  let activeAccount;
+  const statePath = id => path.join(store,`${createHash('sha256').update(activeAccount).digest('hex')}-${id}.json`);
+
+  async function load(id) {
+    if (!id) return null;
+    try { return JSON.parse(await readFile(statePath(id),'utf8')); }
+    catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+  }
+
+  async function save(id, folder) {
+    const repository = await gitRoot(folder);
+    const state = {folder,repository,baseline:repository ? null : await snapshot(folder)};
+    await mkdir(store,{recursive:true,mode:0o700});
+    const target = statePath(id);
+    const temporary = `${target}.${randomUUID()}.tmp`;
+    try {
+      await writeFile(temporary,JSON.stringify(state),{flag:'wx',mode:0o600});
+      await rename(temporary,target);
+    } finally { await unlink(temporary).catch(()=>{}); }
+    return state;
+  }
+
+  async function list(id, state) {
+    latest = null;
+    if (!state) return {folder:id ? null : selectedFolder ?? null,basis:null,files:[]};
+    const {folder,repository,baseline} = state;
+    if (await realpath(folder) !== folder) throw new Error('작업 폴더의 위치가 변경되었습니다. 작업 폴더를 다시 선택하세요.');
+    const [source,branch] = repository ? await Promise.all([gitFiles(folder,repository),currentBranch(repository)]) : [await walk(folder),null];
+    const previous = repository ? source.baseline : new Map(baseline.entries);
+    const names = new Set([...source.names,...previous.keys()]);
+    const files = new Map();
+    let omitted = repository ? 0 : baseline.omitted + Number(source.limited);
+    let visited = 0;
+    // An incomplete directory walk cannot prove that a missing path is new.
+    for (const name of names) {
+      if (++visited > maxEntries) { omitted++; break; }
+      if (!safeName(name)) continue;
+      const old = previous.get(name);
+      if (old === null || (baseline?.limited && old === undefined)) continue;
+      if (!repository && old === undefined && source.limited) continue;
+      const current = await localFile(folder,name);
+      if (current?.omitted) { omitted++; continue; }
+      if (!current && old === undefined) continue;
+      if (current && old !== undefined) {
+        let equal = repository ? gitHash(current,old) === old : createHash('sha256').update(current).digest('hex') === old.hash;
+        if (!equal && repository && source.normalize.has(name)) {
+          const decoded = text(current);
+          if (decoded !== null) equal = gitHash(Buffer.from(decoded.replace(/\r\n/g,'\n')),old) === old;
+        }
+        if (equal) continue;
+      }
+      files.set(name,{old});
+    }
+    const version = randomUUID();
+    latest = {id,account:activeAccount,folder,repository,files,version,head:source.head};
+    return {folder,basis:repository ? 'git' : 'session',branch,version,omitted,files:[...files.keys()].sort((a,b)=>a.localeCompare(b))};
+  }
+
+  async function readChange(name) {
+    const {old} = latest.files.get(name);
+    const current = await localFile(latest.folder,name);
+    if (current?.omitted) return {unavailable:true};
+    let before = '';
+    if (old !== undefined) {
+      if (latest.repository) {
+        const size = Number((await git(latest.repository,['cat-file','-s',old],1024)).toString());
+        if (size > maxFile) return {unavailable:true};
+        before = text(await git(latest.repository,['cat-file','blob',old],maxFile + 1));
+      } else before = old.text;
+    }
+    const after = current ? text(current) : '';
+    return before === null || after === null ? {unavailable:true} : {before,after,deleted:!current,added:old === undefined};
+  }
+
+  async function undoBlock(name,input) {
+    if (!latest.files.has(name) || !Number.isSafeInteger(input.block) || input.block < 0)
+      throw new Error('변경 목록에서 되돌릴 블록을 선택하세요.');
+    const {repository,folder,head} = latest;
+    const change = await readChange(name);
+    const stale = new Error('파일이나 Git 기준이 변경되었습니다. 새로고침 후 다시 확인하세요.');
+    if (change.unavailable || fingerprint(change) !== input.fingerprint) throw stale;
+    const {groups,simplified} = compareLines(change.before,change.after);
+    const blocks = changeBlocks(groups);
+    const entireFile = !blocks.length && input.block === 0 && (change.added || change.deleted || change.before !== change.after);
+    const block = entireFile ? {whole:true} : blocks[input.block];
+    if (simplified || !block) throw new Error('되돌릴 수 있는 변경 블록을 선택하세요.');
+    if (repository) {
+      if (await gitRoot(folder) !== repository || await gitHead(repository) !== head) throw stale;
+      if (await integrationState(repository)) throw new Error('진행 중인 Git 작업을 먼저 마치세요.');
+      const scope = path.relative(repository,path.join(folder,...name.split('/'))).split(path.sep).join('/');
+      const args=['diff','--no-renames','--no-color','--no-ext-diff','--no-textconv','--unified=0'];
+      const staged=(await git(repository,[...args,'--cached','--',scope])).toString();
+      if (staged) {
+        const {header,hunks} = parsePatch(staged);
+        const overlaps = block.whole || hunks.some(item=>{
+          if (!item.oldCount && !block.oldCount) return item.oldStart === block.oldStart;
+          if (!item.oldCount || !block.oldCount) return item.oldStart <= block.oldStart+block.oldCount && block.oldStart <= item.oldStart+item.oldCount;
+          return item.oldStart < block.oldStart+block.oldCount && block.oldStart < item.oldStart+item.oldCount;
+        });
+        if (overlaps || !hunks.length) {
+          const match = hunks.find(item=>['oldStart','oldCount','newStart','newCount'].every(key=>item[key] === block[key]));
+          const exact = block.whole ? staged : (match && header+match.patch);
+          const working = await git(repository,[...args,'--',scope]);
+          if (!exact || working.length) throw new Error('이 블록에 스테이징한 변경과 작업 파일의 변경이 섞여 있습니다. 해당 변경을 언스테이지한 뒤 다시 시도하세요.');
+          await mkdir(store,{recursive:true,mode:0o700});
+          const patch = path.join(store,`${randomUUID()}.patch`);
+          try {
+            await writeFile(patch,exact,{flag:'wx',mode:0o600});
+            if (fingerprint(await readChange(name)) !== input.fingerprint || await gitHead(repository) !== head) throw stale;
+            await git(repository,['apply','--reverse','--index','--unidiff-zero','--',patch]);
+          } catch (error) { throw error.code ? gitError(error) : error; }
+          finally { await unlink(patch).catch(()=>{}); }
+          return;
+        }
+      }
+    }
+    const file = path.join(folder,...name.split('/'));
+    const parent = path.dirname(file);
+    if (await realpath(parent).catch(()=>null) !== parent) throw stale;
+    if (fingerprint(await readChange(name)) !== input.fingerprint) throw stale;
+    if (change.added) { await unlink(file); return; }
+    const restored = restoreBlock(change,block);
+    if (change.deleted) { await writeFile(file,restored,{flag:'wx'}); return; }
+    const temporary = path.join(parent,`.snc-undo-${randomUUID()}.tmp`);
+    try {
+      await writeFile(temporary,restored,{flag:'wx',mode:(await lstat(file)).mode & 0o777});
+      if (fingerprint(await readChange(name)) !== input.fingerprint || (repository && await gitHead(repository) !== head)) throw stale;
+      await rename(temporary,file);
+    } finally { await unlink(temporary).catch(()=>{}); }
+  }
+
+  async function searchChanges(query,mode) {
+    if (typeof query !== 'string' || query.length > 160 || !['all','name','code'].includes(mode))
+      throw new Error('검색어와 검색 범위를 확인하세요.');
+    const needle = query.trim().toLowerCase();
+    const names = [...latest.files.keys()];
+    const matches = new Set();
+    let skipped = 0;
+    if (needle && mode !== 'code') for (const name of names) {
+      if (name.toLowerCase().includes(needle)) matches.add(name);
+    }
+    if (needle && mode !== 'name') {
+      const candidates = names.filter(name=>!matches.has(name));
+      const budget = Date.now() + 8000;
+      for (let i=0; i<candidates.length; i+=6) {
+        if (Date.now() > budget) { skipped += candidates.length-i; break; }
+        await Promise.all(candidates.slice(i,i+6).map(async name=>{
+          try {
+            const value = await readChange(name);
+            if (value.unavailable) { skipped++; return; }
+            const {groups,simplified} = compareLines(value.before,value.after);
+            if (simplified) { skipped++; return; }
+            if (groups.some(group=>group.kind !== 'same' && group.values.some(line=>line.toLowerCase().includes(needle)))) matches.add(name);
+          } catch { skipped++; }
+        }));
+      }
+    }
+    return {files:[...matches],skipped};
+  }
+
+  async function dispatch(action,input = {}) {
+    const {id = null,name,version} = input;
+    if (id !== null && (typeof id !== 'string' || !sessionId.test(id))) throw new Error('세션을 확인하세요.');
+    if (['file','undo','search','branches','commits','stashes',...gitOperations,...integrationOperations,...stashOperations].includes(action)) {
+      if (!latest || latest.id !== id || latest.account !== account() || latest.version !== version)
+        throw new Error('변경 목록을 새로고침하세요.');
+      if (action === 'file') {
+        if (!latest.files.has(name)) throw new Error('변경 목록에서 파일을 선택하세요.');
+        const change = await readChange(name);
+        if (change.unavailable) return change;
+        return {...change,fingerprint:fingerprint(change)};
+      }
+      if (action === 'undo') { await undoBlock(name,input); return {}; }
+      if (action === 'search') return searchChanges(input.query,input.mode);
+      const {repository,folder} = latest;
+      if (!repository || await gitRoot(folder) !== repository) throw new Error('Git 작업 폴더를 다시 선택하세요.');
+      if (action === 'stashes') return stashes(repository);
+      const info = await branchInfo(repository);
+      if (action === 'branches') return info;
+      if (action === 'commits') {
+        latest.plan = await integrationPlan(repository,info,input);
+        return latest.plan;
+      }
+      let message;
+      if (stashOperations.includes(action)) message = await applyStash(repository,action,input,info);
+      else if (integrationOperations.includes(action)) message = await integrate(repository,action,input,info,latest.plan);
+      else message = await applyGit(repository,action,input,info);
+      latest = null;
+      return {message};
+    }
+    if (action === 'read' || action === 'write') {
+      const state = await load(id) ?? (selectedFolder ? {folder:selectedFolder} : null);
+      if (!state?.folder) throw new Error('먼저 Git 및 파일 변경점에서 작업 폴더를 선택하세요.');
+      const root = await realpath(state.folder);
+      if (root !== state.folder) throw new Error('작업 폴더를 다시 선택하세요.');
+      if (action === 'read') return readWorkFile(root, name);
+      const saved = await writeWorkFile(root, name, input);
+      if (latest?.id === id) latest = null;
+      return saved;
+    }
+    if (action === 'remove') {
+      if (id) await unlink(statePath(id)).catch(error=>{if (error.code !== 'ENOENT') throw error;});
+      if (latest?.id === id) latest = null;
+      return {};
+    }
+    let state = await load(id);
+    if (action === 'choose') {
+      const selection = await pickFolder();
+      if (!selection) return null;
+      if (activeAccount !== account()) throw new Error('다시 연결한 뒤 작업 폴더를 선택하세요.');
+      const folder = await realpath(selection);
+      if (id && state?.folder !== folder) state = await save(id,folder);
+      selectedRepository = id ? state.repository : await gitRoot(folder);
+      selectedFolder = folder;
+    }
+    if (action === 'start' && id && !state && selectedFolder) state = await save(id,selectedFolder);
+    const unsentGit = !id && selectedRepository ? {folder:selectedFolder,repository:selectedRepository} : null;
+    return list(id,state ?? unsentGit);
+  }
+
+  return (action,input) => {
+    if (!['list','choose','start','file','undo','remove','search','read','write','branches','commits','stashes',...gitOperations,...integrationOperations,...stashOperations].includes(action)) throw new Error('파일 변경 요청을 확인하세요.');
+    const owner = account();
+    const result = pending.then(async()=>{
+      if (owner !== account()) throw new Error('SNC 서버에 다시 연결하세요.');
+      if (activeAccount !== owner) {
+        selectedFolder = undefined;
+        selectedRepository = undefined;
+        latest = undefined;
+        activeAccount = owner;
+      }
+      const result = await dispatch(action,input);
+      if (owner !== account()) throw new Error('SNC 서버에 다시 연결하세요.');
+      return result;
+    });
+    pending = result.catch(()=>{});
+    return result;
+  };
+}

@@ -150,7 +150,85 @@ function browserUrl(value) {
   return url.href;
 }
 
+// The page as a browser agent sees it: address, title, visible text and numbered controls. Each control gets
+// a data-snc-agent number that the act control uses to find it again.
+const inspectScript = `(() => {
+  const shown = el => { const r = el.getBoundingClientRect(), s = getComputedStyle(el);
+    return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
+  document.querySelectorAll('[data-snc-agent]').forEach(el => el.removeAttribute('data-snc-agent'));
+  const selector = 'a[href],button,input:not([type=hidden]),textarea,select,summary,[role=button],[role=link],[role=tab],' +
+    '[role=checkbox],[role=menuitem],[role=option],[role=textbox],[role=searchbox],[contenteditable=""],[contenteditable=true]';
+  const elements = [...document.querySelectorAll(selector)].filter(shown).slice(0, 70).map((el, index) => {
+    el.setAttribute('data-snc-agent', String(index + 1));
+    const label = el.getAttribute('aria-label') || el.innerText || el.value || el.placeholder || el.title || el.alt || el.name || '';
+    return {id: index + 1, tag: el.tagName.toLowerCase(), type: el.getAttribute('type') || el.getAttribute('role') || '',
+      name: String(label).replace(/\\s+/g, ' ').trim().slice(0, 80), ...(el.href ? {href: String(el.href).slice(0, 160)} : {})};
+  });
+  const text = (document.body ? document.body.innerText : '').replace(/\\n{3,}/g, '\\n\\n').slice(0, 3500);
+  return {url: location.href, title: document.title, text, elements};
+})()`;
+const keyCodes = {Enter:13,Tab:9,Escape:27,Backspace:8,ArrowDown:40,ArrowUp:38,ArrowLeft:37,ArrowRight:39,PageDown:34,PageUp:33,Space:32};
+
+async function evaluate(send,expression) {
+  const reply = await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
+  if (reply.exceptionDetails) throw new Error('페이지에서 동작을 실행하지 못했습니다.');
+  return reply.result?.value;
+}
+
+// Waits for the page an action led to (or the same page) to finish loading, at most about four seconds.
+async function settle(send) {
+  for (let attempt = 0; attempt < 16; attempt++) {
+    await delay(attempt ? 250 : 400);
+    const ready = await evaluate(send,'document.readyState').catch(()=>'loading');
+    if (ready === 'complete' && attempt >= 2) return;
+  }
+}
+
+async function agentAction(port,tab,input) {
+  const target = () => {
+    if (!isInteger(input.id,1,500)) throw new Error('동작할 요소 번호를 확인하세요.');
+    return `document.querySelector('[data-snc-agent="${input.id}"]')`;
+  };
+  return withPage(port,tab,async send=>{
+    if (input.kind === 'navigate') {
+      const result = await send('Page.navigate',{url:browserUrl(input.url)});
+      if (result.errorText) throw new Error('웹 주소를 열 수 없습니다.');
+    } else if (input.kind === 'click') {
+      const point = await evaluate(send,`(() => { const el = ${target()}; if (!el) return null; el.scrollIntoView({block:'center',inline:'center'});
+        const r = el.getBoundingClientRect(); return {x: r.left + r.width / 2, y: r.top + r.height / 2}; })()`);
+      if (!point) throw new Error('요소를 찾지 못했습니다. 페이지가 바뀌었을 수 있습니다.');
+      for (const type of ['mouseMoved','mousePressed','mouseReleased'])
+        await send('Input.dispatchMouseEvent',{type,x:point.x,y:point.y,button:'left',clickCount:1});
+    } else if (input.kind === 'type') {
+      if (typeof input.text !== 'string' || input.text.length > 2000) throw new Error('입력할 내용을 확인하세요.');
+      const found = await evaluate(send,`(() => { const el = ${target()}; if (!el) return false; el.scrollIntoView({block:'center'}); el.focus();
+        if ('value' in el) { el.value = ''; el.dispatchEvent(new Event('input', {bubbles: true})); }
+        else if (el.isContentEditable) el.textContent = ''; return true; })()`);
+      if (!found) throw new Error('입력할 요소를 찾지 못했습니다. 페이지가 바뀌었을 수 있습니다.');
+      await send('Input.insertText',{text:input.text});
+      if (input.submit) for (const type of ['keyDown','keyUp'])
+        await send('Input.dispatchKeyEvent',{type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13,...(type==='keyDown'?{text:'\r'}:{})});
+    } else if (input.kind === 'press') {
+      const code = keyCodes[input.key];
+      if (!code) throw new Error('누를 키를 확인하세요.');
+      for (const type of ['keyDown','keyUp'])
+        await send('Input.dispatchKeyEvent',{type,key:input.key === 'Space' ? ' ' : input.key,code:input.key,windowsVirtualKeyCode:code,
+          ...(type==='keyDown'&&input.key==='Enter'?{text:'\r'}:{})});
+    } else if (input.kind === 'scroll') {
+      await evaluate(send,`window.scrollBy(0, ${input.direction === 'up' ? -1 : 1} * Math.round(innerHeight * 0.8))`);
+    } else if (input.kind === 'back') {
+      const {currentIndex,entries} = await send('Page.getNavigationHistory');
+      const entry = entries[currentIndex-1];
+      if (entry) await send('Page.navigateToHistoryEntry',{entryId:entry.id});
+    } else if (input.kind !== 'wait') throw new Error('지원하지 않는 브라우저 동작입니다.');
+    await settle(send);
+    return {accepted:true};
+  });
+}
+
 async function controlPage(port,tab,action,input,view) {
+  if (action === 'inspect') return withPage(port,tab,send=>evaluate(send,inspectScript));
+  if (action === 'act') return agentAction(port,tab,input);
   if (action === 'input') {
     if (!Array.isArray(input.events) || !isInteger(input.events.length,1,16)) throw invalidInput();
     const commands = input.events.map(event=>pageInput(event,view));
@@ -255,12 +333,14 @@ function createBrowserConnection(browserPath) {
     const snapshot = await list();
     if (['start','connect'].includes(action)) return snapshot;
     if (action !== 'frame') {
-      const tab = snapshot.tabs.find(item=>item.id === input.tab);
+      // A browser agent works on the tab the preview follows unless it names one.
+      const agent = ['inspect','act'].includes(action) && !input.tab;
+      const tab = agent ? snapshot.tabs.find(item=>item.id === browser.follow) ?? snapshot.tabs[0] : snapshot.tabs.find(item=>item.id === input.tab);
       if (!tab || (action === 'input' && browser.view?.tab !== tab.id))
         throw new Error('화면이 바뀌었습니다. 브라우저 화면을 확인한 뒤 다시 조작하세요.');
-      await controlPage(browser.port,tab.id,action,input,browser.view);
+      const outcome = await controlPage(browser.port,tab.id,action,input,browser.view);
       if (action !== 'input') browser.listed = 0;
-      return {accepted:true};
+      return action === 'inspect' ? outcome : {accepted:true};
     }
     const tab = snapshot.tabs.find(item=>item.id === browser.follow) ?? snapshot.tabs[0];
     if (!tab) return snapshot;
@@ -324,7 +404,7 @@ export function createAgentBrowser({account = ()=>'local', browserPath = chromiu
 
   return {
     async request(action,input = {}) {
-      const controls = ['input','navigate','back','forward','reload'];
+      const controls = ['input','navigate','back','forward','reload','inspect','act'];
       if (!['status','start','connect','disconnect','frame',...controls].includes(action) || !input || typeof input !== 'object')
         throw new Error('브라우저 요청을 확인하세요.');
       const owner = account();
