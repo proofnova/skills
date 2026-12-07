@@ -16,19 +16,55 @@ Answer with exactly one JSON object and nothing else:
 Rules: use only element numbers from the latest page. One action per answer. Check the page after each action.
 For a test, verify what the user asked and finish with done and result pass or fail with evidence from the page.
 Never type passwords, payment or personal data; stop with done and explain if they are needed.
-Finish with done as soon as the task is complete or cannot continue.`;
+Finish with done as soon as the task is complete or cannot continue.
+If the page is about:blank and the task gives no address, navigate to the address the task implies or finish with done asking for it.`;
 
 const labels = {navigate:'이동',click:'클릭',type:'입력',press:'키 입력',scroll:'스크롤',back:'뒤로',wait:'대기',done:'완료'};
 
+// Real models wrap the JSON in reasoning (<think>…</think>), prose or code fences and use other names for the
+// same things; each balanced {...} is tried and the fields are normalized.
+const aliases = {goto:'navigate',open:'navigate',visit:'navigate',go:'navigate',load:'navigate',
+  fill:'type',input:'type',enter:'type',write:'type',type_text:'type',search:'type',
+  tap:'click',press_button:'click',select:'click',choose:'click',
+  key:'press',keypress:'press',hotkey:'press',
+  scroll_down:'scroll',scroll_up:'scroll',go_back:'back',
+  finish:'done',complete:'done',completed:'done',stop:'done',end:'done',answer:'done',report:'done',
+  이동:'navigate',클릭:'click',입력:'type',완료:'done',스크롤:'scroll',대기:'wait'};
+function objects(text) {
+  const found = [];
+  for (let start = text.indexOf('{'); start >= 0; start = text.indexOf('{',start+1)) {
+    let depth = 0, quote = false, escaped = false;
+    for (let index = start; index < text.length; index++) {
+      const char = text[index];
+      if (quote) { if (escaped) escaped = false; else if (char === '\\') escaped = true; else if (char === '"') quote = false; continue; }
+      if (char === '"') quote = true;
+      else if (char === '{') depth++;
+      else if (char === '}' && --depth === 0) { found.push(text.slice(start,index+1)); break; }
+    }
+  }
+  return found;
+}
 export function parseAction(text) {
   if (typeof text !== 'string') return null;
-  const body = text.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/iu,'$1');
-  const start = body.indexOf('{'), end = body.lastIndexOf('}');
-  if (start < 0 || end <= start) return null;
-  let value;
-  try { value = JSON.parse(body.slice(start,end+1)); } catch { return null; }
-  if (!value || typeof value !== 'object' || !Object.hasOwn(labels,value.action)) return null;
-  return value;
+  const body = text.replace(/<think>[\s\S]*?<\/think>/giu,'').replace(/<think>[\s\S]*$/iu,'');
+  for (const candidate of objects(body)) {
+    let value;
+    try { value = JSON.parse(candidate); } catch { continue; }
+    if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
+    const raw = String(value.action ?? value.type ?? value.command ?? '').trim().toLowerCase().replace(/[\s-]+/gu,'_');
+    const action = Object.hasOwn(labels,raw) ? raw : aliases[raw];
+    if (!action) continue;
+    const id = Number(value.id ?? value.element ?? value.element_id ?? value.index ?? value.ref ?? value.target);
+    return {...value, action,
+      ...(Number.isInteger(id) && id > 0 ? {id} : {}),
+      ...(value.text ?? value.value ?? value.input ?? value.content ?? value.query) !== undefined
+        ? {text:String(value.text ?? value.value ?? value.input ?? value.content ?? value.query)} : {},
+      ...(value.url ?? value.href ?? value.link) ? {url:String(value.url ?? value.href ?? value.link)} : {},
+      ...(value.key ?? value.keys) ? {key:String(value.key ?? value.keys)} : {},
+      direction: value.direction ?? (raw === 'scroll_up' ? 'up' : 'down'),
+      summary: value.summary ?? value.message ?? value.answer};
+  }
+  return null;
 }
 
 export function describeAction(action) {
@@ -65,15 +101,18 @@ export function createBrowserAgent({browser}) {
         for (const item of history.slice(-keep)) messages.push({role:'assistant',content:item.raw},{role:'user',content:'Result: '+item.outcome});
         messages.push({role:'user',content:'Current page:\n'+pageMessage(page)});
         run.phase = 'THINKING';
-        let reply = await model.send({messages,signal:run.controller.signal});
+        // One browser step is a short answer: fewer retries and a shorter wait than a full answer.
+        const ask = list => (model.step ?? model.send)({messages:list,signal:run.controller.signal});
+        let reply = await ask(messages);
         let action = parseAction(reply.content);
         if (!action && !reply.error) {
-          reply = await model.send({messages:[...messages,{role:'assistant',content:String(reply.content ?? '')},
-            {role:'user',content:'Answer with only the JSON object described above.'}],signal:run.controller.signal});
+          reply = await ask([...messages,{role:'assistant',content:String(reply.content ?? '').slice(0,4000)},
+            {role:'user',content:'Answer with only the JSON object described above, for example {"thought":"...","action":"click","id":3}.'}]);
           action = parseAction(reply.content);
         }
         if (run.controller.signal.aborted) { run.status = 'STOPPED'; return; }
-        if (!action) throw new Error(reply.error ? 'AI API 요청이 실패했습니다: '+reply.error : 'AI 응답에서 브라우저 동작을 읽지 못했습니다.');
+        if (!action) throw new Error(reply.error ? 'AI API 요청이 실패했습니다: '+reply.error
+          : 'AI 응답에서 브라우저 동작을 읽지 못했습니다. 받은 응답: '+String(reply.content ?? '').replace(/\s+/gu,' ').slice(0,200));
         const entry = {step,thought:String(action.thought ?? '').slice(0,300),label:describeAction(action),url:page.url,title:page.title};
         run.steps.push(entry);
         if (action.action === 'done') {

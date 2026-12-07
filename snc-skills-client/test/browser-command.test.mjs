@@ -44,7 +44,16 @@ test('browser tasks and tests go to the browser agent; its JSON actions are read
     assert.equal(needsBrowserAgent(text),false,text);
   assert.equal(browserStartUrl('브라우저에서 https://example.com/a 열고 확인해줘'),'https://example.com/a');
   assert.equal(browserStartUrl('네이버에서 날씨 찾아줘'),'https://www.naver.com/');
-  assert.deepEqual(parseAction('```json\n{"action":"click","id":3,"thought":"검색 버튼"}\n```'),{action:'click',id:3,thought:'검색 버튼'});
+  const click = parseAction('```json\n{"action":"click","id":3,"thought":"검색 버튼"}\n```');
+  assert.equal(click.action,'click'); assert.equal(click.id,3); assert.equal(click.thought,'검색 버튼');
+  // Reasoning, prose and other field names from real models.
+  assert.equal(parseAction('<think>{maybe} click</think>\n{"action":"click","id":4}').id,4);
+  const fill = parseAction('다음 동작: {"action":"fill","element":"2","value":"테스트","submit":true}');
+  assert.equal(fill.action,'type'); assert.equal(fill.id,2); assert.equal(fill.text,'테스트');
+  assert.equal(parseAction('{"type":"goto","url":"https://example.com"}').url,'https://example.com');
+  assert.equal(parseAction('{"action":"finish","result":"pass","message":"ok"}').summary,'ok');
+  assert.equal(needsBrowserAgent('로그인 페이지 테스트해줘'),true);
+  assert.equal(needsBrowserAgent('로그인 화면 버그 고쳐줘'),false);
   assert.equal(parseAction('클릭하겠습니다 {"action":"type","id":2,"text":"테스트","submit":true}').text,'테스트');
   assert.equal(parseAction('{"action":"fly"}'),null);
   assert.equal(describeAction({action:'type',id:2,text:'테스트',submit:true}),'입력 · 2번 요소에 "테스트" 후 Enter');

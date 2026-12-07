@@ -3,7 +3,7 @@ import {mkdtemp, readFile, rm, symlink, mkdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
-import {fileProposals, parseFileCommand} from '../web/file-proposals.mjs';
+import {fileProposals, mentionedPaths, parseFileCommand} from '../web/file-proposals.mjs';
 import {createFileChanges} from '../file-changes.mjs';
 
 test('explicit file instructions and path= code blocks become files to save; unsafe paths are refused', () => {
@@ -13,8 +13,13 @@ test('explicit file instructions and path= code blocks become files to save; uns
   assert.equal(parseFileCommand('파일 추가 ../x.js: a'), null);
   assert.equal(parseFileCommand('파일 추가 /etc/passwd: a'), null);
   assert.equal(parseFileCommand('로그인 파일 고쳐줘'), null);
+  assert.deepEqual(parseFileCommand('a.txt 삭제해줘'), {name:'a.txt', content:null});
+  assert.deepEqual(parseFileCommand('src/old.js 파일 지워줘'), {name:'src/old.js', content:null});
+  assert.equal(parseFileCommand('로그인 버그 삭제해줘'), null);
   const answer = '설명\n```js path=src/app.js\nconst a = 1;\n```\n표\n```json\n{"x":1}\n```\n```python file="tools/run.py"\nprint(1)\n```\n```js path=../evil.js\nx\n```';
   assert.deepEqual(fileProposals(answer), [{name:'src/app.js', content:'const a = 1;\n'}, {name:'tools/run.py', content:'print(1)\n'}]);
+  assert.deepEqual(fileProposals('```delete path=old.js\n```'), [{name:'old.js', content:null}]);
+  assert.deepEqual(mentionedPaths('src/app.js의 버그 고치고 README.md도 수정해줘. https://example.com/a.js, www.naver.com 제외'), ['src/app.js','README.md']);
 });
 
 test('the work folder takes new, changed and removed files and refuses stale or escaping writes', async t => {
@@ -37,4 +42,20 @@ test('the work folder takes new, changed and removed files and refuses stale or 
   const before = await files('read',{name:'src/new.js'});
   assert.equal((await files('write',{name:'src/new.js',content:null,expected:before.hash})).kind,'remove');
   assert.equal((await files('read',{name:'src/new.js'})).exists,false);
+});
+
+test('each session keeps its own work folder, listed for the session list', async t => {
+  const first = await mkdtemp(join(tmpdir(),'snc-folder-a-'));
+  const second = await mkdtemp(join(tmpdir(),'snc-folder-b-'));
+  const store = await mkdtemp(join(tmpdir(),'snc-folder-store-'));
+  t.after(()=>Promise.all([first,second,store].map(item=>rm(item,{recursive:true,force:true}))));
+  let pick = first;
+  const files = createFileChanges(store, async()=>pick, {account:()=>'account'});
+  assert.equal((await files('choose',{id:'session-a'})).folder, first);
+  pick = second;
+  assert.equal((await files('choose',{id:'session-b'})).folder, second);
+  const {folders} = await files('folders',{ids:['session-a','session-b','session-c']});
+  assert.deepEqual(folders, {'session-a':first,'session-b':second});
+  await files('write',{id:'session-a',name:'a.txt',content:'A\n'});
+  assert.equal(await readFile(join(first,'a.txt'),'utf8'),'A\n');
 });

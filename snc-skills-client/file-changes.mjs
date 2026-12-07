@@ -633,6 +633,13 @@ export function createFileChanges(store, pickFolder, {account = () => ''} = {}) 
       latest = null;
       return {message};
     }
+    // The work folder of each listed session (shown next to the session in the command prompt).
+    if (action === 'folders') {
+      const ids = Array.isArray(input.ids) ? input.ids.filter(item => typeof item === 'string' && sessionId.test(item)).slice(0,200) : [];
+      const folders = {};
+      for (const item of ids) { const state = await load(item); if (state?.folder) folders[item] = state.folder; }
+      return {folders, selected:selectedFolder ?? null};
+    }
     if (action === 'read' || action === 'write') {
       const state = await load(id) ?? (selectedFolder ? {folder:selectedFolder} : null);
       if (!state?.folder) throw new Error('먼저 Git 및 파일 변경점에서 작업 폴더를 선택하세요.');
@@ -664,7 +671,7 @@ export function createFileChanges(store, pickFolder, {account = () => ''} = {}) 
   }
 
   return (action,input) => {
-    if (!['list','choose','start','file','undo','remove','search','read','write','branches','commits','stashes',...gitOperations,...integrationOperations,...stashOperations].includes(action)) throw new Error('파일 변경 요청을 확인하세요.');
+    if (!['list','choose','start','file','undo','remove','search','read','write','folders','branches','commits','stashes',...gitOperations,...integrationOperations,...stashOperations].includes(action)) throw new Error('파일 변경 요청을 확인하세요.');
     const owner = account();
     const result = pending.then(async()=>{
       if (owner !== account()) throw new Error('SNC 서버에 다시 연결하세요.');

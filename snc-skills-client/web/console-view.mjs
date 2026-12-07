@@ -3,7 +3,7 @@ import {isMonitoringCommand,runMonitoringCommand} from "./monitoring-command.mjs
 import {createFileChangesView} from './file-changes-view.mjs';
 import {createBrowserView} from './browser-view.mjs';
 import {browserStartUrl,describeBrowserCommand,needsBrowserAgent,needsWorkBrowser,parseBrowserCommand} from './browser-command.mjs';
-import {fileProposals,parseFileCommand} from './file-proposals.mjs';
+import {fileProposals,isRemoval,mentionedPaths,parseFileCommand,relativePath} from './file-proposals.mjs';
 
 const labels = { project: "프로젝트", employee: "직원", business: "업무" };
 const imageTypes = ['image/png', 'image/jpeg', 'image/webp'];
@@ -109,7 +109,15 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   };
   const input = (type = "text") => Object.assign(make("input"), { type });
   const call = (action, data = {}) => post("/api/console/" + action, data);
-  const fileChanges = createFileChangesView({document,post});
+  // The session's work folder on this PC: chosen from the prompt or in Git 및 파일 변경점, shown next to the
+  // session title and in the session list, and used by Git, file changes and file saving.
+  let sessionFolder = null, sessionFolders = {};
+  const folderName = folder => folder ? folder.split(/[\\/]/u).filter(Boolean).at(-1) ?? folder : "";
+  const fileChanges = createFileChangesView({document,post,onFolder(folder) {
+    sessionFolder = folder;
+    if (current?.id && folder) sessionFolders = { ...sessionFolders, [current.id]: folder };
+    drawFolder();
+  }});
   const browserView = createBrowserView({document,post});
   const button = (title, handler, cls = "button secondary") => {
     const element = make("button", title, cls);
@@ -424,7 +432,8 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     for (const item of sessions) {
       const row = make("div", "", "console-session-row");
       const itemButton = button(item.title, () => void run(() => select(item.id)), "console-session");
-      itemButton.title = item.title;
+      itemButton.title = item.title + (sessionFolders[item.id] ? "\n작업 폴더 · " + sessionFolders[item.id] : "");
+      if (sessionFolders[item.id]) itemButton.append(make("small", "📁 " + folderName(sessionFolders[item.id]), "console-session-folder"));
       itemButton.disabled = submitting;
       if (item.id === current?.id) itemButton.setAttribute("aria-current", "true");
       const star = iconButton("star", item.title + " 즐겨찾기", () => void run(async () => {
@@ -457,6 +466,11 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       const existing = new Set(sessions.map(item => item.id));
       sessions = reset ? value.sessions : [...sessions, ...value.sessions.filter(item => !existing.has(item.id))];
       nextCursor = value.nextCursor;
+      void fileChanges.folders(sessions.map(item => item.id)).then(result => {
+        if (disposed) return;
+        sessionFolders = result.folders ?? {};
+        drawSessions();
+      }, () => {});
       drawControls();
     } catch (error) {
       if (!disposed && version === pageVersion) msg(listStatus, explain(error.code) ?? error.message);
@@ -471,10 +485,20 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     if (attached && sessionList.scrollHeight - sessionList.scrollTop - sessionList.clientHeight < 52) void loadSessions();
   });
 
+  // Inline Markdown: **bold**, *italic*, ~~strike~~, `code` and [text](link) (shown as text with its address).
   function inlineText(node, text) {
-    for (const part of text.split(/(\*\*[^*\n]+\*\*|\x60[^\x60\n]+\x60)/u)) {
-      if (part.startsWith("**") && part.endsWith("**") && part.length > 4) node.append(make("strong", part.slice(2, -2)));
+    const pattern = /(\*\*[^*\n]+\*\*|__[^_\n]+__|\x60[^\x60\n]+\x60|~~[^~\n]+~~|\[[^\]\n]+\]\([^)\s]+\)|(?<![\w*])\*[^*\n]+\*(?![\w*])|(?<![\w_])_[^_\n]+_(?![\w_]))/u;
+    for (const part of text.split(pattern)) {
+      if (!part) continue;
+      if (/^(\*\*|__).+\1$/u.test(part) && part.length > 4) { const strong = make("strong"); inlineText(strong, part.slice(2, -2)); node.append(strong); }
       else if (part.charCodeAt(0) === 96 && part.charCodeAt(part.length - 1) === 96 && part.length > 2) node.append(make("code", part.slice(1, -1)));
+      else if (part.startsWith("~~") && part.endsWith("~~") && part.length > 4) node.append(make("del", part.slice(2, -2)));
+      else if (/^\[[^\]]+\]\([^)]+\)$/u.test(part)) {
+        const [, label, address] = /^\[([^\]]+)\]\(([^)]+)\)$/u.exec(part);
+        const link = make("span", label, "console-md-link");
+        link.title = address;
+        node.append(link);
+      } else if (/^([*_]).+\1$/u.test(part) && part.length > 2) node.append(make("em", part.slice(1, -1)));
       else node.append(part);
     }
   }
@@ -499,7 +523,49 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     wrap.append(table);
     return wrap;
   }
-  function responseBody(text) {
+  // Code boxes copy in one click; a box that names its file (```js path=src/app.js) also saves it with the
+  // same save icon as the session title.
+  // The Clipboard API refuses when the window is not focused; a selected hidden text area is the fallback.
+  async function copyText(value) {
+    try { await window.navigator.clipboard.writeText(value); return true; } catch {}
+    const area = make("textarea");
+    area.value = value;
+    area.setAttribute("readonly", "");
+    area.style.cssText = "position:fixed;top:-1000px;opacity:0";
+    document.body.append(area);
+    area.select();
+    try { return document.execCommand("copy"); } catch { return false; } finally { area.remove(); }
+  }
+  function copyButton(text, label = "코드 복사") {
+    const control = iconButton("copy", label, () => void copyText(text()).then(copied => {
+      if (!copied) { msg(status, "복사하지 못했습니다. 내용을 선택해 복사하세요."); return; }
+      control.replaceChildren(svgIcon("done"));
+      msg(status, "복사했습니다.");
+      window.setTimeout(() => control.replaceChildren(svgIcon("copy")), 1200);
+    }), "console-code-copy");
+    return control;
+  }
+  function codeBox(info, code, options) {
+    const box = make("div", "", "console-code");
+    const bar = make("div", "", "console-code-bar");
+    const named = /(?:^|\s)(?:path|file|파일)\s*[=:]\s*("[^"]+"|'[^']+'|\S+)/iu.exec(info);
+    const name = named ? relativePath(named[1]) : null;
+    bar.append(make("span", name ?? (info.split(/\s+/u)[0] || "코드"), "console-code-label"));
+    if (name && options.onSave) {
+      const state = options.saveState?.(name), removal = isRemoval(info);
+      const save = iconButton(state === "saved" ? "done" : removal ? "trash" : "save",
+        state === "saved" ? name + (removal ? " 삭제됨" : " 저장됨") : name + (removal ? " 삭제" : " 저장"),
+        () => options.onSave({ name, content: removal ? null : code.textContent + "\n" }), "console-code-save");
+      save.disabled = state === "saving" || state === "saved";
+      bar.append(save);
+    }
+    bar.append(copyButton(() => code.textContent));
+    const pre = make("pre");
+    pre.append(code);
+    box.append(bar, pre);
+    return box;
+  }
+  function responseBody(text, options = {}) {
     const body = make("div", "", "console-response-text");
     let paragraph = null, list = null, fence = null;
     const lines = text.split(/\r?\n/u);
@@ -520,14 +586,27 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
         continue;
       }
       const heading = line.match(/^(#{1,6})\s+(.+)$/u);
-      const bullet = line.match(/^\s*(?:([-*+])|(\d+)[.)])\s+(.+)$/u);
-      if (marker || heading || bullet || !line.trim()) paragraph = null;
+      const rule = /^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/u.test(line);
+      const quote = line.match(/^\s{0,3}>\s?(.*)$/u);
+      const bullet = !rule && line.match(/^\s*(?:([-*+])|(\d+)[.)])\s+(.+)$/u);
+      if (marker || heading || bullet || rule || quote || !line.trim()) paragraph = null;
       if (!bullet) list = null;
+      if (rule) { body.append(make("hr")); continue; }
+      if (quote) {
+        // Consecutive quoted lines form one block, rendered with the same rules.
+        let end = index;
+        while (end + 1 < lines.length && /^\s{0,3}>/u.test(lines[end + 1])) end++;
+        const inner = lines.slice(index, end + 1).map(item => item.replace(/^\s{0,3}>\s?/u, "")).join("\n");
+        const block = make("blockquote");
+        block.append(...responseBody(inner, options).childNodes);
+        body.append(block);
+        index = end;
+        continue;
+      }
       if (marker) {
-        const pre = make("pre"), code = make("code");
+        const code = make("code");
         fence = { marker: marker[1], code, lines: 0 };
-        pre.append(code);
-        body.append(pre);
+        body.append(codeBox(marker[2].trim(), code, options));
       } else if (heading) {
         const element = make("h" + Math.min(heading[1].length + 2, 6));
         inlineText(element, heading[2]);
@@ -540,7 +619,9 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
           body.append(list);
         }
         const li = make("li");
-        inlineText(li, bullet[3]);
+        const task = /^\[([ xX])\]\s+(.*)$/u.exec(bullet[3]);
+        if (task) { li.className = "console-md-task"; li.append(make("span", task[1].trim() ? "☑" : "☐", "console-md-check")); }
+        inlineText(li, task ? task[2] : bullet[3]);
         list.append(li);
       } else if (line.trim()) {
         if (!paragraph) {
@@ -674,7 +755,9 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
         result.append(steps);
       }
       if (turn.output) {
-        result.append(turn.monitoring ? make("pre", turn.output, "console-monitoring-output") : responseBody(turn.output));
+        result.append(turn.monitoring ? make("pre", turn.output, "console-monitoring-output") : responseBody(turn.output,
+          turn.status === "COMPLETED" ? { onSave: proposal => void saveProposal(turn.id, proposal),
+            saveState: name => fileSaves.get(turn.id)?.get(name)?.state } : {}));
         if (turn.capture) {
           const shot = make("img", "", "console-browser-capture");
           shot.src = turn.capture;
@@ -687,7 +770,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
           const proposals = fileProposals(turn.output);
           if (proposals.length) result.append(filePlanView(turn.id, proposals));
         }
-        if (workLogs.get(turn.id)?.entries.length) result.append(workLogView(turn.id).element);
+        if (workLogs.get(turn.id)?.plan.length) result.append(stepListView(modelSteps(turn.id), workLogs.get(turn.id).openSteps));
         const copy = iconButton("copy", "응답 복사", () => void run(async () => {
           await window.navigator.clipboard.writeText(turn.output);
           copy.replaceChildren(svgIcon("done"));
@@ -707,13 +790,11 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
           const elapsed = make("time", "", "console-elapsed");
           elapsed.setAttribute("aria-hidden", "true");
           activity.append(feedback, elapsed);
-          // While the answer is prepared: the current step as a shimmering title, the whole plan at once, and a
-          // collapsible log where the text of each step accumulates. The answer itself appears when done.
-          const steps = make("ol", "", "console-live-steps");
-          steps.setAttribute("aria-label", "진행 계획");
-          const log = workLogView(turn.id);
-          result.append(activity, steps, log.element, liveText);
-          liveView = { id: turn.id, activity, feedback, steps, log, liveText, targetText: "", frame: null, failures: 0 };
+          // While the answer is prepared: the whole plan at once, top to bottom. The step in progress shimmers, and
+          // every step folds open to the text it produced. The answer itself appears when done.
+          const steps = make("div", "", "console-step-slot");
+          result.append(activity, steps, liveText);
+          liveView = { id: turn.id, activity, feedback, steps, liveText, targetText: "", frame: null, failures: 0 };
           const started = turn.started || Date.now();
           const updateElapsed = () => {
             const seconds = Math.max(0, Math.floor((Date.now() - started) / 1000));
@@ -776,7 +857,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     return [];
   }
   function workLog(id) {
-    if (!workLogs.has(id)) workLogs.set(id, { plan: plannedSteps(qualityMode), current: -1, entries: [], open: false });
+    if (!workLogs.has(id)) workLogs.set(id, { plan: plannedSteps(qualityMode), current: -1, entries: [], openSteps: new Set() });
     return workLogs.get(id);
   }
   function enterPhase(log, phase, output = "") {
@@ -788,41 +869,47 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       if (log.plan[index].state !== "done") log.plan[index].state = index === log.current || !log.plan[index].optional ? "done" : "skipped";
     log.plan[next].state = "current";
     log.current = next;
-    log.entries.push({ label: log.plan[next].label, text: "" });
+    log.entries.push({ index: next, text: "" });
   }
   function finishLog(id) {
     const log = workLogs.get(id);
     if (!log) return;
     for (const step of log.plan) if (step.state !== "done") step.state = step.state === "current" ? "done" : step.optional || step.state === "pending" ? "skipped" : step.state;
   }
-  function drawPlan(list, plan) {
-    list.replaceChildren(...plan.map(step => {
-      const item = make("li", step.label + (step.optional && step.state !== "done" && step.state !== "current" ? " (필요 시)" : ""));
-      item.dataset.state = step.state;
-      return item;
-    }));
-    list.hidden = !plan.length;
+  // One list for a plan: done, current (shimmering like the title), pending and skipped steps. A step that ran
+  // folds open to what it produced; which steps are open is kept across redraws.
+  function stepListView(items, openSteps = new Set()) {
+    const list = make("ol", "", "console-live-steps console-step-list");
+    list.setAttribute("aria-label", "진행 단계");
+    for (const item of items) {
+      const row = make("li");
+      row.dataset.state = item.state;
+      const label = make("span", item.label, "console-step-label" + (item.state === "current" ? " console-note console-waiting" : ""));
+      if (item.body) {
+        const fold = make("details");
+        fold.open = openSteps.has(item.key);
+        fold.addEventListener("toggle", () => { if (fold.open) openSteps.add(item.key); else openSteps.delete(item.key); });
+        const summary = make("summary");
+        summary.append(label);
+        const body = make("div", "", "console-step-body");
+        body.append(...item.body);
+        fold.append(summary, body);
+        row.append(fold);
+      } else row.append(label);
+      list.append(row);
+    }
+    return list;
   }
-  function workLogView(id, entries = workLog(id).entries) {
-    const log = workLogs.get(id);
-    const element = make("details", "", "console-work-log");
-    element.open = Boolean(log?.open);
-    element.addEventListener("toggle", () => { if (log) log.open = element.open; });
-    const summary = make("summary", "");
-    const body = make("div", "", "console-work-log-body");
-    element.append(summary, body);
-    const draw = () => {
-      msg(summary, "진행 내용 · " + entries.length + "개");
-      body.replaceChildren(...entries.map(entry => {
-        const section = make("section");
-        section.append(make("h5", entry.label));
-        if (entry.text) section.append(make("pre", entry.text));
-        else section.append(make("p", "이 단계는 내부 점검용이라 화면에 내용을 보내지 않습니다.", "console-note"));
-        return section;
-      }));
-    };
-    draw();
-    return { element, draw };
+  function modelSteps(id) {
+    const log = workLog(id);
+    return log.plan.map((step, index) => {
+      const text = log.entries.filter(entry => entry.index === index && entry.text).map(entry => entry.text).join("\n\n");
+      const ran = step.state === "done" || step.state === "current";
+      return { key: index, state: step.state,
+        label: step.label + (step.optional && !ran ? " (필요 시)" : "") + (step.state === "current" ? " 중" : ""),
+        body: !ran ? null : text ? [responseBody(text)] :
+          [make("p", step.state === "current" ? "내용을 기다리는 중입니다." : "이 단계는 내부 점검용이라 화면에 내용을 보내지 않습니다.", "console-note")] };
+    });
   }
   // Saving files into the session's work folder on this PC (Git 및 파일 변경점). Each file is saved only when
   // the reader presses 저장; a file changed since it was read is not overwritten.
@@ -848,10 +935,11 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     const saves = fileSaves.get(key) ?? new Map();
     const box = make("section", "", "console-file-plan");
     const head = make("div", "", "console-file-plan-head");
-    head.append(make("strong", "작업 폴더에 저장할 파일 · " + proposals.length + "개"));
+    head.append(make("strong", "작업 폴더에 반영할 파일 · " + proposals.length + "개"));
     const pending = proposals.filter(item => !["saved", "saving"].includes(saves.get(item.name)?.state));
     if (pending.length > 1) {
-      const all = make("button", "모두 저장", "console-change-button");
+      const all = make("button", "", "console-change-button console-save-all");
+      all.append(svgIcon("save"), "모두 저장");
       all.type = "button";
       all.addEventListener("click", () => void (async () => { for (const item of pending) await saveProposal(key, item); })());
       head.append(all);
@@ -866,10 +954,10 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       if (entry?.state === "saved") row.append(make("span", "✓ " + entry.message, "console-file-saved"));
       else {
         if (entry?.state === "error") row.append(make("span", entry.message, "console-file-error"));
-        const save = make("button", entry?.state === "saving" ? "저장 중…" : proposal.content === null ? "삭제" : "저장", "console-change-button");
-        save.type = "button";
+        const save = iconButton(proposal.content === null ? "trash" : "save",
+          (entry?.state === "saving" ? "저장 중 · " : proposal.content === null ? "삭제 · " : "저장 · ") + proposal.name,
+          () => void saveProposal(key, proposal), "console-file-save");
         save.disabled = entry?.state === "saving";
-        save.addEventListener("click", () => void saveProposal(key, proposal));
         row.append(save);
       }
       list.append(row);
@@ -898,13 +986,8 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
         void post("/api/browser-agent/stop", { id: state.id }).catch(() => {});
       });
       activity.append(title, elapsed, stop);
-      const plan = make("ol", "", "console-live-steps");
-      plan.setAttribute("aria-label", "진행 단계");
-      for (const step of steps) { const item = make("li", step.label); item.dataset.state = "done"; plan.append(item); }
-      const next = make("li", agentPhases[state.phase] ? "다음 동작" : "시작");
-      next.dataset.state = "current";
-      plan.append(next);
-      result.append(activity, plan);
+      result.append(activity, stepListView([...agentSteps(steps), { key: "next", state: "current",
+        label: agentPhases[state.phase] ?? "브라우저 작업 준비 중", body: null }], state.openSteps ??= new Set()));
     } else {
       result.append(responseBody(turn.output ?? ""));
       if (turn.capture) {
@@ -915,23 +998,13 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
         result.append(shot);
       }
     }
-    if (steps.length) {
-      const log = make("details", "", "console-work-log");
-      log.open = Boolean(state.open);
-      log.addEventListener("toggle", () => { state.open = log.open; });
-      log.append(make("summary", "진행 내용 · " + steps.length + "단계"));
-      const body = make("div", "", "console-work-log-body");
-      for (const step of steps) {
-        const section = make("section");
-        section.append(make("h5", step.step + ". " + step.label));
-        if (step.thought) section.append(make("p", step.thought));
-        section.append(make("p", [step.title || step.url, step.outcome].filter(Boolean).join(" · "), "console-note"));
-        body.append(section);
-      }
-      log.append(body);
-      result.append(log);
-    }
+    if (turn.status !== "RUNNING" && steps.length) result.append(stepListView(agentSteps(steps), state.openSteps ??= new Set()));
     return result;
+  }
+  function agentSteps(steps) {
+    return steps.map(step => ({ key: step.step, state: "done", label: step.step + ". " + step.label,
+      body: [...(step.thought ? [make("p", step.thought)] : []),
+        make("p", [step.title || step.url, step.outcome].filter(Boolean).join(" · "), "console-note")] }));
   }
   async function runBrowserAgent(requested, marker) {
     const turn = { sessionId: current?.id ?? null, request: requested, attachments: [], status: "RUNNING", monitoring: true,
@@ -949,7 +1022,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
         await new Promise(resolve => window.setTimeout(resolve, 800));
         if (disposed) return;
         const state = await post("/api/browser-agent/status", { id });
-        Object.assign(turn.agent, state, { open: turn.agent.open, stopping: turn.agent.stopping });
+        Object.assign(turn.agent, state, { openSteps: turn.agent.openSteps, stopping: turn.agent.stopping });
         if (state.status !== "RUNNING") break;
         drawTranscript();
       }
@@ -977,14 +1050,13 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     if (stepNames[phase] && log.plan[log.current]?.phase !== phase) enterPhase(log, phase, output);
     if (output && output !== log.baseline) {
       log.baseline = null;
-      if (!log.entries.length) log.entries.push({ label: "답변 작성", text: "" });
+      if (log.current < 0) enterPhase(log, "DRAFTING");
       const entry = log.entries.at(-1);
-      // A new pass (another candidate, a continuation) starts its own entry.
-      if (entry.text && !output.startsWith(entry.text.slice(0, 40))) log.entries.push({ label: entry.label + " (이어서)", text: output });
+      // A new pass in the same step (another candidate, a continuation) is added under it.
+      if (entry.text && !output.startsWith(entry.text.slice(0, 40))) log.entries.push({ index: entry.index, text: output });
       else entry.text = output;
     }
-    drawPlan(liveView.steps, log.plan);
-    liveView.log.draw();
+    liveView.steps.replaceChildren(stepListView(modelSteps(liveView.id), log.openSteps));
     if (keepBottom) transcript.scrollTop = transcript.scrollHeight;
   }
   function observeProgress(sessionId, turnId, observe) {
@@ -1238,7 +1310,8 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   const header = make("header", "", "console-header");
   const titleEditor = make("div", "", "console-title-editor");
   titleEditor.append(sessionTitle, saveTitleButton, deleteButton);
-  header.append(titleEditor);
+  const folderChip = button("", () => void chooseFolder(), "console-folder-chip");
+  header.append(titleEditor, folderChip);
   const actions = make("div", "", "console-compose-actions");
   const fileInput=input("file");
   fileInput.multiple=true;
@@ -1322,7 +1395,24 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     event.preventDefault();
     void attachImages(files);
   });
-  actions.append(addContext, fileInput, imageInput, send, cancel);
+  const folderButton = button("", () => void chooseFolder(), "console-folder-control");
+  folderButton.append(svgIcon("folder"), make("span", "", "console-folder-name"));
+  actions.append(addContext, folderButton, fileInput, imageInput, send, cancel);
+  async function chooseFolder() {
+    if (submitting) return;
+    await fileChanges.choose();
+    prompt.focus();
+  }
+  function drawFolder() {
+    const name = folderName(sessionFolder);
+    folderButton.title = sessionFolder ? "작업 폴더 · " + sessionFolder + " (눌러서 변경)" : "작업 폴더 선택 (이 PC)";
+    folderButton.setAttribute("aria-label", folderButton.title);
+    msg(folderButton.querySelector(".console-folder-name"), name || "폴더 선택");
+    folderChip.hidden = !sessionFolder;
+    msg(folderChip, sessionFolder ? "📁 " + name : "");
+    folderChip.title = sessionFolder ? "작업 폴더 · " + sessionFolder + " (눌러서 변경)" : "";
+  }
+  drawFolder();
   const composeBox = make("div", "", "console-compose-box");
   composeBox.append(completionPanel, attachmentsLabel, prompt, actions);
   composer.append(composeBox, status);
@@ -1379,6 +1469,10 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     if (!browsing && !agentTask) void loadQualityMode();
     const uploads = [...attachments];
     const files = uploads.map(file=>file.name);
+    // Files of the work folder the instruction names ("a.txt 수정해줘") go along, so the model edits their
+    // current content.
+    const mentionedFiles = plain && !browsing && !fileCommand && !agentTask
+      ? mentionedPaths(requested).filter(name => !uploads.some(file => file.name === name)) : [];
     const imageUploads = images.map(({name,mime,base64}) => ({ name, mime, base64 }));
     const skills = [...skillIds];
     if (!monitoring && (skills.length || files.some(file => file.includes("/"))) && getSnapshot().commandConsoleReferences !== true) {
@@ -1440,6 +1534,16 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       }
       // E2E and browser test instructions open the work browser so the test run connects to it.
       if (needsWorkBrowser(requested)) void browserView.ensure().catch(() => {});
+      const sentAlong = [];
+      for (const name of mentionedFiles) {
+        if (uploads.length >= 4) break;
+        const file = await post("/api/local-changes/read", { id: current?.id ?? null, name }).catch(() => null);
+        if (!file?.exists || new TextEncoder().encode(file.content).length > 24000) continue;
+        uploads.push({ name, text: file.content });
+        files.push(name);
+        sentAlong.push(name);
+      }
+      if (sentAlong.length) msg(status, "작업 폴더의 " + sentAlong.join(", ") + " 내용을 함께 보냅니다.");
       if (!current && !(await createSession(requested.trim().replace(/\s+/gu, " ").slice(0, 60), marker))) return;
       const id = current.id;
       const fingerprint = JSON.stringify([id, requested, uploads, skills, imageUploads]);
