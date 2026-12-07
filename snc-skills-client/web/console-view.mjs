@@ -2,8 +2,8 @@ import {hasIntegrationReference,integrationCompletion,integrationMentions,integr
 import {isMonitoringCommand,runMonitoringCommand} from "./monitoring-command.mjs";
 import {createFileChangesView} from './file-changes-view.mjs';
 import {createBrowserView} from './browser-view.mjs';
-import {browserStartUrl,describeBrowserCommand,needsBrowserAgent,needsWorkBrowser,parseBrowserCommand} from './browser-command.mjs';
-import {fileProposals,isRemoval,mentionedPaths,parseFileCommand,relativePath} from './file-proposals.mjs';
+import {browserStartUrl,describeBrowserCommand,needsBrowserAgent,needsWorkBrowser,parseBrowserCommands} from './browser-command.mjs';
+import {codeBlocks,fileProposals,isRemoval,mentionedPaths,nameFromLine,parseFileCommand,relativePath} from './file-proposals.mjs';
 
 const labels = { project: "프로젝트", employee: "직원", business: "업무" };
 const imageTypes = ['image/png', 'image/jpeg', 'image/webp'];
@@ -549,8 +549,36 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     const box = make("div", "", "console-code");
     const bar = make("div", "", "console-code-bar");
     const named = /(?:^|\s)(?:path|file|파일)\s*[=:]\s*("[^"]+"|'[^']+'|\S+)/iu.exec(info);
-    const name = named ? relativePath(named[1]) : null;
+    const name = named ? relativePath(named[1]) : options.above ? nameFromLine(options.above) : null;
     bar.append(make("span", name ?? (info.split(/\s+/u)[0] || "코드"), "console-code-label"));
+    // A ```browser block from the model is an instruction for the work browser, run with one click.
+    if (/^browser\b/iu.test(info) && options.onSave) {
+      const play = iconButton("right", "브라우저에서 실행", () => void runBrowserText(code.textContent.trim()), "console-code-run");
+      bar.append(play);
+    }
+    if (!name && options.onSave && !/^browser\b/iu.test(info)) {
+      // Any code can be saved under a name typed here (into the session's work folder).
+      const saveAs = iconButton("save", "다른 이름으로 저장", () => {
+        form.hidden = !form.hidden;
+        if (!form.hidden) { field.value ||= options.suggestName?.(info) ?? ""; field.focus(); field.select(); }
+      }, "console-code-save");
+      const form = make("form", "", "console-code-saveas");
+      form.hidden = true;
+      const field = make("input");
+      field.placeholder = "작업 폴더 안 경로 (예: src/app.js)";
+      field.setAttribute("aria-label", "저장할 경로");
+      const confirm = make("button", "저장", "console-change-button");
+      confirm.type = "submit";
+      form.append(field, confirm);
+      form.addEventListener("submit", event => {
+        event.preventDefault();
+        const target = relativePath(field.value);
+        if (!target) { msg(status, "작업 폴더 안의 상대 경로를 입력하세요."); return; }
+        options.onSave({ name: target, content: code.textContent + "\n" });
+      });
+      bar.append(saveAs);
+      box.append(form);
+    }
     if (name && options.onSave) {
       const state = options.saveState?.(name), removal = isRemoval(info);
       const save = iconButton(state === "saved" ? "done" : removal ? "trash" : "save",
@@ -562,12 +590,68 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     bar.append(copyButton(() => code.textContent));
     const pre = make("pre");
     pre.append(code);
-    box.append(bar, pre);
+    box.prepend(bar);
+    box.append(pre);
     return box;
   }
+  // A text that is entirely JSON (or one ```json block) is shown by its structure: objects as fields, lists of
+  // records as tables, plain lists as bullets. The original stays one click away.
+  function wholeJson(text) {
+    const trimmed = String(text ?? "").trim().replace(/^\x60{3,}\s*json\s*\n([\s\S]*?)\n\x60{3,}$/iu, "$1").trim();
+    if (!/^[[{]/u.test(trimmed)) return undefined;
+    try { const value = JSON.parse(trimmed); return value && typeof value === "object" ? value : undefined; } catch { return undefined; }
+  }
+  const scalar = value => value === null ? "—" : typeof value === "object" ? JSON.stringify(value) : String(value);
+  function jsonView(value, depth = 0) {
+    if (Array.isArray(value)) {
+      if (!value.length) return make("p", "(비어 있음)", "console-note");
+      const records = value.every(item => item && typeof item === "object" && !Array.isArray(item));
+      const keys = records ? [...new Set(value.flatMap(Object.keys))] : [];
+      if (records && keys.length <= 8 && value.every(item => Object.values(item).every(field => field === null || typeof field !== "object" ||
+          (Array.isArray(field) && field.every(entry => typeof entry !== "object"))))) {
+        const wrap = make("div", "", "console-table-wrap"), table = make("table"), head = make("tr"), rows = make("tbody");
+        for (const key of keys) head.append(make("th", key));
+        for (const item of value) {
+          const row = make("tr");
+          for (const key of keys) { const cell = make("td"); inlineText(cell, Array.isArray(item[key]) ? item[key].join(", ") : scalar(item[key] ?? "")); row.append(cell); }
+          rows.append(row);
+        }
+        const thead = make("thead");
+        thead.append(head);
+        table.append(thead, rows);
+        wrap.append(table);
+        return wrap;
+      }
+      const list = make(records ? "ol" : "ul");
+      for (const item of value) {
+        const entry = make("li");
+        if (item && typeof item === "object") entry.append(jsonView(item, depth + 1)); else inlineText(entry, scalar(item));
+        list.append(entry);
+      }
+      return list;
+    }
+    const fields = make("dl", "", "console-json-fields");
+    for (const [key, field] of Object.entries(value)) {
+      const term = make("dt", key), detail = make("dd");
+      if (field && typeof field === "object") detail.append(jsonView(field, depth + 1)); else inlineText(detail, scalar(field));
+      fields.append(term, detail);
+    }
+    return fields;
+  }
   function responseBody(text, options = {}) {
+    const json = wholeJson(text);
+    if (json !== undefined) {
+      const body = make("div", "", "console-response-text console-json");
+      body.append(jsonView(json));
+      const raw = make("details", "", "console-json-raw");
+      const code = make("code");
+      code.textContent = JSON.stringify(json, null, 2);
+      raw.append(make("summary", "원본 JSON"), codeBox("json", code, {}));
+      body.append(raw);
+      return body;
+    }
     const body = make("div", "", "console-response-text");
-    let paragraph = null, list = null, fence = null;
+    let paragraph = null, list = null, fence = null, above = "";
     const lines = text.split(/\r?\n/u);
     for (let index = 0; index < lines.length; index++) {
       const line = lines[index];
@@ -577,6 +661,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
         else fence.code.append((fence.lines++ ? "\n" : "") + line);
         continue;
       }
+      if (!marker && line.trim()) above = line;
       if (tableRow(line) && tableRule(lines[index + 1] ?? "")) {
         let end = index + 2;
         while (end < lines.length && tableRow(lines[end])) end++;
@@ -606,7 +691,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       if (marker) {
         const code = make("code");
         fence = { marker: marker[1], code, lines: 0 };
-        body.append(codeBox(marker[2].trim(), code, options));
+        body.append(codeBox(marker[2].trim(), code, { ...options, above }));
       } else if (heading) {
         const element = make("h" + Math.min(heading[1].length + 2, 6));
         inlineText(element, heading[2]);
@@ -757,17 +842,23 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       if (turn.output) {
         result.append(turn.monitoring ? make("pre", turn.output, "console-monitoring-output") : responseBody(turn.output,
           turn.status === "COMPLETED" ? { onSave: proposal => void saveProposal(turn.id, proposal),
-            saveState: name => fileSaves.get(turn.id)?.get(name)?.state } : {}));
-        if (turn.capture) {
+            saveState: name => fileSaves.get(turn.id)?.get(name)?.state,
+            suggestName: info => mentionedPaths(turn.request ?? "")[0] ?? "" } : {}));
+        for (const capture of turn.captures ?? (turn.capture ? [turn.capture] : [])) {
           const shot = make("img", "", "console-browser-capture");
-          shot.src = turn.capture;
+          shot.src = capture;
           shot.alt = "브라우저 화면 캡처";
           // The capture gets its height only once decoded; the newest one is then scrolled into view.
           if (turn === turns.at(-1)) shot.addEventListener("load", () => { transcript.scrollTop = transcript.scrollHeight; }, { once: true });
           result.append(shot);
         }
         if (!turn.monitoring && turn.status === "COMPLETED") {
-          const proposals = fileProposals(turn.output);
+          let proposals = fileProposals(turn.output);
+          const named = mentionedPaths(turn.request ?? "");
+          if (!proposals.length && named.length === 1 && /(저장|만들|생성|작성|수정|고쳐|변경|추가|업데이트)/u.test(turn.request ?? "")) {
+            const code = codeBlocks(turn.output).filter(block => !/^(?:browser|bash|sh|shell|console|powershell|cmd)\b/iu.test(block.info));
+            if (code.length) proposals = [{ name: named[0], content: code.at(-1).content }];
+          }
           if (proposals.length) result.append(filePlanView(turn.id, proposals));
         }
         if (workLogs.get(turn.id)?.plan.length) result.append(stepListView(modelSteps(turn.id), workLogs.get(turn.id).openSteps));
@@ -878,7 +969,11 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   }
   // One list for a plan: done, current (shimmering like the title), pending and skipped steps. A step that ran
   // folds open to what it produced; which steps are open is kept across redraws.
+  // Where each step box was scrolled, per list (keyed by its set of open steps), so a redraw does not jump.
+  const stepScrolls = new WeakMap();
   function stepListView(items, openSteps = new Set()) {
+    const scrolls = stepScrolls.get(openSteps) ?? new Map();
+    stepScrolls.set(openSteps, scrolls);
     const list = make("ol", "", "console-live-steps console-step-list");
     list.setAttribute("aria-label", "진행 단계");
     for (const item of items) {
@@ -893,6 +988,10 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
         summary.append(label);
         const body = make("div", "", "console-step-body");
         body.append(...item.body);
+        body.addEventListener("scroll", () => scrolls.set(item.key, { top: body.scrollTop,
+          atBottom: body.scrollHeight - body.clientHeight - body.scrollTop < 8 }), { passive: true });
+        const saved = scrolls.get(item.key) ?? (item.state === "current" ? { atBottom: true } : null);
+        if (saved) window.requestAnimationFrame(() => { body.scrollTop = saved.atBottom ? body.scrollHeight : saved.top; });
         fold.append(summary, body);
         row.append(fold);
       } else row.append(label);
@@ -922,7 +1021,12 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     drawTranscript();
     const id = current?.id ?? null;
     try {
-      const before = await post("/api/local-changes/read", { id, name: proposal.name });
+      let before = await post("/api/local-changes/read", { id, name: proposal.name }).catch(async error => {
+        // No work folder yet: choose one now and continue.
+        if (!/작업 폴더를 선택/u.test(error.message)) throw error;
+        await fileChanges.choose();
+        return post("/api/local-changes/read", { id, name: proposal.name });
+      });
       const saved = await post("/api/local-changes/write", { id, name: proposal.name, content: proposal.content, expected: before.hash });
       saves.set(proposal.name, { state: "saved", message: fileKinds[saved.kind] + " 완료" });
       void fileChanges.setSession(id);
@@ -1006,6 +1110,29 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       body: [...(step.thought ? [make("p", step.thought)] : []),
         make("p", [step.title || step.url, step.outcome].filter(Boolean).join(" · "), "console-note")] }));
   }
+  // Each site in turn, each in its own browser when there are several; every page is captured.
+  async function runBrowsing(requested, commands, marker = sequence) {
+    const outputs = [], captures = [];
+    for (const command of commands) {
+      try {
+        const opened = await browserView.open(command.url, { spread: commands.length > 1 });
+        outputs.push(describeBrowserCommand(command, opened.endpoint));
+        if (opened.capture) captures.push(opened.capture);
+      } catch (error) { outputs.push(command.site + "에서 열지 못했습니다: " + error.message + (command.url ? "\n" + command.url : "")); }
+      if (disposed || marker !== sequence) return;
+    }
+    monitoringTurns = [...monitoringTurns, {sessionId:current?.id ?? null, request:requested, output:outputs.join("\n\n"), captures,
+      attachments:[], status:"COMPLETED", monitoring:true, started:Date.now()}].slice(-8);
+    msg(status, "");
+    drawTranscript(true);
+  }
+  // A ```browser block from an answer: an open/search instruction, or a browser task for the agent.
+  async function runBrowserText(text) {
+    if (submitting) return;
+    const commands = parseBrowserCommands(text);
+    if (commands) await runBrowsing(text, commands);
+    else if (text) await runBrowserAgent(text, sequence);
+  }
   async function runBrowserAgent(requested, marker) {
     const turn = { sessionId: current?.id ?? null, request: requested, attachments: [], status: "RUNNING", monitoring: true,
       started: Date.now(), agent: { phase: null, steps: [], open: false } };
@@ -1056,7 +1183,11 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       if (entry.text && !output.startsWith(entry.text.slice(0, 40))) log.entries.push({ index: entry.index, text: output });
       else entry.text = output;
     }
-    liveView.steps.replaceChildren(stepListView(modelSteps(liveView.id), log.openSteps));
+    const signature = JSON.stringify([log.plan.map(step => step.state), log.entries.map(entry => entry.text.length)]);
+    if (liveView.signature !== signature) {
+      liveView.signature = signature;
+      liveView.steps.replaceChildren(stepListView(modelSteps(liveView.id), log.openSteps));
+    }
     if (keepBottom) transcript.scrollTop = transcript.scrollHeight;
   }
   function observeProgress(sessionId, turnId, observe) {
@@ -1462,7 +1593,8 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     const hasIntegration = hasIntegrationReference(requested);
     const monitoring = !hasIntegration && isMonitoringCommand(requested);
     const plain = !hasIntegration && !monitoring && !attachments.length && !images.length && !skillIds.length;
-    const browsing = plain && parseBrowserCommand(requested);
+    // One or more open/search instructions ("네이버는 test1, 다음은 test2 검색해줘").
+    const browsing = plain && parseBrowserCommands(requested);
     // Browser tasks and tests: the model drives the work browser one action at a time (browser-agent.mjs).
     const fileCommand = plain && !browsing && parseFileCommand(requested);
     const agentTask = plain && !browsing && !fileCommand && needsBrowserAgent(requested);
@@ -1489,7 +1621,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     drawControls(); drawSessions();
     status.classList.add("console-waiting");
     msg(status, hasIntegration ? "등록된 연결을 호출하는 중" : monitoring ? "모니터링 조회 중" :
-      browsing ? (browsing.query ? browsing.site + "에서 검색하는 중" : browsing.site + " 여는 중") :
+      browsing ? browsing.map(item => item.site).join("·") + (browsing.some(item => item.query) ? "에서 검색하는 중" : " 여는 중") :
       agentTask ? "브라우저 작업을 시작하는 중" : "요청을 준비하는 중");
     void run(async () => {
       if (fileCommand) {
@@ -1506,19 +1638,9 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
         return;
       }
       if (browsing) {
-        let output, capture;
-        try {
-          const opened = await browserView.open(browsing.url);
-          output = describeBrowserCommand(browsing, opened.endpoint);
-          capture = opened.capture;
-        } catch (error) { output = "브라우저에서 열지 못했습니다: " + error.message + (browsing.url ? "\n" + browsing.url : ""); }
-        if (disposed || marker !== sequence) return;
-        monitoringTurns = [...monitoringTurns, {sessionId:current?.id ?? null, request:requested, output, capture,
-          attachments:[], status:"COMPLETED", monitoring:true, started:Date.now()}].slice(-8);
         if (prompt.value === requested) prompt.value = "";
-        msg(status, "");
         sizePrompt();
-        drawTranscript(true);
+        await runBrowsing(requested, browsing, marker);
         return;
       }
       if (monitoring) {

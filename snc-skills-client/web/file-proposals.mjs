@@ -39,22 +39,33 @@ export function parseFileCommand(text) {
 
 /** The files an answer offers to save: fenced blocks with path=… in the info string (last block per path wins).
  * A block whose info string also says delete (```delete path=old.js) proposes removing that file. */
-export function fileProposals(text) {
-  const found = new Map();
-  let open = null;
+// The file a block belongs to: path=… in its info string, or a file name ending the line just above it
+// ("**src/app.js**", "`src/app.js`:", "### src/app.js", "파일: src/app.js").
+const nameAbove = /(?:^|[\s`*_"'(：:#])((?:[\w.-]+\/)*[\w-][\w.-]*\.[A-Za-z0-9]{1,10})[`*_"')]*\s*[:：]?\s*$/u;
+export const nameFromLine = line => !/:\/\//u.test(line ?? '') ? relativePath(nameAbove.exec(String(line ?? '').trim())?.[1]) : null;
+export function codeBlocks(text) {
+  const blocks = [];
+  let open = null, above = '';
   for (const line of String(text ?? '').split(/\r?\n/u)) {
     const fence = /^\s{0,3}(`{3,}|~{3,})(.*)$/u.exec(line);
     if (open) {
       if (fence && fence[1][0] === open.marker[0] && fence[1].length >= open.marker.length && !fence[2].trim()) {
-        if (open.name) found.set(open.name, open.remove ? null : open.lines.join('\n') + (open.lines.length ? '\n' : ''));
+        blocks.push({info:open.info, name:open.name, remove:open.remove, content:open.lines.join('\n') + (open.lines.length ? '\n' : '')});
         open = null;
       } else open.lines.push(line);
       continue;
     }
     if (fence) {
       const named = /(?:^|\s)(?:path|file|파일)\s*[=:]\s*("[^"]+"|'[^']+'|\S+)/iu.exec(fence[2]);
-      open = {marker:fence[1], name:named ? relativePath(named[1]) : null, remove:isRemoval(fence[2]), lines:[]};
-    }
+      const guessed = !named && !/:\/\//u.test(above) ? nameAbove.exec(above)?.[1] : null;
+      open = {marker:fence[1], info:fence[2].trim(), name:relativePath(named?.[1] ?? guessed), remove:isRemoval(fence[2]), lines:[]};
+    } else if (line.trim()) above = line.trim();
   }
+  return blocks;
+}
+
+export function fileProposals(text) {
+  const found = new Map();
+  for (const block of codeBlocks(text)) if (block.name) found.set(block.name, block.remove ? null : block.content);
   return [...found].map(([name, content]) => ({name, content}));
 }

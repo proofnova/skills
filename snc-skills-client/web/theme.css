@@ -465,3 +465,5 @@ label { color: var(--muted); }
 .console-code-bar { border-bottom-color: var(--line); background: var(--theme-raised); color: var(--muted); }
 .console-compose-actions .console-folder-control,.console-folder-chip { color: var(--muted); background: var(--theme-raised); border: 1px solid var(--line); }
 .console-compose-actions .console-folder-control:hover,.console-folder-chip:hover { color: var(--theme-accent); }
+.console-json-fields dt { color: var(--muted); }
+.console-code-saveas { background: var(--theme-raised); border-bottom: 1px solid var(--line); }

@@ -58,3 +58,17 @@ test('browser tasks and tests go to the browser agent; its JSON actions are read
   assert.equal(parseAction('{"action":"fly"}'),null);
   assert.equal(describeAction({action:'type',id:2,text:'테스트',submit:true}),'입력 · 2번 요소에 "테스트" 후 Enter');
 });
+
+test('several sites in one instruction each get their own search; "다음" is Daum only as a site', async () => {
+  const {parseBrowserCommands} = await import('../web/browser-command.mjs');
+  const pairs = text => parseBrowserCommands(text)?.map(item => item.site + ':' + (item.query ?? ''));
+  assert.deepEqual(pairs('네이버, 다음 켜두고 네이버는 test1, 다음은 test2 검색해줘'), ['네이버:test1','다음:test2']);
+  assert.deepEqual(pairs('네이버에서 날씨, 구글에서 weather 검색해줘'), ['네이버:날씨','구글:weather']);
+  assert.deepEqual(pairs('네이버랑 다음 열어줘'), ['네이버:','다음:']);
+  assert.deepEqual(pairs('다음에서 뉴스 검색해줘'), ['다음:뉴스']);
+  assert.deepEqual(pairs('네이버에 테스트라고 검색해줘'), ['네이버:테스트']);
+  for (const text of ['다음 단계 검색해줘','다음에 검색해줘','네이버 검색 API 연동 코드 짜줘','결제 모듈, 로그인 테스트 계획 세워줘'])
+    assert.equal(parseBrowserCommands(text), null, text);
+  // The whole rest of a compound sentence is never used as one search word.
+  assert.equal(parseBrowserCommand('네이버, 다음 켜두고 네이버는 test1 검색해줘'), null);
+});

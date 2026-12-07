@@ -514,3 +514,11 @@ button.console-attachment:hover > svg:last-child { color: var(--console-ink); }
 .console-folder-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .console-folder-chip { margin-inline-start: 10px; padding: 4px 10px; border-radius: 999px; font-size: .78rem; max-width: 260px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: pointer; }
 .console-session .console-session-folder { display: block; margin-top: 2px; font-size: .7rem; opacity: .7; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* JSON shown by its structure. */
+.console-json-fields { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 6px 0; }
+.console-json-fields dt { font-weight: 650; opacity: .85; }
+.console-json-fields dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.console-json-raw > summary { cursor: pointer; font-size: .76rem; opacity: .7; margin-top: 6px; }
+/* Save-as row of a code box. */
+.console-code-saveas { display: flex; gap: 6px; padding: 6px 8px; }
+.console-code-saveas input { flex: 1; min-width: 0; margin: 0; min-height: 30px; font-size: .8rem; }

@@ -16,8 +16,14 @@ const english = new RegExp(String.raw`^\s*search\s+(?:for\s+)?(.+?)\s+(?:on|in)\
 const openSite = new RegExp(String.raw`^\s*(?:open\s+)?(${siteNames})\s*(?:홈페이지|사이트|메인|화면)?\s*(?:을|를|에)?\s*(?:(?:열어|켜|접속해|들어가)(?:\s*(?:줘|주세요|봐|줄래))?)?\s*[.!?~]*\s*$`,'iu');
 const openAddress = /^\s*(?:open\s+)?((?:https?:\/\/)?(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d{2,5})?(?:\/\S*)?)\s*(?:을|를|에|으로|로)?\s*(?:열어|켜|접속해|들어가)(?:\s*(?:줘|주세요|봐|줄래))?\s*[.!?~]*\s*$/iu;
 
-const siteOf = name => sites.find(site=>site.names.includes(name.toLowerCase()));
+const siteOf = name => name === '다음' ? sites.find(site=>site.label === '다음') : sites.find(site=>site.names.includes(name.toLowerCase()));
 const cleanQuery = text => text.trim().replace(/^["'“‘「『](.*)["'”’」』]$/u,'$1').trim();
+// A search word never holds another instruction: no separators, other sites or "open" verbs.
+const plausibleQuery = query => query && query.length <= 200 && !/[,，;]|켜\s*두고|열어\s*두고|띄워\s*두고|열고|켜고/u.test(query) &&
+  !new RegExp(String.raw`(?:^|\s)(?:${siteNames}|다음)(?:은|는|에서는|에서|에는|에|으로|로)?\s`,'iu').test(query+' ');
+// "다음" (Daum) is also the everyday word "next": it counts as the site only with a particle (다음은, 다음에서)
+// or as an item in a list of sites.
+const daumSearch = new RegExp(String.raw`^\s*다음\s*(?:에서는|에서|에는|은|는|에)\s+(.+?)${objectParticle}\s*검색${please}`,'u');
 
 const openWorkBrowser = /^\s*(?:e2e|E2E|테스트|작업|에이전트)\s*(?:용\s*)?브라우저\s*(?:을|를)?\s*(?:열어|켜|띄워|준비해|연결해)(?:\s*(?:줘|주세요|봐|줄래))?\s*[.!?~]*\s*$/iu;
 // Instructions about E2E or browser tests: the work browser is opened so the test run connects to it.
@@ -53,15 +59,51 @@ export function parseBrowserCommand(text) {
   if (openWorkBrowser.test(text)) return {url:null, site:'작업 브라우저'};
   let match = siteFirst.exec(text), site, query;
   if (match) { site = siteOf(match[1]); query = cleanQuery(match[2]); }
+  else if ((match = daumSearch.exec(text))) { site = siteOf('다음'); query = cleanQuery(match[1]); }
   else if ((match = queryFirst.exec(text))) { site = siteOf(match[2]); query = cleanQuery(match[1]); }
   else if ((match = english.exec(text))) { site = siteOf(match[2]); query = cleanQuery(match[1]); }
-  if (site && query && query.length <= 200) return {url:site.search+encodeURIComponent(query), site:site.label, query};
+  if (site && plausibleQuery(query)) return {url:site.search+encodeURIComponent(query), site:site.label, query};
+  if (site) return null;
   if ((match = openSite.exec(text))) { site = siteOf(match[1]); return {url:site.home, site:site.label}; }
   if ((match = openAddress.exec(text))) {
     const address = /^https?:\/\//iu.test(match[1]) ? match[1] : 'https://'+match[1];
     try { const url = new URL(address); return {url:url.href, site:url.hostname}; } catch { return null; }
   }
   return null;
+}
+
+// Several sites in one instruction: "네이버, 다음 켜두고 네이버는 test1, 다음은 test2 검색해줘".
+const endsWithBrowserVerb = /(?:검색|열어|켜|띄워|들어가|접속)(?:\s*(?:해\s*줘|해\s*주세요|해|줘|주세요|봐|줄래|둬|두기))?\s*[.!?~]*\s*$/u;
+const separators = new RegExp(String.raw`\s*(?:[,，;]|\s그리고\s|\s및\s|\s(?:켜\s*두고|열어\s*두고|띄워\s*두고|열고|켜고)(?=\s|$)|(?:이랑|랑|하고|와|과)\s+(?=(?:${siteNames}|다음)))\s*`,'iu');
+const verbOnly = /^(?:검색|열어|켜|띄워|들어가|접속)(?:\s*(?:해\s*줘|해\s*주세요|해|줘|주세요|봐|줄래|둬|두기))?\s*[.!?~]*$/u;
+const segmentPattern = new RegExp(String.raw`^(${siteNames}|다음)(\s*(?:은|는|에서는|에서|에는|에|으로|로|도))?(?:\s+(.*))?$`,'iu');
+const segmentTail = new RegExp(String.raw`${objectParticle}\s*(?:검색|열어|켜|띄워|들어가|접속)?(?:\s*(?:해\s*줘|해\s*주세요|해|줘|주세요|봐|줄래|둬|두기))?\s*[.!?~]*\s*$`,'u');
+
+/** One or more browser instructions (see parseBrowserCommand), or null. */
+export function parseBrowserCommands(text) {
+  if (typeof text !== 'string' || text.length > 400 || text.includes('\n')) return null;
+  const parts = text.split(separators).map(part=>part.trim()).filter(Boolean);
+  if (parts.length > 1 && endsWithBrowserVerb.test(text)) {
+    const commands = new Map();
+    let valid = true;
+    for (const part of parts) {
+      if (verbOnly.test(part)) continue;
+      const match = segmentPattern.exec(part);
+      if (!match) { valid = false; break; }
+      const site = siteOf(match[1]);
+      const query = cleanQuery((match[3] ?? '').replace(segmentTail,''));
+      // "다음" alone in a list of sites, or with a particle, is Daum; "다음 단계" is not.
+      if (match[1] === '다음' && !match[2] && query) { valid = false; break; }
+      if (query && !plausibleQuery(query)) { valid = false; break; }
+      const previous = commands.get(site.label);
+      if (query || !previous) commands.set(site.label, query
+        ? {url:site.search+encodeURIComponent(query), site:site.label, query}
+        : {url:site.home, site:site.label});
+    }
+    if (valid && commands.size > 1 || (valid && commands.size === 1 && [...commands.values()][0].query)) return [...commands.values()];
+  }
+  const single = parseBrowserCommand(text);
+  return single ? [single] : null;
 }
 
 /** The sentence shown in the transcript for a completed browser instruction. */

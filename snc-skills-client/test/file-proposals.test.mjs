@@ -3,7 +3,7 @@ import {mkdtemp, readFile, rm, symlink, mkdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
-import {fileProposals, mentionedPaths, parseFileCommand} from '../web/file-proposals.mjs';
+import {fileProposals, mentionedPaths, nameFromLine, parseFileCommand} from '../web/file-proposals.mjs';
 import {createFileChanges} from '../file-changes.mjs';
 
 test('explicit file instructions and path= code blocks become files to save; unsafe paths are refused', () => {
@@ -19,6 +19,10 @@ test('explicit file instructions and path= code blocks become files to save; uns
   const answer = '설명\n```js path=src/app.js\nconst a = 1;\n```\n표\n```json\n{"x":1}\n```\n```python file="tools/run.py"\nprint(1)\n```\n```js path=../evil.js\nx\n```';
   assert.deepEqual(fileProposals(answer), [{name:'src/app.js', content:'const a = 1;\n'}, {name:'tools/run.py', content:'print(1)\n'}]);
   assert.deepEqual(fileProposals('```delete path=old.js\n```'), [{name:'old.js', content:null}]);
+  // A file name on the line above a block also names it; addresses and prose do not.
+  assert.deepEqual(fileProposals('**src/app.js**\n```js\nconst a = 1;\n```\n### README.md\n```md\n# t\n```\nhttps://a.com/b.js\n```js\nno\n```\n예시입니다\n```js\nno\n```'),
+    [{name:'src/app.js', content:'const a = 1;\n'}, {name:'README.md', content:'# t\n'}]);
+  assert.equal(nameFromLine('파일: tools/run.py'), 'tools/run.py');
   assert.deepEqual(mentionedPaths('src/app.js의 버그 고치고 README.md도 수정해줘. https://example.com/a.js, www.naver.com 제외'), ['src/app.js','README.md']);
 });
 
