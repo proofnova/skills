@@ -435,3 +435,16 @@ label { color: var(--muted); }
 /* Search boxes: typed text was pale on the light field, and the text and icon were 9–11px. */
 .search input { color: var(--white); font-size: 13px; }
 .search > span:not(.sr-only) { font-size: 16px; }
+
+/* Waiting for an answer: the console's pale blue is for the dark theme and disappears on a light panel. */
+.console-note.console-waiting {
+  --waiting-ink: var(--theme-accent);
+  --waiting-gradient-base: var(--theme-accent);
+  --waiting-highlight: #9ec2f7;
+}
+.console-live-activity[data-state="reconnecting"] .console-waiting {
+  --waiting-ink: #9a5b0c;
+  --waiting-gradient-base: #9a5b0c;
+  --waiting-highlight: #e3b062;
+}
+.console-elapsed { color: var(--muted); }

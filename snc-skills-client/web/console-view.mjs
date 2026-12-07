@@ -1134,6 +1134,8 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       drafts.delete(id);
       skillIds = [];
       pendingTurn = null;
+      // The instruction now shows in the transcript; the box is cleared unless the reader already typed more.
+      if (prompt.value === requested) prompt.value = "";
       if (!current.turns.some(turn => turn.id === turnId)) {
         current.turns.push({ id: turnId, request: requested, attachments: files, skills, images: imageUploads.map(({name}) => ({name})), source_files: sent.source_files,
           route: sent.route, status: "RUNNING", started: Date.now() });
