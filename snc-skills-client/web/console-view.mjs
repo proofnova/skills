@@ -865,12 +865,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
           result.append(shot);
         }
         if (!turn.monitoring && turn.status === "COMPLETED") {
-          let proposals = fileProposals(turn.output);
-          const named = mentionedPaths(turn.request ?? "");
-          if (!proposals.length && named.length === 1 && /(저장|만들|생성|작성|수정|고쳐|변경|추가|업데이트)/u.test(turn.request ?? "")) {
-            const code = codeBlocks(turn.output).filter(block => !/^(?:browser|bash|sh|shell|console|powershell|cmd)\b/iu.test(block.info));
-            if (code.length) proposals = [{ name: named[0], content: code.at(-1).content }];
-          }
+          const proposals = turnProposals(turn);
           if (proposals.length) result.append(filePlanView(turn.id, proposals));
         }
         if (workLogs.get(turn.id)?.plan.length) result.append(stepListView(modelSteps(turn.id), workLogs.get(turn.id).openSteps));
@@ -1023,6 +1018,33 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
           [make("p", step.state === "current" ? "내용을 기다리는 중입니다." : "이 단계는 내부 점검용이라 화면에 내용을 보내지 않습니다.", "console-note")] };
     });
   }
+  // The files an answer gives to save: blocks with path=…, or the one file the request named.
+  function turnProposals(turn) {
+    let proposals = fileProposals(turn.output);
+    const named = mentionedPaths(turn.request ?? "");
+    if (!proposals.length && named.length === 1 && /(저장|만들|생성|작성|수정|고쳐|변경|추가|업데이트)/u.test(turn.request ?? "")) {
+      const code = codeBlocks(turn.output).filter(block => !/^(?:browser|bash|sh|shell|console|powershell|cmd)\b/iu.test(block.info));
+      if (code.length) proposals = [{ name: named[0], content: code.at(-1).content }];
+    }
+    return proposals;
+  }
+  // An instruction to make, change or delete files is carried out as soon as the answer arrives: the user already
+  // asked for it, so its files are saved (or deleted) in the work folder without a further click. A question
+  // ("어떻게 고쳐?") only shows them.
+  const instructsFiles = /(저장|만들|생성|작성|수정|고쳐|변경|추가|업데이트|삭제|지워|제거|없애|바꿔|반영)/u;
+  const asksOnly = /(\?|어떻게|방법|알려|설명|예시|보여\s*줘|추천)/u;
+  async function applyProposals(key, proposals) {
+    for (const proposal of proposals) {
+      if (disposed) return;
+      const state = fileSaves.get(key)?.get(proposal.name)?.state;
+      if (state !== "saved" && state !== "saving") await saveProposal(key, proposal);
+    }
+  }
+  function applyInstructed(turn) {
+    if (turn?.status !== "COMPLETED" || turn.monitoring || !instructsFiles.test(turn.request ?? "") || asksOnly.test(turn.request ?? "")) return;
+    const proposals = turnProposals(turn);
+    if (proposals.length) void applyProposals(turn.id, proposals);
+  }
   // Saving files into the session's work folder on this PC (Git 및 파일 변경점). Each file is saved only when
   // the reader presses 저장; a file changed since it was read is not overwritten.
   const fileSaves = new Map();
@@ -1052,7 +1074,8 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     const saves = fileSaves.get(key) ?? new Map();
     const box = make("section", "", "console-file-plan");
     const head = make("div", "", "console-file-plan-head");
-    head.append(make("strong", "작업 폴더에 반영할 파일 · " + proposals.length + "개"));
+    const done = proposals.every(item => saves.get(item.name)?.state === "saved");
+    head.append(make("strong", (done ? "작업 폴더에 반영한 파일 · " : "작업 폴더에 반영할 파일 · ") + proposals.length + "개"));
     const pending = proposals.filter(item => !["saved", "saving"].includes(saves.get(item.name)?.state));
     if (pending.length > 1) {
       const all = make("button", "", "console-change-button console-save-all");
@@ -1437,7 +1460,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     const outputs = [], captures = [];
     for (const command of commands) {
       try {
-        const opened = await browserView.open(command.url, { spread: commands.length > 1 });
+        const opened = await browserView.open(command.url);
         outputs.push(describeBrowserCommand(command, opened.endpoint));
         if (opened.capture) captures.push(opened.capture);
       } catch (error) { outputs.push(command.site + "에서 열지 못했습니다: " + error.message + (command.url ? "\n" + command.url : "")); }
@@ -1553,6 +1576,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
           drawTranscript();
           drawControls();
           void fileChanges.setSession(id);
+          applyInstructed(completed);
         };
         const completed = next.turns.find(turn => turn.id === turnId);
         if (liveView?.id === turnId && completed?.output && completed.provider !== "local-script") {
@@ -1959,7 +1983,8 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     forceChat = false;
     const working = work.mode === "task" || work.mode === "goal";
     // "/대화 …": the same instruction without the prefix, as a written answer.
-    if (work.mode === "chat" && work.text !== undefined && work.text !== requested) { prompt.value = work.text; forceChat = true; composer.requestSubmit(); return; }
+    // Submitted again after this event: a form ignores a submit requested while its own submit event runs.
+    if (work.mode === "chat" && work.text !== undefined && work.text !== requested) { prompt.value = work.text; forceChat = true; window.setTimeout(() => composer.requestSubmit()); return; }
     const agentTask = plain && !browsing && !fileCommand && !working && needsBrowserAgent(requested);
     if (!browsing && !agentTask && !working) void loadQualityMode();
     const uploads = [...attachments];
@@ -2001,12 +2026,15 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
         return;
       }
       if (fileCommand) {
+        // "a.txt 삭제해줘", "파일 추가 a.txt: …": done right away in the work folder (asking for it first if none).
+        const key = window.crypto.randomUUID();
         monitoringTurns = [...monitoringTurns, { sessionId: current?.id ?? null, request: requested, attachments: [], status: "COMPLETED",
-          monitoring: true, started: Date.now(), key: window.crypto.randomUUID(), files: [fileCommand] }].slice(-8);
+          monitoring: true, started: Date.now(), key, files: [fileCommand] }].slice(-8);
         if (prompt.value === requested) prompt.value = "";
         msg(status, "");
         sizePrompt();
         drawTranscript(true);
+        await applyProposals(key, [fileCommand]);
         return;
       }
       if (agentTask) {

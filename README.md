@@ -4,11 +4,8 @@
 
 | 반영점 | 파일 |
 |---|---|
-| 고른 작업 폴더를 질문에도 반영: 폴더 버튼으로 고르면 답변 요청마다 폴더 경로와 파일 목록(의존성·빌드 결과·Git 내부·비밀 파일 제외, 최대 400개)이 함께 가고, 「이 폴더/프로젝트 설명해줘」에는 README·package.json 같은 주요 파일도 첨부. 서버는 자기 폴더 대신 그 폴더로 답하고 서버 폴더는 읽지 않음 | `snc-skills-client/file-changes.mjs`, `snc-skills-client/web/console-view.mjs`, `snc-skills-client/web/file-proposals.mjs`, `snc-skills-server/scripts/local-command-console.mjs` |
-| 명령에 적은 절대 경로 인식(Windows `C:\…`, `C:/…`, `\\서버\공유\…`, 따옴표 경로, 따옴표 없이 공백이 있는 경로, 뒤에 붙은 조사 제외): 그 경로의 폴더가 세션 작업 폴더가 되고 명령은 작업 폴더 기준 경로로 진행. 드라이브 최상위·서로 다른 드라이브는 이유를 보여 주고 거부 | `snc-skills-client/file-changes.mjs`, `snc-skills-client/web/file-proposals.mjs`, `snc-skills-client/web/console-view.mjs` |
-| 빠른 답변: 파일을 붙이거나 이름을 적은 짧은 질문도 빠른 답변, 이 PC AI API 모드에서도 「빠른 답변」 단계로 표시 | `snc-skills-server/scripts/local-command-console.mjs`, `snc-skills-client/client-records.mjs` |
-| Windows 시작 스크립트: 런타임이 이미 설치된 뒤의 시작 경로에서도 프록시 설정과 이 PC 주소(127.0.0.1·localhost·::1) 예외 적용 | `snc-skills-server/bootstrap.ps1`, `snc-skills-server/bootstrap.sh` |
+| 지시한 파일 생성·수정·삭제는 바로 실행: 「a.txt 삭제해줘」「파일 추가 경로: 내용」은 보내는 즉시 작업 폴더에 반영, 만들기·수정·삭제를 지시한 답변의 파일도 답변이 끝나면 저장·삭제(묻기만 한 답변은 버튼으로 저장). `/대화` 요청이 전송되지 않던 문제 수정 | `snc-skills-client/web/console-view.mjs` |
+| 브라우저는 사이트마다 하나: 그 사이트를 연 브라우저가 있으면 재사용, 없으면 빈 브라우저, 그것도 없으면 새 브라우저. 다른 사이트를 보던 브라우저는 가져다 쓰지 않아 사이트 3곳이면 브라우저 3개(여러 사이트 지시·브라우저 작업 모두 같은 규칙) | `snc-skills-client/web/browser-view.mjs`, `snc-skills-client/web/console-view.mjs` |
 | 문서 | `snc-skills-client/README.md` |
-| 테스트 | `snc-skills-client/test/`, `snc-skills-server/test/` |
 
-원본 커밋: snc-skills-client 53f5632..8f95ded · snc-skills-server 984c009..c8b4242
+원본 커밋: snc-skills-client 8f95ded..b4dbd3d
