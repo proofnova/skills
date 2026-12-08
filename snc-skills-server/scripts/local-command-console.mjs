@@ -3,11 +3,12 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readFile, realpath, lstat, readdir, open, opendir, rm, writeFile, unlink, rename } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
-import { check, createLocalVault, providerJobTimeoutMs, providerRequest, providerUrl } from "./local-provider.mjs";
+import { check, createLocalVault, providerJobTimeoutMs, providerRequest, providerUrl, visibleText } from "./local-provider.mjs";
 import { defaultQualityMode, qualityCallBudget, qualityModes, requestSpeed, routeCriteria, runQualityPipeline, skillCriteria } from "./quality-harness.mjs";
 import { isProtectedSourcePath } from "./console-path-policy.mjs";
 import { inspectFileAction, parseFileAction } from "./local-file-action-worker.mjs";
 import { executePlan } from "./console-execution/execute-plan.mjs";
+import { routeAnswer, routeDecision, routeQuestion } from "../src/command-router.mjs";
 import { readConsoleImages } from "./console-images.mjs";
 
 const defaultProfile = {
@@ -426,6 +427,30 @@ export async function createLocalCommandConsole({ directory, workspace, operatio
     check(!current.keyRef || value, "CONSOLE_API_KEY_UNAVAILABLE", 409);
     return value;
   }
+  // The target of a line with no chosen target. The rules decide most lines; one they cannot settle goes to a model:
+  // the Client's own (it runs routeQuestion and returns the answer) or, without one, this server's when it has a model.
+  // An unreadable or missing answer leaves the rules' choice.
+  const routeAsked = { timeoutSeconds: 25, maxOutputTokens: 2000 }, plainRouteServers = new Set();
+  async function automaticTarget(snapshot, prompt, answer) {
+    const decision = routeDecision(snapshot, prompt);
+    if (decision.sure) return { target: decision.target, by: "RULES", settled: true };
+    // "None" from the model does not undo a 업무 the rules found (it drops more right answers than wrong ones).
+    const settle = chosen => chosen === undefined || chosen === null && decision.target
+      ? { target: decision.target, by: "RULES", settled: true } : { target: chosen, by: "MODEL", settled: true };
+    if (typeof answer === "string") return settle(routeAnswer(snapshot, answer, prompt));
+    const settings = profile();
+    if (localProvider || !settings.baseUrl || !settings.model) return { target: decision.target, by: "RULES", settled: false };
+    const asked = { ...settings, maxAttempts: 1, timeoutSeconds: Math.min(routeAsked.timeoutSeconds, settings.timeoutSeconds),
+      maxOutputTokens: Math.min(routeAsked.maxOutputTokens, settings.maxOutputTokens), ...(settings.reasoningEffort ? { reasoningEffort: "low" } : {}) };
+    const messages = routeQuestion(snapshot, prompt), server = settings.baseUrl + " " + settings.model;
+    // Chat completions with thinking off answer in about a second where a reasoning model would think for 10–30;
+    // a server without that endpoint is asked with its own from then on.
+    const ask = async profile => keyFor(settings).then(key => providerRequest(profile, key, { fetcher, messages })).catch(() => null);
+    let result = plainRouteServers.has(server) ? null : await ask({ ...asked, wire_api: "chat", thinking: false });
+    if (!plainRouteServers.has(server) && /^PROVIDER_HTTP_(?:400|404|405|415|422|501)$/u.test(result?.error ?? "")) plainRouteServers.add(server);
+    if (plainRouteServers.has(server) && !result?.content) result = await ask(asked);
+    return settle(result && !result.error && !result.incomplete ? routeAnswer(snapshot, visibleText(result.content), prompt) : undefined);
+  }
   async function resolveTarget(target, prompt, revision) {
     if (target == null) return null;
     check(["project", "employee", "business"].includes(target.type) && validText(target.id, 128));
@@ -570,8 +595,12 @@ export async function createLocalCommandConsole({ directory, workspace, operatio
     check(!/^\s*파일\s+(?:추가|변경|삭제)(?=\s|$)/u.test(data.prompt), "CONSOLE_FILE_COMMAND_FORMAT");
     const settings = profile();
     check(settings.baseUrl && settings.model, "CONSOLE_PROVIDER_REQUIRED", 409);
+    check(data.routeAnswer === undefined || typeof data.routeAnswer === "string" && data.routeAnswer.length <= 8000);
+    const automatic = !current.target && !/^\s*(?:프로젝트|직원|업무)\s/u.test(data.prompt)
+      ? await automaticTarget(await operations.snapshot(), data.prompt, data.routeAnswer) : null;
     const routed = await operations.consoleCommand({
       target: current.target, prompt: data.prompt, expectedRevision: data.expectedRevision,
+      ...(automatic ? { routed: automatic.target } : {}),
     });
     const route = routed?.prepared.request;
     // A simple request (a short question, also about a file it names or attaches) is answered in one fast pass with
@@ -674,6 +703,7 @@ export async function createLocalCommandConsole({ directory, workspace, operatio
         ...images.map(({url}) => ({ type: 'image_url', image_url: { url } }))];
     }
     const displayRoute = route ? { target: route.target, revision: route.workflowRevision, selectedBy: routed.selectedBy,
+      ...(routed.selectedBy === "AUTOMATIC" && automatic?.by === "MODEL" ? { routedBy: "MODEL" } : {}),
       request: route.userRequest, analysis: sourceMapAnalysis?.analysis, execution: "HANDOFF_ONLY",
       pipelines: routed.pipelines,
       history: routed.history,
@@ -829,6 +859,20 @@ export async function createLocalCommandConsole({ directory, workspace, operatio
           check(settings.baseUrl && settings.model, "CONSOLE_PROVIDER_REQUIRED", 409);
           return providerRequest(settings, await keyFor(settings), { fetcher });
         }
+        // The target a line of work belongs to (the employee asked, the project named or the 업무 that fits), found
+        // the same way as for an answer, so agent work without a chosen target gets its 업무 too.
+        // A line the rules cannot settle comes back with question (the messages for a model) when no model here
+        // can answer it; the Client asks its own model and calls again with the answer.
+        case "route": {
+          check(validText(data.prompt, 8000), "CONSOLE_INVALID_INPUT");
+          check(data.answer === undefined || typeof data.answer === "string" && data.answer.length <= 8000, "CONSOLE_INVALID_INPUT");
+          const snapshot = await operations.snapshot();
+          const { target, by, settled } = await automaticTarget(snapshot, data.prompt, data.answer);
+          const items = !target ? [] : target.type === "employee" ? snapshot.employees : target.type === "project" ? snapshot.projects : snapshot.workflows;
+          const found = items.find(item => item.id === target?.id);
+          return { target: found ? { type: target.type, id: found.id, name: found.name } : null, selectedBy: found ? "AUTOMATIC" : null,
+            routedBy: by, ...(settled ? {} : { question: routeQuestion(snapshot, data.prompt), limits: routeAsked }) };
+        }
         case "folders": {
           const current = await folder(data.path || workspace);
           check(!desktopPolicy || desktopPolicy.canBrowse(current),'CONSOLE_PRIVATE_FOLDER',403);
@@ -945,5 +989,5 @@ export async function createLocalCommandConsole({ directory, workspace, operatio
     }));
   }
   await persist();
-  return {...api,portableState,async handle(action,data){const value=await api.dispatch(action,data);if(!['profile','test-provider','folders','sessions','session','turn-progress','save-profile','plan-integration'].includes(action))await persist();return value;}};
+  return {...api,portableState,async handle(action,data){const value=await api.dispatch(action,data);if(!['profile','test-provider','folders','sessions','session','turn-progress','save-profile','plan-integration','route'].includes(action))await persist();return value;}};
 }

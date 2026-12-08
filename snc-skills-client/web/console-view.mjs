@@ -243,6 +243,23 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     if (chips.length) attachmentsLabel.append(integrationChips);
     else integrationChips.remove();
   }
+  // Typing / at the start of the prompt lists the commands it understands (with their English spellings for search).
+  const slashCommands = [
+    { name: "/목표", aliases: ["/goal"], description: "목표를 정하고 달성될 때까지 진행 (예: /목표 로그인 E2E 통과)" },
+    { name: "/에이전트", aliases: ["/agent", "/작업"], description: "에이전트가 작업 폴더에서 직접 실행" },
+    { name: "/규모", aliases: ["/size", "/level"], description: "작업 규모 1–50을 직접 지정 (예: /규모 12 README 정리, /규모 42 결제 모듈 이전)" },
+    { name: "/단기", aliases: ["/short"], description: "규모 8: 계획 없이 바로 처리하고 빨리 끝냄" },
+    { name: "/장기", aliases: ["/long"], description: "규모 38: 성공 기준·검토를 거쳐 끝까지 진행" },
+    { name: "/대화", aliases: ["/chat"], description: "실행하지 않고 답변만" },
+    { name: "/빠르게", aliases: ["/quick", "/fast"], description: "검토 없이 빠른 답변" },
+    { name: "/꼼꼼히", aliases: ["/full", "/자세히"], description: "요구사항 점검·검토·보완을 거친 답변" },
+  ];
+  function slashCompletion(text, caret) {
+    const typed = /^\/(\S*)$/u.exec(text.slice(0, caret));
+    // Only while it can still become a command (a path such as /home/… is left alone).
+    if (!typed || !slashCommands.some(item => [item.name, ...item.aliases].some(name => name.slice(1).toLowerCase().includes(typed[1].toLowerCase())))) return null;
+    return { kind: "slash", start: 0, end: caret + (/^\S*/u.exec(text.slice(caret))?.[0].length ?? 0), query: typed[1].toLowerCase() };
+  }
   function closeCompletion() {
     completion = null;
     completionPanel.hidden = true;
@@ -260,6 +277,22 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   }
   function renderCompletion() {
     if (!completion) return;
+    msg(completionTitle, completion.kind === "slash" ? "명령어" : "MCP & API 연결");
+    if (completion.kind === "slash") {
+      completionItems = slashCommands.filter(item => [item.name, ...item.aliases].some(name => name.slice(1).toLowerCase().includes(completion.query)));
+      completionList.replaceChildren(...completionItems.map((item, index) => {
+        const option = make("div", "", "console-integration-option console-slash-option");
+        option.id = "snc-console-integration-option-" + index;
+        option.setAttribute("role", "option");
+        option.dataset.index = String(index);
+        option.append(make("strong", item.name, "console-slash-name"), make("span", item.description, "console-integration-protocol"));
+        return option;
+      }));
+      msg(completionNote, completionItems.length ? "" : "일치하는 명령이 없습니다.");
+      completionList.hidden = !completionItems.length;
+      completionSelection(0);
+      return;
+    }
     const query = normalizeIntegrationName(completion.query);
     completionItems = (connections ?? []).filter(item => item.enabled && normalizeIntegrationName(item.name).includes(query))
       .sort((a,b) => Number(!normalizeIntegrationName(a.name).startsWith(query)) - Number(!normalizeIntegrationName(b.name).startsWith(query)));
@@ -293,9 +326,9 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   }
   function updateCompletion() {
     const next = prompt.selectionStart === prompt.selectionEnd && !submitting && !liveTurn() && !current?.archived
-      ? integrationCompletion(prompt.value, prompt.selectionStart) : null;
+      ? slashCompletion(prompt.value, prompt.selectionStart) ?? integrationCompletion(prompt.value, prompt.selectionStart) : null;
     if (!next) return closeCompletion();
-    if (!completion && (connections === null || connectionFetchFailed)) loadConnections();
+    if (next.kind !== "slash" && !completion && (connections === null || connectionFetchFailed)) loadConnections();
     completion = next;
     completionPanel.hidden = false;
     renderCompletion();
@@ -303,6 +336,13 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   function chooseIntegration(index) {
     const item = completionItems[index];
     if (!completion || !item) return;
+    if (completion.kind === "slash") {
+      prompt.setRangeText(item.name + " ", completion.start, completion.end, "end");
+      closeCompletion();
+      prompt.focus({ preventScroll: true });
+      updatePrompt();
+      return;
+    }
     const {start,end} = completion;
     const following = prompt.value[end];
     const separator = following && /[\s.,:;!?)}\]]/u.test(following) ? "" : " ";
@@ -828,7 +868,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       if (turn.route) {
         const details = make("details", "", "console-route");
         const routeLabel = labels[turn.route.target.type] + " · " + turn.route.target.name;
-        details.append(make("summary", (turn.route.selectedBy === "AUTOMATIC" ? "자동 선택 · " : "") + routeLabel));
+        details.append(make("summary", (turn.route.selectedBy === "AUTOMATIC" ? turn.route.routedBy === "MODEL" ? "자동 선택(AI 판단) · " : "자동 선택 · " : "") + routeLabel));
         if (turn.route.execution === "HANDOFF_ONLY") {
           details.append(make("p", "등록된 파이프라인 · 실행 소유자 연결 대기", "console-note"));
         }
@@ -915,6 +955,15 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     transcript.scrollTop = keepBottom ? transcript.scrollHeight : top;
     drawGoals();
   }
+  // The next animation frame, or a short timer when frames are paused (a covered window gets none, though the page
+  // still reports itself visible), so text being written out and finished answers never wait for the window.
+  function nextFrame(callback) {
+    let done = false;
+    const run = () => { if (done) return; done = true; window.cancelAnimationFrame(frame); window.clearTimeout(timer); callback(); };
+    const frame = window.requestAnimationFrame(run);
+    const timer = window.setTimeout(run, 120);
+    return { cancel() { done = true; window.cancelAnimationFrame(frame); window.clearTimeout(timer); } };
+  }
   function revealText(view, text, whenDone) {
     view.targetText = text;
     if (whenDone) view.whenDone = whenDone;
@@ -935,7 +984,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
         msg(view.liveText, view.targetText.slice(0, end));
       }
       if (keepBottom) transcript.scrollTop = transcript.scrollHeight;
-      if (view.liveText.textContent !== view.targetText) view.frame = window.requestAnimationFrame(reveal);
+      if (view.liveText.textContent !== view.targetText) view.frame = nextFrame(reveal);
       else {
         const finished = view.whenDone;
         view.whenDone = null;
@@ -943,7 +992,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       }
     }
     if (immediate) reveal();
-    else view.frame = window.requestAnimationFrame(reveal);
+    else view.frame = nextFrame(reveal);
   }
 
   // Per turn: the planned steps (all shown at once) and the text each step produced, kept for this window.
@@ -953,31 +1002,52 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   function plannedSteps(mode) {
     const step = (phase, label, optional = false) => ({ phase, label, optional, state: "pending" });
     if (mode === "standard") return [step("DRAFTING", "답변 작성")];
+    // The review and rewrite rounds are one foldable step (검토·보완 반복) holding each pass as it happens.
+    const loop = () => ({ phase: "LOOP", label: "검토·보완 반복", optional: false, state: "pending", loop: true, passes: [] });
     if (mode === "maximum") return [step("ANALYZING_REQUIREMENTS", "요구사항 정리"), step("DRAFTING", "답변 후보 작성"),
-      step("REVIEWING", "후보 비교 검토"), step("REVISING", "후보 종합", true), step("REVIEWING", "재검토", true), step("REVISING", "보완", true)];
-    if (mode === "enhanced") return [step("ANALYZING_REQUIREMENTS", "요구사항 정리"), step("DRAFTING", "답변 작성"), step("REVIEWING", "검토"),
-      step("REVISING", "보완", true), step("REVIEWING", "재검토", true), step("REVISING", "보완 2차", true), step("REVIEWING", "재검토 2차", true)];
+      step("REVIEWING", "후보 비교 검토"), step("REVISING", "후보 종합", true), loop()];
+    if (mode === "enhanced") return [step("ANALYZING_REQUIREMENTS", "요구사항 정리"), step("DRAFTING", "답변 작성"), loop()];
     return [];
   }
   function workLog(id) {
     if (!workLogs.has(id)) workLogs.set(id, { plan: plannedSteps(qualityMode), current: -1, entries: [], openSteps: new Set() });
     return workLogs.get(id);
   }
+  const currentPhase = log => { const step = log.plan[log.current]; return step?.loop ? step.passes.at(-1)?.phase : step?.phase; };
   function enterPhase(log, phase, output = "") {
     // Text already on screen when a step starts belongs to the earlier step (steps that do not stream keep it).
     log.baseline = output;
-    let next = log.plan.findIndex((step, index) => index > log.current && step.phase === phase);
+    const here = log.plan[log.current];
+    // Several candidate reviews in a row stay in their step; a review or rewrite after the named steps is a pass of
+    // the loop.
+    let next = here && !here.loop && here.phase === phase && phase === "REVIEWING" ? log.current
+      : log.plan.findIndex((step, index) => index > log.current && step.phase === phase && !step.loop);
+    const loop = log.plan.findIndex(step => step.loop);
+    let pass;
+    if (next < 0 && loop >= 0 && ["REVIEWING", "REVISING"].includes(phase)) {
+      next = loop;
+      const passes = log.plan[loop].passes;
+      for (const earlier of passes) earlier.state = "done";
+      // At most 4 rounds run; the cap only guards the screen.
+      if (passes.length < 24) passes.push({ kind: phase === "REVIEWING" ? "검토" : "보완", phase, state: "current" });
+      else passes.at(-1).state = "current";
+      pass = passes.length - 1;
+      if (log.plan[loop].state !== "current") log.openSteps.add(loop);
+    }
     if (next < 0) { log.plan.push({ phase, label: stepNames[phase], optional: false, state: "pending" }); next = log.plan.length - 1; }
     for (let index = Math.max(0, log.current); index < next; index++)
       if (log.plan[index].state !== "done") log.plan[index].state = index === log.current || !log.plan[index].optional ? "done" : "skipped";
     log.plan[next].state = "current";
     log.current = next;
-    log.entries.push({ index: next, text: "" });
+    log.entries.push({ index: next, pass, text: "" });
   }
   function finishLog(id) {
     const log = workLogs.get(id);
     if (!log) return;
-    for (const step of log.plan) if (step.state !== "done") step.state = step.state === "current" ? "done" : step.optional || step.state === "pending" ? "skipped" : step.state;
+    for (const step of log.plan) {
+      if (step.loop) { for (const pass of step.passes) pass.state = "done"; if (!step.passes.length) { step.state = "skipped"; continue; } }
+      if (step.state !== "done") step.state = step.state === "current" ? "done" : step.optional || step.state === "pending" ? "skipped" : step.state;
+    }
   }
   // One list for a plan: done, current (shimmering like the title), pending and skipped steps. A step that ran
   // folds open to what it produced; which steps are open is kept across redraws.
@@ -1014,6 +1084,18 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   function modelSteps(id) {
     const log = workLog(id);
     return log.plan.map((step, index) => {
+      if (step.loop) {
+        const ran = step.state === "done" || step.state === "current";
+        const passes = step.passes.map((pass, number) => {
+          const text = log.entries.filter(entry => entry.index === index && entry.pass === number && entry.text).map(entry => entry.text).join("\n\n");
+          return { key: index + "-" + number, state: pass.state, label: pass.kind + (pass.state === "current" ? " 중" : ""),
+            body: pass.kind === "보완" && text ? [responseBody(text)] : pass.kind === "검토" && pass.state === "done"
+              ? [make("p", "요구사항과 전체 답변을 점검했습니다. 결과는 답변 아래 요구사항 점검에 있습니다.", "console-note")] : null };
+        });
+        const reviews = step.passes.filter(pass => pass.kind === "검토").length;
+        return { key: index, state: step.state, label: step.label + (reviews ? " · 검토 " + reviews + "회" : "") + (step.state === "current" ? " 중" : ""),
+          body: ran && passes.length ? [stepListView(passes, log.openSteps)] : null };
+      }
       const text = log.entries.filter(entry => entry.index === index && entry.text).map(entry => entry.text).join("\n\n");
       const ran = step.state === "done" || step.state === "current";
       return { key: index, state: step.state,
@@ -1167,7 +1249,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     const state = turn.agent, steps = state.steps ?? [];
     if (turn.status === "RUNNING") {
       const activity = make("div", "", "console-live-activity");
-      const title = make("p", (agentPhases[state.phase] ?? "브라우저 작업 준비 중") + (steps.length ? " · " + steps.length + "단계 진행" : ""),
+      const title = make("p", agentPhases[state.phase] ?? "브라우저 작업 준비 중",
         "console-note console-waiting");
       title.setAttribute("role", "status");
       const seconds = Math.max(0, Math.floor((Date.now() - turn.started) / 1000));
@@ -1203,20 +1285,74 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   // ── The work agent ──
   const workPhases = { READING: "작업 폴더를 살피는 중", PLANNING: "성공 기준을 정리하는 중", THINKING: "다음 작업을 정하는 중", ACTING: "실행하는 중",
     APPROVAL: "명령 실행 승인을 기다리는 중", REVIEWING: "목표 달성 여부를 검토하는 중" };
+  // What a review checks, by the kind of work.
+  const reviewPhase = run => run.mode === "goal" ? "목표 달성 여부를 검토하는 중" : workLevel(run) >= 31 ? "성공 기준 충족 여부를 검토하는 중" : "변경 내용을 검토하는 중";
+  // A task's level (1–50); runs from before levels had a size.
+  const workLevel = run => Number.isInteger(run.level) ? run.level : ({ short: 8, normal: 23, long: 38 })[run.size] ?? 23;
+  const levelTier = level => level > 30 ? "장기" : level > 15 ? "중기" : "단기";
+  // How each band of five levels is run, as the badge describes it.
+  const levelPlans = [null, "확인만 · 바로 처리", "한 가지 변경 · 바로 처리", "집중 변경 · 한 번 확인", "집중 변경 · 테스트 확인",
+    "기능 단위 · 계획 후 구현", "여러 부분 · 작업 계획 관리", "성공 기준 · 검토 통과까지", "성공 기준 · 검토 통과까지",
+    "단계별 마일스톤 · 검토 통과까지", "단계별 마일스톤 · 검토 통과까지"];
+  const phaseLabel = run => run.phase === "REVIEWING" ? reviewPhase(run) : workPhases[run.phase];
   const changeKinds = { added: "추가", modified: "수정", deleted: "삭제" };
   function workVerdict(run) {
     if (run.status === "FAILED") return "❌ 진행 실패";
     if (run.status === "STOPPED") return "■ 중지했습니다";
     if (run.result === "question") return "❓ 확인이 필요합니다";
     if (run.result === "fail") return "❌ 완료하지 못했습니다";
-    if (run.result === "pass") return run.mode === "goal" ? "🎯 목표 달성" : "✅ 완료";
+    if (run.result === "pass") return run.mode === "goal" ? "🎯 목표 달성" : workLevel(run) > 30 ? "✅ 장기 작업 완료" : "✅ 완료";
     return "ℹ️ 완료";
   }
+  // The step being carried out (a command, a script, a test run): it has no outcome yet while the work runs.
+  function activeStep(run) {
+    const last = run.steps?.at(-1);
+    return (run.status === "RUNNING" || !run.status) && ["ACTING", "APPROVAL"].includes(run.phase) && last && last.ok === undefined &&
+      !["plan", "done", "ask", "note"].includes(last.action) ? last : null;
+  }
+  // A step reads as what it did: a command shows only the command (its first line, … when there is more), other
+  // steps their kind and target ("작성 · src/app.js").
+  function stepLabel(step) {
+    if (step.action !== "run") return step.label;
+    const command = String(step.command ?? step.label.replace(/^[^·]+·\s*/u, "")).split("\n\n# ── ")[0];
+    const lines = command.trim().split("\n");
+    return lines[0].slice(0, 160) + (lines.length > 1 || lines[0].length > 160 ? " …" : "");
+  }
+  // The work between independent reviews forms one round; rounds fold, labelled by their review's outcome, and the
+  // round in progress stays open, so a long goal reads as its repeat sections instead of one long list.
+  const reviewLabel = /^(?:목표 검토|변경 검토|목표 달성 확인|목표 검토 한도|작업 검토|작업 완료 확인|작업 검토 한도)/u;
+  function workItems(run, extra = [], openSteps) {
+    const steps = workSteps(run);
+    if (!(run.steps ?? []).some(step => reviewLabel.test(step.label ?? ""))) return [...steps, ...extra];
+    const rounds = [];
+    let current = [];
+    (run.steps ?? []).forEach((step, index) => {
+      current.push(steps[index]);
+      if (reviewLabel.test(step.label ?? "")) { rounds.push({ items: current, review: step }); current = []; }
+    });
+    const running = run.status === "RUNNING" || !run.status;
+    if (current.length || (running && extra.length)) rounds.push({ items: [...current, ...extra], review: null });
+    return rounds.map((round, index) => {
+      const key = "round-" + index;
+      const last = index === rounds.length - 1;
+      if (last && running && openSteps && !openSteps.has(key + "-seen")) { openSteps.add(key); openSteps.add(key + "-seen"); }
+      const passed = round.review && /달성 확인|검토 통과/u.test(round.review.label);
+      const note = round.review?.output ? " · " + String(round.review.output).split("\n")[0].slice(0, 70) : "";
+      return { key, state: !round.review ? (last && running ? "current" : "done") : passed ? "done" : "failed",
+        label: round.review ? round.review.label + (passed ? "" : note) : last && running ? "진행 중" : "마무리",
+        body: [stepListView(round.items, openSteps ?? new Set())] };
+    });
+  }
   function workSteps(run) {
-    return (run.steps ?? []).map((step, index) => ({ key: "w" + index, state: step.ok === false ? "failed" : "done",
-      label: (step.step ? step.step + ". " : "") + step.label + (step.seconds >= 2 ? " · " + step.seconds + "초" : ""),
+    const active = activeStep(run);
+    return (run.steps ?? []).map((step, index) => step === active
+      // It shimmers like the title and shows what it prints as it runs (a script also shows itself).
+      ? { key: "w" + index, state: "current", label: stepLabel(step) + (run.phase === "APPROVAL" ? " · 승인 대기" : ""),
+          body: run.live ? [make("pre", liveText(run.live))] : null }
+      : { key: "w" + index, state: step.ok === false ? "failed" : "done",
+      label: stepLabel(step) + (step.seconds >= 2 ? " · " + step.seconds + "초" : ""),
       body: step.thought || step.output ? [...(step.thought ? [make("p", step.thought, "console-note")] : []),
-        ...(step.output ? [make("pre", step.output)] : [])] : null }));
+        ...(step.output ? [make("pre", step.output)] : [])] : null });
   }
   // While the model writes its next action, the readable part of the JSON (the report, the file, the command or
   // the reason) is shown instead of the raw JSON; command and test output is shown as it is.
@@ -1242,10 +1378,33 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
         make("span", running ? "진행 중" : banner.dataset.state === "met" ? "달성" : "미달성", "console-goal-state"));
       result.append(banner);
     }
+    // A task shows its level (1–50) as a bar, with how that level is run.
+    else if (run.mode === "task") {
+      const level = workLevel(run), tier = levelTier(level);
+      const badge = make("p", "", "console-work-size");
+      badge.dataset.size = tier === "장기" ? "long" : tier === "중기" ? "middle" : "short";
+      const meter = make("span", "", "console-work-level");
+      meter.setAttribute("role", "meter");
+      meter.setAttribute("aria-valuemin", "1");
+      meter.setAttribute("aria-valuemax", "50");
+      meter.setAttribute("aria-valuenow", String(level));
+      meter.setAttribute("aria-label", "작업 규모");
+      const fill = make("i");
+      fill.style.width = (level * 2) + "%";
+      meter.append(fill);
+      badge.title = "작업 규모는 요청을 보고 1–50으로 정하며, 작업이 커지면 올라갑니다. /규모 N으로 직접 정할 수 있습니다.";
+      badge.append(make("strong", `규모 ${level}/50 · ${tier}`), meter, make("span", levelPlans[Math.min(10, Math.ceil(level / 5))]));
+      result.append(badge);
+    }
+    // The 업무·직원·프로젝트 the request was identified as (when none was chosen for the session).
+    if (run.route?.name) {
+      const kinds = { business: "업무", employee: "직원", project: "프로젝트" };
+      result.append(make("p", `${run.route.by === "MODEL" ? "자동 선택(AI 판단)" : "자동 선택"} · ${kinds[run.route.type] ?? "업무"} · ${run.route.name}`, "console-work-route"));
+    }
     // A goal shows its success criteria and, under them, the agent's own work plan.
+    // A goal shows its success criteria; the agent's own work plan folds away (펼치기) with how much of it is done.
     for (const [items, name] of [[run.plan, run.criteria ? "성공 기준" : "작업 계획"], [run.todo, "작업 계획"]]) {
       if (!items?.length) continue;
-      if (run.criteria) result.append(make("p", name, "console-work-plan-title"));
       const plan = make("ul", "", "console-work-plan");
       plan.setAttribute("aria-label", name);
       for (const step of items) {
@@ -1253,12 +1412,23 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
         entry.dataset.done = String(Boolean(step.done));
         plan.append(entry);
       }
+      if (name === "작업 계획" && run.criteria) {
+        const fold = make("details", "", "console-work-plan-fold");
+        fold.open = Boolean(turn.planOpen);
+        fold.addEventListener("toggle", () => { turn.planOpen = fold.open; });
+        fold.append(make("summary", "작업 계획 · " + items.filter(step => step.done).length + "/" + items.length + " 완료", "console-work-plan-title"), plan);
+        result.append(fold);
+        continue;
+      }
+      if (run.criteria) result.append(make("p", name, "console-work-plan-title"));
       result.append(plan);
     }
     if (running) {
       const activity = make("div", "", "console-live-activity");
-      const title = make("p", (workPhases[run.phase] ?? "작업을 준비하는 중") + (run.steps?.length ? " · " + run.steps.length + "단계" : ""),
-        "console-note console-waiting");
+      // The title names what is running ("실행하는 중 · npm test", "스크립트 실행 중 · bash").
+      const active = activeStep(run);
+      const doing = active && run.phase === "ACTING" ? (run.mode === "script" ? "스크립트 실행 중 · " + run.language : "실행하는 중 · " + active.label.replace(/^[^·]+·\s*/u, "").slice(0, 80)) : null;
+      const title = make("p", doing ?? phaseLabel(run) ?? "작업을 준비하는 중", "console-note console-waiting");
       title.setAttribute("role", "status");
       const seconds = Math.max(0, Math.floor((Date.now() - turn.started) / 1000));
       const elapsed = make("time", seconds >= 60 ? Math.floor(seconds / 60) + "분 " + seconds % 60 + "초" : seconds + "초", "console-elapsed");
@@ -1271,6 +1441,25 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       });
       activity.append(title, elapsed, stop);
       result.append(activity);
+      // What is running, shimmering under the title: the whole script or command, or its first lines with … and
+      // 펼치기 when it is long (접기 folds it again; the choice is kept while it runs).
+      const running = active?.command ?? (run.pending ? null : run.mode === "script" ? run.script : null);
+      if (running && !run.pending) {
+        const lines = running.replace(/\s+$/u, "").split("\n");
+        const long = lines.length > 4 || running.length > 300;
+        const open = Boolean(turn.showRunning);
+        const box = make("div", "", "console-running");
+        const code = make("pre", open || !long ? running.replace(/\s+$/u, "") : lines.slice(0, 4).join("\n").slice(0, 300) + " …", "console-running-code console-waiting");
+        box.append(code);
+        if (long) {
+          const toggle = make("button", open ? "접기" : "펼치기 · " + lines.length + "줄", "console-change-button console-running-toggle");
+          toggle.type = "button";
+          toggle.setAttribute("aria-expanded", String(open));
+          toggle.addEventListener("click", () => { turn.showRunning = !open; drawTranscript(); });
+          box.append(toggle);
+        }
+        result.append(box);
+      }
       if (run.pending) {
         const card = make("div", "", "console-approval");
         card.append(make("strong", "명령 실행 승인"), make("code", run.pending.command),
@@ -1288,9 +1477,12 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
         card.append(row);
         result.append(card);
       }
-      const now = { key: "now", state: "current", label: workPhases[run.phase] ?? "작업을 준비하는 중",
+      const now = { key: "now", state: "current", label: phaseLabel(run) ?? "작업을 준비하는 중",
         body: run.live ? [make("pre", liveText(run.live))] : null };
-      result.append(stepListView([...workSteps(run), now], turn.openSteps ??= new Set(["now"])));
+      const open = turn.openSteps ??= new Set(["now"]);
+      // The running step is open so its output can be followed.
+      if (active) open.add("w" + (run.steps.length - 1));
+      result.append(stepListView(workItems(run, active ? [] : [now], open), open));
       return result;
     }
     result.append(responseBody(workVerdict(run) + "\n\n" + ((run.status === "FAILED" ? run.error : run.summary) || "")));
@@ -1343,7 +1535,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       const seconds = Math.round(((run.finished ?? Date.now()) - run.started) / 1000);
       fold.append(make("summary", "작업 과정 · " + run.steps.length + "단계 · " +
         (seconds >= 60 ? Math.floor(seconds / 60) + "분 " + seconds % 60 + "초" : seconds + "초")),
-        stepListView(workSteps(run), turn.openSteps ??= new Set()));
+        stepListView(workItems(run, [], turn.openSteps ??= new Set()), turn.openSteps));
       result.append(fold);
     }
     return result;
@@ -1500,10 +1692,16 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     await startWork(sessionId, requested, work, workContext());
   }
   async function startWork(sessionId, requested, work, context) {
-    const { id } = await post("/api/work-agent/start", { sessionId, goal: work.goal, mode: work.mode, context,
+    // Without a chosen 업무·직원·프로젝트, the work gets the one its request belongs to (the server's router), with its
+    // stages and completion criteria.
+    const chosen = (current?.id === sessionId ? current?.target : null) ?? (current?.id === sessionId ? scope : null);
+    const routed = work.mode !== "script" && !chosen ? await call("route", { prompt: work.goal }).then(value => value?.target ? { ...value.target, ...(value.routedBy === "MODEL" ? { by: "MODEL" } : {}) } : null).catch(() => null) : null;
+    if (routed) context = [targetBrief(getSnapshot(), routed), context].filter(Boolean).join("\n\n");
+    const level = work.mode === "task" && Number.isInteger(work.level) ? work.level : undefined;
+    const { id } = await post("/api/work-agent/start", { sessionId, goal: work.goal, mode: work.mode, context, ...(level ? { level } : {}), ...(routed ? { route: routed } : {}),
       ...(work.script ? { script: work.script, language: work.language } : {}) });
     const turn = { sessionId, request: requested, attachments: [], status: "RUNNING", monitoring: true, started: Date.now(), seenRunning: true,
-      work: { id, mode: work.mode, goal: work.goal, status: "RUNNING", phase: "READING", steps: [], plan: [], changes: [], started: Date.now() } };
+      work: { id, mode: work.mode, ...(level ? { level } : {}), ...(routed ? { route: routed } : {}), goal: work.goal, status: "RUNNING", phase: "READING", steps: [], plan: [], changes: [], started: Date.now() } };
     workTurns.push(turn);
     if (current?.id === sessionId) drawTranscript(true);
     void followWork(turn);
@@ -1584,13 +1782,14 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       log.plan = [{ phase: "DRAFTING", label: "빠른 답변", optional: false, state: "pending" }];
     }
     const phase = progress?.phase;
-    if (stepNames[phase] && log.plan[log.current]?.phase !== phase) enterPhase(log, phase, output);
+    // A new step (or loop pass) starts only when the phase changes, not on every progress poll.
+    if (stepNames[phase] && currentPhase(log) !== phase) enterPhase(log, phase, output);
     if (output && output !== log.baseline) {
       log.baseline = null;
       if (log.current < 0) enterPhase(log, "DRAFTING");
       const entry = log.entries.at(-1);
       // A new pass in the same step (another candidate, a continuation) is added under it.
-      if (entry.text && !output.startsWith(entry.text.slice(0, 40))) log.entries.push({ index: entry.index, text: output });
+      if (entry.text && !output.startsWith(entry.text.slice(0, 40))) log.entries.push({ index: entry.index, pass: entry.pass, text: output });
       else entry.text = output;
     }
     const signature = JSON.stringify([log.plan.map(step => step.state), log.entries.map(entry => entry.text.length)]);

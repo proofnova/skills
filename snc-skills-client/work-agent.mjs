@@ -13,9 +13,56 @@ import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {objects} from './browser-agent.mjs';
+import {compareLines} from './web/file-changes-view.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const limits = {task: {steps: 50, minutes: 40}, goal: {steps: 150, minutes: 120}, script: {steps: 1, minutes: 30}};
+const modes = ['task', 'goal', 'script'];
+// A task runs at its level (1–50): the higher, the more steps and time it may take, the more reviews it gets, and from
+// 31 it is planned from success criteria and reviewed until they are met. A goal runs at 50. Each level's limits lie
+// on smooth curves through these points, so every level is a little roomier than the one below. A level rises while
+// the work turns out bigger than it looked (steps, changed files or time), so it is never cut short at a low limit.
+export const maxLevel = 50;
+const deepFrom = 31;
+const curves = {
+  steps: [[1, 8], [5, 12], [10, 20], [15, 30], [20, 45], [25, 60], [30, 80], [35, 120], [40, 180], [45, 240], [50, 300]],
+  minutes: [[1, 4], [5, 6], [10, 10], [15, 20], [20, 30], [25, 45], [30, 60], [35, 90], [40, 150], [45, 200], [50, 240]],
+  reviews: [[1, 1], [20, 1], [21, 2], [30, 2], [31, 3], [40, 4], [45, 6], [50, 8]],
+  // Changed files a level expects; more raise it.
+  files: [[1, 1], [5, 1], [10, 2], [15, 3], [20, 5], [25, 8], [30, 12], [35, 20], [40, 30], [45, 50], [49, 80]],
+};
+function onCurve(points, level) {
+  const after = points.findIndex(([at]) => at >= level);
+  if (after <= 0) return points[after < 0 ? points.length - 1 : 0][1];
+  const [x0, y0] = points[after - 1], [x1, y1] = points[after];
+  return y0 + (y1 - y0) * (level - x0) / (x1 - x0);
+}
+/** What a level allows: steps, minutes, reviews, expected files, folder depth shown first, and a retry factor. */
+export function levelProfile(value) {
+  const level = Math.max(1, Math.min(maxLevel, Math.round(Number(value) || 1)));
+  return {level, steps: Math.round(onCurve(curves.steps, level)), minutes: Math.round(onCurve(curves.minutes, level)),
+    reviews: Math.round(onCurve(curves.reviews, level)), files: level >= maxLevel ? Infinity : Math.max(1, Math.round(onCurve(curves.files, level))),
+    context: level <= 10 ? 1 : 2, tries: level <= 10 ? 0.5 : level >= deepFrom ? 2 : 1, deep: level >= deepFrom};
+}
+// Older callers sent a size: short, normal or long.
+const sizeLevels = {short: 8, normal: 23, long: 38};
+const levelOf = (mode, level, size) => mode === 'goal' ? maxLevel : Number.isInteger(level) ? level : sizeLevels[size] ?? 23;
+// From level 31 (and a goal) the work is planned from success criteria and reviewed until they are met.
+const deepWork = run => run.mode === 'goal' || run.level >= deepFrom;
+// The level the work has grown into. When it passes 60% of its level's steps, 80% of its time or more files than the
+// level expects, it moves to the lowest level with room to spare (its steps used at most half, its time at most 60%,
+// its files enough), so it rises in one clear move instead of one level per step.
+export function grownLevel(run, step, now = Date.now()) {
+  if (run.mode !== 'task' || run.level >= maxLevel) return run.level;
+  const profile = levelProfile(run.level), elapsed = now - run.started;
+  if (!(run.changes.length > profile.files || step > Math.ceil(profile.steps * 0.6) || elapsed > profile.minutes * 60000 * 0.8)) return run.level;
+  let level = run.level + 1;
+  for (; level < maxLevel; level++) {
+    const next = levelProfile(level);
+    if (run.changes.length <= next.files && step <= next.steps * 0.5 && elapsed <= next.minutes * 60000 * 0.6) break;
+  }
+  return level;
+}
+const levelName = level => level > 30 ? '장기' : level > 15 ? '중기' : '단기';
 const keep = 8;
 const skipDirs = new Set(['.git','node_modules','.venv','venv','__pycache__','dist','build','.next','.nuxt','coverage','target',
   '.idea','.vscode','.gradle','out','.cache','.turbo','.pytest_cache','.mypy_cache','.svelte-kit','bower_components','test-results',
@@ -31,7 +78,7 @@ const aliases = {ls:'list',tree:'list',dir:'list',list_files:'list',open:'read',
   browse:'browser',browser_task:'browser',static_server:'serve',http_server:'serve',start_server:'serve',logs:'service',process:'service',finish:'done',complete:'done',completed:'done',final:'done',answer:'done',report:'done',
   question:'ask',ask_user:'ask',todo:'plan',update_plan:'plan',checklist:'plan',apply_patch:'patch',applypatch:'patch',multi_edit:'edit',multiedit:'edit'};
 
-const instructions = ({goal, git, platform}) => `You are SNC Work Agent, an autonomous senior software engineer working in the user's work folder${git ? ' (a Git repository)' : ''} on ${platform}.
+const instructions = ({goal, level = 5, git, platform}) => `You are SNC Work Agent, an autonomous senior software engineer working in the user's work folder${git ? ' (a Git repository)' : ''} on ${platform}.
 You finish the user's task yourself by taking actions one at a time. Each answer is exactly one JSON object (the action); you then get its result.
 Long text for write/edit may follow the JSON in fenced blocks instead of JSON strings: write takes the first block as content; edit takes the first block as old and the second as new.
 Actions:
@@ -65,7 +112,18 @@ How to work:
 - Never touch .git, secrets (.env, keys, credentials) or files outside the work folder; never invent credentials; no destructive commands (rm -rf, git reset --hard, force push) unless the user asked.
 - When CONTEXT names a 업무, 직원 or 프로젝트, work in that role: plan by its stages and meet its completion criteria; report each criterion with its evidence.
 - Done summary (Korean Markdown): what was done, the changed files, how it was verified (commands and results), and anything left. Use result pass when the task is done and verified, fail when it could not be done, info for answers without changes.
-${goal ? `This is a GOAL. Work autonomously until every success criterion is met and verified; do not stop at a partial result or ask for confirmation of routine steps. Start with a plan whose steps are the success criteria. An independent reviewer checks your done against the goal; if it is not met you continue.` : `Finish with done as soon as the task is complete and verified, or cannot continue.`}`;
+${goal ? '' : `This task is level ${level} of 50 (1 = a quick look, 50 = a large multi-part job). ` + [
+  'A LOOK: answer from what you read or run; change nothing that was not asked; finish in as few steps as possible.',
+  'A SHORT task: one clear thing. Do it directly (no plan, no exploring beyond what it needs), check it once, then done.',
+  'A FOCUSED task: read only what the change needs, make it, verify it once with the relevant test or check, then done.',
+  'A FOCUSED task: read only what the change needs, make it, verify it with the relevant tests, then done.',
+  'A FEATURE-SIZED task: read the related code first, make a short plan, implement, and verify with tests.',
+  'A FEATURE-SIZED task with several parts: keep a short work plan (plan action) and mark items done as you go; verify each part with tests.',
+  'A LONG task: work through the success criteria one by one, verify each, and do not stop at a partial result. An independent reviewer checks your done against every criterion; if anything is missing you continue.',
+  'A LONG task: work through the success criteria one by one, verify each, and do not stop at a partial result. An independent reviewer checks your done against every criterion; if anything is missing you continue.',
+  'A VERY LARGE task: split it into milestones in your work plan; finish and verify one milestone at a time (run the tests after each); never stop at a partial result. An independent reviewer checks every success criterion; if anything is missing you continue.',
+  'A VERY LARGE task: split it into milestones in your work plan; finish and verify one milestone at a time (run the tests after each); never stop at a partial result. An independent reviewer checks every success criterion; if anything is missing you continue.',
+][Math.min(10, Math.max(1, Math.ceil(level / 5))) - 1] + '\n'}${goal ? `This is a GOAL. Work autonomously until every success criterion is met and verified; do not stop at a partial result or ask for confirmation of routine steps. Start with a plan whose steps are the success criteria. An independent reviewer checks your done against the goal; if it is not met you continue.` : `Finish with done as soon as the task is complete and verified, or cannot continue.`}`;
 
 function parseAction(text) {
   if (typeof text !== 'string') return null;
@@ -446,6 +504,9 @@ async function deletePath(root, run, input) {
 
 // Commands that only read, build or test run without asking; anything else (installs, deletes, network, chains,
 // redirection) waits for the user's approval unless the session allowed all commands.
+const testFile = /^(?:node|python3?|py)\s+(?:--?[\w-]+\s+)*(?![/\\]|[A-Za-z]:)[\w./\\-]*(?:\.(?:test|spec)\.[cm]?[jt]s|(?<=[\s/\\])test_[\w-]*\.py|_test\.py)(?:\s+[\w./=-]+)*$/iu;
+const quickCheck = /^(?:node\s+(?:-e|-p|--eval|--print)|python3?\s+-c|py\s+-c)\s+\S/iu;
+const checkSideEffects = /(writeFile|appendFile|unlink|rmSync|rmdir|\brm\(|renameSync|rename\(|copyFile|mkdir|child_process|\bexec|spawn|fork\(|process\.kill|\bfetch\(|https?\.|\bnet\.|require\(['"](?:http|https|net|dgram|child_process|cluster)['"]\)|os\.(?:remove|unlink|rmdir|system|rename)|shutil|subprocess|open\([^)]*['"][wax+]|urllib|requests\.|socket)/u;
 const safeCommand = /^(?:ls|dir|pwd|mkdir|cat|type|head|tail|wc|echo|grep|rg|findstr|tree|which|where|stat|file|du|diff|sort|uniq|cut|node\s+(?:-v|--version|--test|--check)|python3?\s+(?:-V|--version|-m\s+(?:pytest|unittest|py_compile|compileall))|pytest|npm\s+(?:-v|--version|ls|test|t|run\s+(?:test|lint|build|typecheck|type-check|check|e2e|format:check)[\w:-]*)|pnpm\s+(?:test|run\s+(?:test|lint|build|typecheck)[\w:-]*)|yarn\s+(?:test|lint|build|typecheck)|npx\s+(?:--no-install\s+)?(?:playwright\s+test|tsc|eslint|vitest(?:\s+run)?|jest|prettier\s+--check)|go\s+(?:test|build|vet)|cargo\s+(?:test|build|check|clippy)|mvn\s+(?:-q\s+)?(?:test|compile|verify)|gradle\s+(?:test|build)|\.\/gradlew\s+(?:test|build)|gradlew(?:\.bat)?\s+(?:test|build)|dotnet\s+(?:test|build)|make\s+(?:test|check|build)?|git\s+(?:status|diff|log|show|branch|rev-parse|ls-files|blame|remote\s+-v))(?:\s|$)/iu;
 const chained = /[;&|`<>]|\$\(|\n/u;
 const forbidden = /(?:^|[\s;&|])(?:sudo|su|mkfs(?:\.\w+)?|shutdown|reboot|halt|poweroff|format\s+[a-z]:|diskpart|dd\s+if=)(?:\s|$)|rm\s+-[a-z]*r[a-z]*f?\s+(?:\/|~|\$HOME|\*)(?:\s|$)|:\(\)\s*\{|git\s+push\s+(?:-f|--force)/iu;
@@ -455,6 +516,16 @@ export function commandPolicy(command, trusted) {
   if (trusted) return {allowed: true};
   const plain = command.replace(/\s+2>&1\s*$/u, '').trim();
   if (safeCommand.test(plain) && !chained.test(plain)) return {allowed: true};
+  // A one-line check of the code (node -e/-p, python -c) runs directly like the project's tests do, unless it writes,
+  // deletes, spawns processes or reaches the network.
+  // Running a test file in the work folder is what node --test and pytest already do.
+  if (testFile.test(plain) && !chained.test(plain) && !/(?:^|[\s/\\])\.\.[/\\]/u.test(plain)) return {allowed: true};
+  // The code may span lines inside its quotes; outside them it must be the one command (no pipe, chain or redirect).
+  const outside = plain.replace(/(["'])(?:\\[\s\S]|(?!\1)[\s\S])*\1/gu, '""');
+  if (quickCheck.test(plain) && !checkSideEffects.test(plain) && !/`|\$\(/u.test(plain) && !/[\r\n]/u.test(outside) && !/(?:^|[^|])\|(?!\|)|;\s*\S|&&|>\s*\S|</u.test(outside))
+    return {allowed: true};
+  // Several commands that only read (find | wc, echo; ls, $(…)) run at once too.
+  if (plain.split(/\r?\n/u).map(line => line.trim()).filter(Boolean).every(line => /^(?:#|::|rem\s)/iu.test(line) || readOnlyLine(line))) return {allowed: true};
   return {allowed: false, approval: true};
 }
 
@@ -479,6 +550,8 @@ const readOnlyStatement = /^(?:if|then|else|elif|fi|for|do|done|while|until|case
 const readOnlyTool = /^(?:printf|sort|uniq|wc|head|tail|cut|awk|sed\s+-n|tr|basename|dirname|date|realpath|readlink|find|ls|cat|grep|echo|xargs|du|df|stat|file|tree|pwd|env|printenv|whoami|hostname|uname|node\s+-[ep]\b|python3?\s+-c\b|Get-\w+|Measure-Object|Select-Object|Select-String|Where-Object|Sort-Object|Group-Object|Format-(?:Table|List|Wide)|Test-Path|Write-(?:Output|Host)|Out-String|Out-Host|ConvertTo-Json|ConvertFrom-Json|ForEach-Object|Resolve-Path|Split-Path|Join-Path|Compare-Object|\$[\w:.]+|"|')/iu;
 export function readOnlyLine(line) {
   if (scriptWrites.test(line)) return false;
+  // Inline code (node -e, python -c) counts as reading only when it does not write, delete, spawn or reach the network.
+  if (/(?:^|[\s;&|(])(?:node\s+(?:-e|-p|--eval|--print)|python3?\s+-c|py\s+-c)\s/iu.test(line) && checkSideEffects.test(line)) return false;
   const inner = [...line.matchAll(/\$\(([^()]*)\)/gu)].map(match => match[1]);
   const outer = line.replace(/\$\(([^()]*)\)/gu, 'X');
   return [outer, ...inner].every(part => part.split(/\|\||&&|\||;/u).map(segment => segment.trim()).filter(Boolean).every(segment => {
@@ -506,6 +579,17 @@ function killTree(child) {
     if (process.platform === 'win32') spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], {windowsHide: true, stdio: 'ignore'});
     else process.kill(-child.pid, 'SIGKILL');
   } catch { try { child.kill('SIGKILL'); } catch {} }
+}
+
+// A command that runs a script file of the work folder (bash x.sh, ./x.sh, powershell -File x.ps1, node x.js, python x.py)
+// is shown with that file's content, so the user sees what is running.
+const scriptFile = /(?:^|[\s;&|])(?:(?:bash|sh|zsh|node|python3?|py|cmd(?:\.exe)?\s+\/c|call)\s+|(?:powershell(?:\.exe)?|pwsh)\s+(?:-\w+(?:\s+(?!-)[^\s-]\S*)?\s+)*?-File\s+|\.[\/\\]|&\s*)["']?([\w.\/\\-]+\.(?:sh|bash|zsh|ps1|cmd|bat|js|mjs|cjs|py))["']?/iu;
+async function withScript(root, command) {
+  const name = scriptFile.exec(command)?.[1];
+  if (!name) return command;
+  const target = await workPath(root, name).catch(() => null);
+  const text = target && await readFile(target.full, 'utf8').catch(() => null);
+  return text && text.length <= 20000 && !text.includes('\0') ? `${command}\n\n# ── ${target.name} ──\n${text.replace(/\s+$/u, '')}` : command;
 }
 
 /** Run a process and collect its output (head and tail kept). */
@@ -612,6 +696,25 @@ export function smallAddition(diff, changes = []) {
   const lines = diff.split('\n');
   const added = lines.filter(line => line.startsWith('+') && !line.startsWith('+++')).length;
   return added > 0 && added <= 30 && !lines.some(line => line.startsWith('-') && !line.startsWith('---'));
+}
+
+/** A change that takes something out: a deleted file, or more than a few removed or changed lines. */
+export function removes(diff, changes = [], allowed = 0) {
+  return changes.some(change => change.kind === 'deleted') ||
+    String(diff ?? '').split('\n').filter(line => line.startsWith('-') && !line.startsWith('---')).length > allowed;
+}
+
+/** A unified-style diff body: changed lines with - and +, two unchanged lines of context around them, … between. */
+export function lineDiff(before, after, context = 2) {
+  const rows = [];
+  for (const group of compareLines(before, after).groups ?? []) {
+    const mark = group.kind === 'removed' ? '-' : group.kind === 'added' ? '+' : ' ';
+    for (const value of group.values) rows.push(mark + value);
+  }
+  const keep = rows.map((row, index) => row[0] !== ' ' || rows.slice(Math.max(0, index - context), index + context + 1).some(near => near[0] !== ' '));
+  const out = [];
+  rows.forEach((row, index) => { if (keep[index]) out.push(row); else if (keep[index - 1]) out.push('…'); });
+  return out.join('\n');
 }
 
 export function createWorkAgent({directory, account = () => '', browser, browserAgent, folderOf, retries = 4, retryDelay = 8000}) {
@@ -740,8 +843,9 @@ export function createWorkAgent({directory, account = () => '', browser, browser
     switch (action.action) {
       case 'plan': {
         // A goal keeps its success criteria; the model's own checklist is its work plan (todo).
-        const key = run.mode === 'goal' && run.criteria ? 'todo' : 'plan';
-        const clean = text => String(text).replace(/^\s*(?:[-*]\s*)?(?:\[[ xX✓]?\]\s*)?(?:\d+[.)]\s*)?(?:\[[ xX✓]?\]\s*)?/u, '').trim().slice(0, 200);
+        const key = run.criteria ? 'todo' : 'plan';
+        // Numbering the model adds ("1.", "[0]", "작업 2:") is dropped: the list itself shows the order.
+        const clean = text => String(text).replace(/^\s*(?:[-*]\s*)?(?:\[[ xX✓]?\]\s*)?(?:\[\d+\]\s*)?(?:(?:작업|단계|step)\s*\d+\s*[.):]?\s*)?(?:\d+[.)]\s*)?(?:\[[ xX✓]?\]\s*)?/iu, '').trim().slice(0, 200);
         const raw = Array.isArray(action.steps) ? action.steps : [];
         const steps = raw.map(step => clean(typeof step === 'object' && step ? step.title ?? step.step ?? step.text ?? step.task ?? JSON.stringify(step) : step)).filter(Boolean).slice(0, 20);
         const done = new Set((Array.isArray(action.done) ? action.done : []).map(Number));
@@ -844,39 +948,85 @@ export function createWorkAgent({directory, account = () => '', browser, browser
 
   // Without Git, the change of each file this run touched, from the copy kept before its first change (lines removed
   // and added, enough for a reviewer to see what was taken out).
+  // Without Git, the change of each file this run touched as a real line diff against the copy kept before its first
+  // change (with two lines of context), so a reviewer sees exactly what was added and taken out, repeated lines included.
+  // What the reviewer reads: Git's diff plus the new files Git does not track yet, or the backup diff without Git.
+  async function workDiff(run, root) {
+    if (!run.git) return backupDiff(run, root);
+    const tracked = await gitDiff(root);
+    const untracked = await runProcess('git', ['ls-files', '--others', '--exclude-standard'], {cwd: root, timeout: 8000, env: commandEnvironment()}).catch(() => null);
+    const fresh = new Set(String(untracked?.output ?? '').split('\n').map(line => line.trim()).filter(Boolean));
+    const added = [];
+    for (const change of run.changes.filter(item => item.kind === 'added' && fresh.has(item.path)).slice(0, 8)) {
+      const text = await readFile(path.join(root, change.path), 'utf8').catch(() => null);
+      if (text !== null) added.push(`--- /dev/null\n+++ ${change.path} (새 파일)\n` + lineDiff('', text));
+    }
+    return clip([tracked, ...added].filter(Boolean).join('\n\n'), 16000, 0);
+  }
+
   async function backupDiff(run, root) {
     const parts = [];
     for (const [name, existed] of Object.entries(run.backups ?? {}).slice(0, 8)) {
       const before = existed ? String(await readFile(path.join(directory, 'backups', run.id, createHash('sha256').update(name).digest('hex'))).catch(() => '')) : '';
       const after = String(await readFile(path.join(root, name)).catch(() => ''));
       if (before === after) continue;
-      const old = before.split('\n'), next = after.split('\n');
-      const kept = new Set(next), had = new Set(old);
-      parts.push(`--- ${name}\n` + [...old.filter(line => !kept.has(line)).map(line => '-' + line), ...next.filter(line => !had.has(line)).map(line => '+' + line)].join('\n'));
+      parts.push(`--- ${existed ? name : '/dev/null'}\n+++ ${after ? name : '/dev/null'}\n` + lineDiff(before, after));
     }
-    return clip(parts.join('\n\n'), 9000, 0);
+    return clip(parts.join('\n\n'), 16000, 0);
   }
+
 
   // An independent check of the work: the model, as a strict reviewer, compares the goal or task with what was done.
   // It also catches what an engineer easily misses: existing checks or behaviour removed without being asked.
+  // An independent check of the work, as a senior reviewer would do it: every success criterion with its evidence,
+  // correctness and edge cases, whether the tests really ran and pass, regressions (checks, tests or behaviour taken
+  // out), leftovers (TODO, stubs) and quality. Unverified counts as not done. A review that cannot be read is asked
+  // again and never counts as a pass.
   async function review(run, root, model, action, diff) {
     const checks = (run.lastChecks ?? []).map(check => `$ ${check.command}\n종료 코드 ${check.code}\n${check.output}`).join('\n\n');
-    const reply = await model.agent({signal: run.controller.signal, onText: () => {}, messages: [
-      {role: 'system', content: 'You are a strict reviewer of an autonomous engineer\'s work. Decide whether the GOAL is fully met and verified, from the evidence only. ' +
-        'It is not met when the diff removes or weakens existing validation, error handling, tests or behaviour that the goal did not ask to change, or when the change is unverified. ' +
-        'Answer with one JSON object: {"met":true|false,"missing":"Korean: what is not done, not verified or wrongly removed (empty when met)"}.'},
-      {role: 'user', content: `GOAL:\n${run.goal}\n\nPLAN:\n${(run.plan ?? []).map(step => (step.done ? '[x] ' : '[ ] ') + step.title).join('\n') || '(없음)'}\n\nENGINEER'S REPORT (${action.result}):\n${clip(action.summary, 4000)}\n\nCHANGED FILES:\n${run.changes.map(change => change.kind + ' ' + change.path).join('\n') || '(없음)'}\n\nDIFF:\n${diff || '(없음)'}\n\nLAST CHECKS:\n${checks || '(실행한 확인 없음)'}`},
-    ]});
-    for (const candidate of objects(String(reply.content ?? '').replace(/<think>[\s\S]*?<\/think>/giu, ''))) {
-      try { const value = JSON.parse(candidate); if (typeof value.met === 'boolean') return value; } catch {}
+    const criteria = (run.plan ?? []).map((step, index) => `${index}. ${step.done ? '[x]' : '[ ]'} ${step.title}`).join('\n');
+    const system = ['You are a strict reviewer (a senior staff engineer and QA lead) independently verifying an autonomous engineer\'s work. Be skeptical: something is done only when the diff and the command output prove it.',
+      'Review every aspect:',
+      '1. Each success criterion and every part of the goal: done, and verified by a command result or the diff.',
+      '2. Correctness: logic errors, edge cases (empty, null, boundaries, invalid input, errors), off-by-one, wrong assumptions.',
+      '3. Tests: the project\'s tests ran after the last change and passed; new behaviour has a test; no existing test was deleted, skipped or weakened.',
+      '4. Regressions: validation, error handling or behaviour removed or weakened without being asked; unrelated changes.',
+      '5. Completeness: no TODO, placeholder, stub or half-finished file; docs or config updated where the change needs it.',
+      '6. Quality: the project\'s conventions; no obvious security, data-loss or performance problem.',
+      'Unverified means not met. Report concrete, actionable problems with where they are (file:line or command) and how to fix them.',
+      'Answer with one JSON object only: {"met":true|false,"criteria":[{"index":0,"met":true|false,"evidence":"Korean: the proof, or what is missing"}],"issues":[{"severity":"high|medium|low","where":"file:line or command","problem":"Korean","fix":"Korean"}],"missing":"Korean summary of what must still be done (empty when met)"}.',
+      'met is true only when every criterion is met and no high or medium issue remains.'].join('\n');
+    const user = `GOAL:\n${run.goal}\n\nSUCCESS CRITERIA / PLAN:\n${criteria || '(없음)'}\n\nWORK PLAN:\n${(run.todo ?? []).map(step => (step.done ? '[x] ' : '[ ] ') + step.title).join('\n') || '(없음)'}\n\nENGINEER'S REPORT (${action.result}):\n${clip(action.summary, 4000)}\n\nCHANGED FILES:\n${run.changes.map(change => change.kind + ' ' + change.path).join('\n') || '(없음)'}\n\nDIFF:\n${diff || '(없음)'}\n\nCOMMANDS RUN (latest last):\n${checks || '(실행한 확인 없음)'}`;
+    let messages = [{role: 'system', content: system}, {role: 'user', content: user}];
+    for (let attempt = 0; attempt < 3 && !run.controller.signal.aborted; attempt++) {
+      const reply = await (model.review ?? model.agent)({signal: run.controller.signal, onText: () => {}, messages}).catch(error => ({error: error.message}));
+      const text = String(reply.content ?? '').replace(/<think>[\s\S]*?<\/think>/giu, '');
+      for (const candidate of objects(text)) {
+        let value;
+        try { value = JSON.parse(candidate); } catch { continue; }
+        if (typeof value?.met !== 'boolean') continue;
+        const issues = (Array.isArray(value.issues) ? value.issues : []).filter(item => item && typeof item === 'object').slice(0, 12);
+        const serious = issues.filter(item => /^(?:high|medium)$/iu.test(String(item.severity ?? '')));
+        const met = value.met && !serious.length;
+        // The criteria the reviewer confirmed are ticked; the others stay open.
+        if (Array.isArray(value.criteria) && run.plan?.length)
+          for (const item of value.criteria) if (Number.isInteger(item?.index) && run.plan[item.index]) run.plan[item.index].done = Boolean(item.met);
+        const lines = issues.map(item => `- [${item.severity ?? '?'}] ${item.where ? item.where + ': ' : ''}${item.problem ?? ''}${item.fix ? ' → ' + item.fix : ''}`);
+        const open = (Array.isArray(value.criteria) ? value.criteria : []).filter(item => item && item.met === false)
+          .map(item => `- 기준 ${item.index}${run.plan?.[item.index] ? ' (' + run.plan[item.index].title + ')' : ''}: ${item.evidence ?? '확인되지 않음'}`);
+        return {met, missing: [String(value.missing ?? '').trim(), ...open, ...lines].filter(Boolean).join('\n')};
+      }
+      if (reply.error === 'PROVIDER_CANCELLED') break;
+      if (reply.error) await new Promise(resolve => setTimeout(resolve, Math.min(60_000, retryDelay * (attempt + 1))));
+      else messages = [...messages, {role: 'assistant', content: clip(text, 2000)}, {role: 'user', content: 'Return only the JSON object described, with met, criteria, issues and missing.'}];
     }
-    return {met: true, missing: ''};
+    return {met: false, missing: '검토 결과를 받지 못했습니다. 남은 확인(테스트 실행과 기준별 근거)을 마친 뒤 다시 완료하세요.'};
   }
 
   // A script from an answer, run as given in the work folder (no model): approval as for the agent's commands, its
   // output and exit code as the result.
   async function runScript(run) {
-    const entry = {step: 1, action: 'run', label: `스크립트 실행 · ${run.language}`, started: Date.now()};
+    const entry = {step: 1, action: 'run', label: `스크립트 실행 · ${run.language}`, started: Date.now(), command: run.script};
     let scratch;
     try {
       const root = await folderOf(run.sessionId);
@@ -931,7 +1081,7 @@ export function createWorkAgent({directory, account = () => '', browser, browser
       run.folder = root;
       const git = await gitState(root);
       run.git = Boolean(git);
-      const top = await listFolder(root, {path: '.', depth: 2}).catch(() => '');
+      const top = await listFolder(root, {path: '.', depth: levelProfile(run.level).context}).catch(() => '');
       // The project's own instructions for agents, as Codex (AGENTS.md) and Claude Code (CLAUDE.md) read them.
       const guides = [];
       for (const name of ['AGENTS.md', 'CLAUDE.md', '.snc/instructions.md', '.github/copilot-instructions.md', 'CONTRIBUTING.md']) {
@@ -945,11 +1095,11 @@ export function createWorkAgent({directory, account = () => '', browser, browser
         run.context ? 'CONTEXT (the session\'s work target; follow it):\n' + clip(run.context, 4000) : '',
         earlier.length ? 'EARLIER IN THIS SESSION:\n' + earlier.join('\n') : '',
         guides.length ? 'PROJECT INSTRUCTIONS (follow them):\n' + guides.join('\n\n') : '',
-        `WORK FOLDER: ${root}`, git ? 'GIT STATUS:\n' + clip(git, 1500) : 'Not a Git repository.', 'FILES:\n' + clip(top, 6000)].filter(Boolean).join('\n\n');
-      const limit = limits[run.mode];
-      let reviews = 0, finals = 0;
-      // A goal starts from its success criteria: checkable statements the work and the reviewer are held to.
-      if (run.mode === 'goal' && !run.plan.length) {
+        `WORK FOLDER: ${root}`, git ? 'GIT STATUS:\n' + clip(git, 1500) : 'Not a Git repository.', 'FILES:\n' + clip(top, run.level <= 10 ? 3000 : 6000)].filter(Boolean).join('\n\n');
+      let limit = levelProfile(run.level);
+      let reviews = 0, finals = 0, unreadable = 0;
+      // A goal (or long task) starts from its success criteria: checkable statements the work and the reviewer are held to.
+      const planCriteria = async () => {
         run.phase = 'PLANNING';
         const reply = await model.agent({signal: run.controller.signal, onText: () => {}, messages: [
           {role: 'system', content: 'List the success criteria of the goal: 3 to 7 short, checkable Korean statements (what must exist or pass, and how it is verified). Answer with one JSON object: {"criteria":["..."]}.'},
@@ -961,21 +1111,38 @@ export function createWorkAgent({directory, account = () => '', browser, browser
             if (criteria.length) { run.plan = criteria.map(title => ({title, done: false})); run.criteria = true; break; }
           } catch {}
         }
-        if (run.plan.length) run.steps.push({step: 0, action: 'plan', label: '성공 기준 정리 · ' + run.plan.length + '개', ok: true, started: Date.now(),
+        if (run.plan.length) run.steps.push({step: run.steps.length ? run.steps.at(-1).step : 0, action: 'plan', label: '성공 기준 정리 · ' + run.plan.length + '개', ok: true, started: Date.now(),
           output: run.plan.map((item, index) => `${index}. ${item.title}`).join('\n')});
-      }
-      for (let step = 1; step <= limit.steps; step++) {
+      };
+      if (deepWork(run) && !run.plan.length) await planCriteria();
+      for (let step = 1; step <= levelProfile(maxLevel).steps; step++) {
         if (run.controller.signal.aborted) { run.status = 'STOPPED'; return; }
-        if (Date.now() - run.started > limit.minutes * 60000) break;
+        // Bigger than it looked: the level rises (more room and reviews; from 7, success criteria), with the reason.
+        const grown = grownLevel(run, step);
+        if (grown > run.level) {
+          const from = run.level, before = levelProfile(from), files = run.changes.length > before.files;
+          run.level = grown;
+          limit = levelProfile(grown);
+          run.steps.push({step, action: 'note', label: `작업 규모 ${from} → ${grown}`, ok: true, started: Date.now(),
+            output: `규모 ${from}(${levelName(from)})로 시작했지만 ${files ? `바뀐 파일이 ${run.changes.length}개` : Date.now() - run.started > before.minutes * 48000 ? `${Math.round((Date.now() - run.started) / 60000)}분이 지나` : `${step - 1}단계가 지나`} ` +
+              `규모 ${grown}(${levelName(grown)})로 이어갑니다: 최대 ${limit.steps}단계·${limit.minutes}분, 검토 최대 ${limit.reviews}회${grown >= deepFrom ? ', 성공 기준을 정하고 검토를 통과할 때까지' : ''}.`});
+          if (deepWork(run) && !run.criteria) await planCriteria();
+          if (run.controller.signal.aborted) { run.status = 'STOPPED'; return; }
+        }
+        if (step > limit.steps || Date.now() - run.started > limit.minutes * 60000) break;
         const older = trail.slice(0, -(run.window ?? keep)).map(item => `${item.step}. ${item.label} → ${clip(item.output, 160).replace(/\s+/gu, ' ')}`).slice(run.window ? -60 : -200);
-        const messages = [{role: 'system', content: instructions({goal: run.mode === 'goal', git: run.git, platform: process.platform === 'win32' ? 'Windows' : process.platform === 'darwin' ? 'macOS' : 'Linux'})},
+        const messages = [{role: 'system', content: instructions({goal: run.mode === 'goal', level: run.level, git: run.git, platform: process.platform === 'win32' ? 'Windows' : process.platform === 'darwin' ? 'macOS' : 'Linux'})},
           {role: 'user', content: intro + (older.length ? '\n\nEARLIER STEPS (summarized):\n' + older.join('\n') : '') +
             (run.plan?.length ? (run.criteria ? '\n\nSUCCESS CRITERIA:\n' : '\n\nCURRENT PLAN:\n') + run.plan.map((item, index) => `${item.done ? '[x]' : '[ ]'} ${index}. ${item.title}`).join('\n') : '') +
             (run.todo?.length ? '\n\nWORK PLAN:\n' + run.todo.map((item, index) => `${item.done ? '[x]' : '[ ]'} ${index}. ${item.title}`).join('\n') : '')}];
         // When the model's context overflowed, fewer steps are kept word for word and results are cut shorter (Codex
         // compacts the same way before going on).
+        // Only the latest two results go in full; older ones in the window are cut short, so each request stays small
+        // and a local model answers faster (what it needs again it can read again).
         const window = run.window ?? keep, room = run.window ? [3000, 1000] : [9000, 3000];
-        for (const item of trail.slice(-window)) messages.push({role: 'assistant', content: item.raw}, {role: 'user', content: 'RESULT:\n' + clip(item.output, ...room)});
+        const kept = trail.slice(-window);
+        kept.forEach((item, index) => messages.push({role: 'assistant', content: index >= kept.length - 2 ? item.raw : clip(item.raw, 1200)},
+          {role: 'user', content: 'RESULT:\n' + (index >= kept.length - 2 ? clip(item.output, ...room) : clip(item.output, 1200, 400))}));
         if (!trail.length) messages.push({role: 'user', content: 'Begin. Answer with one JSON action.'});
         // Messages the user sent while the agent worked are followed from the next step.
         if (run.notes.length) {
@@ -1005,17 +1172,27 @@ export function createWorkAgent({directory, account = () => '', browser, browser
             {role: 'user', content: 'Answer with exactly one JSON action as described, for example {"thought":"...","action":"read","path":"README.md"}.'}]);
           action = parseAction(reply.content);
         }
-        // A failed request (timeout, dropped connection, rate limit) is tried again after a pause before the work stops.
+        // A failed request (timeout, dropped connection, busy server) is tried again with longer pauses before the work
+        // stops; a goal waits longer, so a slow or briefly unavailable model does not end it.
+        const tries = run.mode === 'goal' ? retries * 2 : Math.max(2, Math.ceil(retries * levelProfile(run.level).tries));
         for (let retry = 0; !action && reply.error && !['PROVIDER_CANCELLED', 'PROVIDER_QUOTA_EXHAUSTED', 'CONSOLE_API_KEY_UNAVAILABLE'].includes(reply.error) &&
-            !/^PROVIDER_HTTP_(?:400|401|403|404)$/u.test(reply.error) && retry < retries && !run.controller.signal.aborted; retry++) {
-          // A busy model server often answers empty; it gets a few more tries with longer pauses.
+            !/^PROVIDER_HTTP_(?:400|401|403|404)$/u.test(reply.error) && retry < tries && !run.controller.signal.aborted; retry++) {
           run.live = `AI API 응답 오류(${reply.error}) · ${retry + 1}번째 다시 요청`;
-          await new Promise(resolve => setTimeout(resolve, retryDelay * (retry + 1)));
+          await new Promise(resolve => setTimeout(resolve, Math.min(60_000, retryDelay * (retry + 1))));
           if (run.controller.signal.aborted) break;
           reply = await ask(reply.error === 'PROVIDER_EMPTY_OUTPUT' ? [...messages, {role: 'user', content: 'Your last answer was empty. Answer with exactly one JSON action.'}] : messages);
           action = parseAction(reply.content);
         }
         if (run.controller.signal.aborted) { run.status = 'STOPPED'; return; }
+        // An answer that cannot be read as an action is sent back (up to three in a row) instead of ending the work.
+        if (!action && !reply.error && (unreadable = (unreadable ?? 0) + 1) <= 3) {
+          const said = String(reply.content ?? '').replace(/\s+/gu, ' ').slice(0, 300);
+          run.steps.push({step, action: 'note', label: '응답 형식 다시 요청', output: said || '(빈 응답)', ok: false, started: Date.now()});
+          trail.push({step, label: '응답 형식 다시 요청', raw: clip(reply.content ?? '', 1500),
+            output: 'FORMAT: that answer was not one JSON action, so nothing was done. Answer with exactly one JSON action as described (for example {"thought":"...","action":"read","path":"README.md"}), or done when the work is finished.'});
+          continue;
+        }
+        if (action) unreadable = 0;
         if (!action) throw new Error(reply.error ? 'AI API 요청이 실패했습니다: ' + reply.error
           : 'AI 응답에서 동작을 읽지 못했습니다. 받은 응답: ' + String(reply.content ?? '').replace(/\s+/gu, ' ').slice(0, 200));
         // Absolute paths inside the work folder are shown and used relative to it.
@@ -1023,12 +1200,14 @@ export function createWorkAgent({directory, account = () => '', browser, browser
           const relative = path.relative(root, action.path);
           if (!relative.startsWith('..') && !path.isAbsolute(relative)) action.path = relative.split(path.sep).join('/') || '.';
         }
-        const entry = {step, action: action.action, label: describe(action), thought: String(action.thought ?? '').slice(0, 400), started: Date.now()};
+        // A command keeps its whole text, shown while it runs (the label keeps only its first line).
+        const entry = {step, action: action.action, label: describe(action), thought: String(action.thought ?? '').slice(0, 400), started: Date.now(),
+          ...(action.action === 'run' && typeof action.command === 'string' ? {command: await withScript(root, action.command.slice(0, 20000))} : {})};
         run.steps.push(entry);
         if (action.action === 'done' || action.action === 'ask') {
           const summary = action.action === 'ask' ? action.question : action.summary;
           // After changes, the project's tests must still pass before the work counts as done.
-          const command = action.action === 'done' && action.result !== 'fail' && run.changes.length && finals < 3 && step < limit.steps ? await projectTest(root) : null;
+          const command = action.action === 'done' && action.result !== 'fail' && run.changes.length && finals < 6 && step < limit.steps ? await projectTest(root) : null;
           if (command) {
             finals++;
             run.phase = 'VERIFYING';
@@ -1046,27 +1225,37 @@ export function createWorkAgent({directory, account = () => '', browser, browser
             }
             run.steps.splice(run.steps.indexOf(entry), 0, {step, action: 'run', label: '최종 확인 · ' + command, output, ok: true, started: Date.now(), seconds: result.seconds});
           }
-          let checked = run.mode === 'goal' || (action.result === 'pass' && run.changes.length > 0 && reviews < 1);
-          const diff = checked && action.action === 'done' ? await (run.git ? gitDiff(root) : backupDiff(run, root)).catch(() => '') : '';
+          const deep = deepWork(run), goal = run.mode === 'goal';
+          let checked = deep || (action.result === 'pass' && run.changes.length > 0 && reviews < limit.reviews);
+          const diff = checked && action.action === 'done' ? await workDiff(run, root).catch(() => '') : '';
           // A small task that only adds (nothing removed or deleted) and whose project tests passed is done without
           // the extra review call, so simple work finishes fast; anything that takes something out is still reviewed.
-          if (checked && run.mode !== 'goal' && smallAddition(diff, run.changes)) checked = false;
-          if (checked && action.action === 'done' && reviews < 3 && step < limit.steps) {
+          // A short task is reviewed only when it took something out: a deleted file or more than a few lines (a
+          // one-line fix is checked by its own verification, not a second model).
+          if (checked && !deep && (smallAddition(diff, run.changes) || (run.level <= 10 && !removes(diff, run.changes, 5)))) checked = false;
+          if (checked && action.action === 'done' && reviews < limit.reviews && step < limit.steps) {
             run.phase = 'REVIEWING';
-            const verdict = await review(run, root, model, action, diff).catch(() => ({met: true}));
+            const verdict = await review(run, root, model, action, diff);
             reviews++;
+            run.lastVerdict = verdict;
             if (!verdict.met) {
-              entry.label = run.mode === 'goal' ? '목표 검토 · 아직 미달성' : '변경 검토 · 보완 필요';
-              entry.output = verdict.missing || (run.mode === 'goal' ? '목표가 아직 충족되지 않았습니다.' : '변경을 보완해야 합니다.');
+              entry.label = goal ? '목표 검토 · 아직 미달성' : deep ? '작업 검토 · 아직 미완료' : '변경 검토 · 보완 필요';
+              entry.output = verdict.missing || (goal ? '목표가 아직 충족되지 않았습니다.' : deep ? '작업이 아직 끝나지 않았습니다.' : '변경을 보완해야 합니다.');
               trail.push({step, label: entry.label, raw: JSON.stringify({action: 'done', result: action.result, summary: clip(summary, 800)}),
-                output: `REVIEWER: the ${run.mode === 'goal' ? 'goal is NOT met' : 'change is NOT acceptable'} yet. Missing: ` + entry.output + '\nContinue working until it is fixed and verified, then done again.'});
+                output: `REVIEWER: the ${goal ? 'goal is NOT met' : deep ? 'task is NOT complete' : 'change is NOT acceptable'} yet. Missing: ` + entry.output + '\nContinue working until it is fixed and verified, then done again.'});
               continue;
             }
-            entry.label = run.mode === 'goal' ? '목표 달성 확인' : '변경 검토 통과';
-            if (run.mode === 'goal') run.plan = run.plan.map(item => ({...item, done: true}));
+            entry.label = goal ? '목표 달성 확인' : deep ? '작업 완료 확인' : '변경 검토 통과';
+            if (deep) run.plan = run.plan.map(item => ({...item, done: true}));
           }
           run.result = action.action === 'ask' ? 'question' : ['pass', 'fail'].includes(action.result) ? action.result : 'info';
           run.summary = String(summary ?? '').slice(0, 12000) || '(요약 없음)';
+          // Out of reviews with the goal still not met: reported as not met, with what is missing, never as a pass.
+          if (action.action === 'done' && deepWork(run) && run.lastVerdict && !run.lastVerdict.met && !/^(?:목표 달성|작업 완료) 확인/u.test(entry.label)) {
+            run.result = 'fail';
+            entry.label = run.mode === 'goal' ? '목표 검토 한도 · 미달성' : '작업 검토 한도 · 미완료';
+            run.summary += '\n\n**검토 결과 아직 남은 일**\n' + run.lastVerdict.missing;
+          }
           entry.output = action.action === 'ask' ? '사용자 답변 대기' : '완료';
           run.status = 'COMPLETED';
           return;
@@ -1085,7 +1274,7 @@ export function createWorkAgent({directory, account = () => '', browser, browser
         void persist(run);
       }
       run.result = 'info';
-      run.summary = `작업 한도(${limits[run.mode].steps}단계 또는 ${limits[run.mode].minutes}분)에 도달했습니다. 지금까지의 변경은 작업 폴더에 남아 있습니다. 이어서 진행하려면 같은 목표를 다시 지시하세요.`;
+      run.summary = `작업 한도(${limit.steps}단계 또는 ${limit.minutes}분)에 도달했습니다. 지금까지의 변경은 작업 폴더에 남아 있습니다. 이어서 진행하려면 같은 목표를 다시 지시하세요.`;
       run.status = 'COMPLETED';
     } catch (error) {
       if (run.controller.signal.aborted) { run.status = 'STOPPED'; return; }
@@ -1107,16 +1296,21 @@ export function createWorkAgent({directory, account = () => '', browser, browser
   const history_ = async sessionId => (await history()).filter(item => item.sessionId === sessionId);
 
   return {
-    start({sessionId, goal, mode = 'task', context = '', connection, script, language}) {
+    start({sessionId, goal, mode = 'task', level, size, route, context = '', connection, script, language}) {
       if (typeof sessionId !== 'string' || !/^[A-Za-z0-9-]{1,80}$/u.test(sessionId)) throw new Error('세션을 확인하세요.');
       if (typeof goal !== 'string' || !goal.trim() || goal.length > 8000) throw new Error('작업 내용을 확인하세요.');
       if (mode === 'script' && (typeof script !== 'string' || !script.trim() || script.length > 20000 || !scriptShells.test(String(language ?? ''))))
         throw new Error('실행할 스크립트를 확인하세요.');
-      if (![...Object.keys(limits)].includes(mode)) throw new Error('작업 방식을 확인하세요.');
+      if (!modes.includes(mode)) throw new Error('작업 방식을 확인하세요.');
+      if ((level !== undefined && !(Number.isInteger(level) && level >= 1 && level <= maxLevel)) || (size !== undefined && !Object.hasOwn(sizeLevels, size)))
+        throw new Error(`작업 규모를 확인하세요 (1–${maxLevel}).`);
       if ([...runs.values()].some(run => run.status === 'RUNNING' && run.sessionId === sessionId)) throw new Error('이 세션에서 다른 작업이 진행 중입니다.');
       for (const [id, run] of runs) if (run.finished && Date.now() - run.finished > 30 * 60 * 1000) runs.delete(id);
       const id = randomUUID();
-      const run = {id, sessionId, mode, goal: goal.trim(), context: String(context ?? '').slice(0, 6000), connection, status: 'RUNNING', phase: 'READING',
+      // The 업무·직원·프로젝트 the request was identified as, kept with the run to show.
+      const known = route && typeof route === 'object' && ['business', 'employee', 'project'].includes(route.type) && typeof route.id === 'string' && typeof route.name === 'string'
+        ? {type: route.type, id: route.id.slice(0, 120), name: route.name.slice(0, 120), ...(route.by === 'MODEL' ? {by: 'MODEL'} : {})} : undefined;
+      const run = {id, sessionId, mode, level: levelOf(mode, level, size), ...(known ? {route: known} : {}), goal: goal.trim(), context: String(context ?? '').slice(0, 6000), connection, status: 'RUNNING', phase: 'READING',
         ...(mode === 'script' ? {script, language: String(language).toLowerCase()} : {}),
         steps: [], changes: [], plan: [], notes: [], backups: {}, after: {}, servers: [], services: [], controller: new AbortController(), started: Date.now()};
       // The content a file had before this run first changed it, kept so the run can be undone.

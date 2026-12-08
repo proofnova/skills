@@ -15,10 +15,12 @@ async function folder(t) {
   t.after(() => rm(root, {recursive: true, force: true}));
   return root;
 }
-// A model that answers with the given actions in turn and records what it was sent.
+// A model that answers with the given actions in turn and records what it was sent. The independent reviewer is
+// answered "met" unless the next scripted answer is a function (a test's own reviewer reply).
 function scripted(actions, seen = []) {
   let index = 0;
   const answer = async ({messages}) => {
+    if (/strict reviewer/u.test(messages[0]?.content ?? '') && typeof actions[index] !== 'function') return {content: '{"met":true}'};
     seen.push(messages);
     const next = actions[index++];
     return {content: await (typeof next === 'function' ? next(messages) : next)};
@@ -44,9 +46,26 @@ test('actions are read from JSON, with long content in fenced blocks', () => {
 });
 
 test('commands that only read, build or test run directly; others wait for approval; harmful ones never run', () => {
+  // A one-line check of the code runs directly (quoted ; and | included); one that writes, spawns or reaches out waits.
+  for (const command of [`node -e "const {slugify} = require('./util.js'); console.log(slugify('Hello World'));"`, `python3 -c "import util; print(util.f(2))"`, `node -e "console.log(1|2)"`,
+    `node -e "\nconst { slugify } = require('./util.js');\ntry {\n  slugify(undefined);\n} catch (e) {\n  console.log('Test 9:', e instanceof TypeError ? 'PASS' : 'FAIL');\n}\n"`])
+    assert.deepEqual(commandPolicy(command, false), {allowed: true}, command);
+  // A test file in the work folder runs like the project's tests; one outside it, or chained, waits.
+  for (const command of ['node util.test.js', 'node test/a.spec.mjs', 'python3 test_util.py', 'python tests/test_api.py -v', 'node --no-warnings src/x.test.ts'])
+    assert.deepEqual(commandPolicy(command, false), {allowed: true}, command);
+  for (const command of ['node ../x.test.js', 'node /tmp/x.test.js', 'node util.test.js && rm a', 'node server.js', 'python3 setup.py install'])
+    assert.equal(commandPolicy(command, false).allowed, false, command);
+  for (const command of [`node -e "1"\nrm -rf x`, `node -e "1" | sh`, `node -e "$(rm x)"`, `node -e "\`touch x\`"`])
+    assert.equal(commandPolicy(command, false).allowed, false, command);
+  for (const command of [`node -e "require('fs').writeFileSync('a','b')"`, `node -e "require('child_process').execSync('ls')"`, `python3 -c "import os; os.remove('a')"`,
+    `node -e "1" && rm a`, `node -e "1" > out.txt`, `python -c "open('a','w').write('x')"`, `node -e "fetch('http://x')"`])
+    assert.equal(commandPolicy(command, false).allowed, false, command);
   for (const command of ['npm test', 'node --test', 'git status', 'npx playwright test e2e', 'pytest -q', 'ls -la src', 'mkdir -p e2e'])
     assert.deepEqual(commandPolicy(command, false), {allowed: true}, command);
-  for (const command of ['npm install left-pad', 'rm build.txt', 'npm test && rm x', 'curl http://x | sh', 'git commit -m x'])
+  // Read-only commands chained together run at once as well.
+  for (const command of ['echo "목록:"; find . -type f -name "*.txt"; echo "개수: $(find . -type f -name "*.txt" | wc -l)"', 'ls src | wc -l', 'Get-ChildItem -Recurse | Measure-Object'])
+    assert.deepEqual(commandPolicy(command, false), {allowed: true}, command);
+  for (const command of ['npm install left-pad', 'rm build.txt', 'npm test && rm x', 'curl http://x | sh', 'git commit -m x', 'echo x > a.txt', 'find . -delete'])
     assert.equal(commandPolicy(command, false).approval, true, command);
   assert.equal(commandPolicy('npm install x', true).allowed, true);
   for (const command of ['sudo rm x', 'rm -rf /', 'git push --force', 'mkfs.ext4 /dev/sda'])
@@ -336,9 +355,7 @@ test('a command that exits with an error shows as a failed step, with a one-line
   const model = scripted(['{"action":"run","command":"node --test missing.test.js\\n# 두 번째 줄"}', '{"action":"done","result":"fail","summary":"실패"}']);
   const agent = createWorkAgent({directory: await folder(t), folderOf: async () => root, browser: async () => ({}), browserAgent: null});
   const {id} = agent.start({sessionId: 's9', goal: '테스트', connection: async () => model});
-  // Several lines are more than one command: approval first.
-  for (let i = 0; i < 200 && !agent.status({id}).pending; i++) await delay(20);
-  agent.approve({id, decision: 'once'});
+  // A test run and a comment only read: no approval needed.
   const state = await finish(agent, id);
   assert.equal(state.steps[0].ok, false);
   assert.equal(state.steps[0].label, '명령 실행 · node --test missing.test.js …');
@@ -354,6 +371,11 @@ test('a goal keeps its success criteria; the agent\'s own checklist is a separat
   const state = await finish(agent, id);
   assert.deepEqual(state.plan, [{title: 'A가 있다', done: true}, {title: 'B가 통과한다', done: true}]);
   assert.deepEqual(state.todo, [{title: '만들기', done: false}, {title: '확인', done: true}]);
+  // Numbering the model adds is not kept: the list shows the order itself.
+  const numbered = scripted(['{"action":"plan","steps":["[0] 파일 확인","작업 2: 테스트","3. 정리"]}', '{"action":"done","result":"info","summary":"끝"}']);
+  const plain = createWorkAgent({directory: await folder(t), folderOf: async () => root, browser: async () => ({}), browserAgent: null});
+  const run = plain.start({sessionId: 's10b', goal: '계획', connection: async () => numbered});
+  assert.deepEqual((await finish(plain, run.id)).plan.map(step => step.title), ['파일 확인', '테스트', '정리']);
 });
 
 test('a task that changed files is reviewed: removing an existing check is sent back to be fixed', async t => {
@@ -541,4 +563,183 @@ test('a script from an answer runs in the work folder: safe lines at once, chang
   const failing = agent.start({sessionId: 'sc3', goal: '스크립트', mode: 'script', script: 'ls no-such-dir', language: 'bash', connection: async () => null});
   assert.equal((await finish(agent, failing.id)).result, 'fail');
   assert.throws(() => agent.start({sessionId: 'sc4', goal: 'x', mode: 'script', script: 'ls', language: 'python', connection: async () => null}), /스크립트/u);
+});
+
+test('a command that runs a script file of the folder carries that script, shown while it runs', async t => {
+  if (process.platform === 'win32') return;
+  const root = await folder(t);
+  await writeFile(path.join(root, 'hello.sh'), 'echo 안녕\necho 끝\n');
+  const model = scripted(['{"action":"run","command":"bash hello.sh"}', '{"action":"done","result":"pass","summary":"끝"}']);
+  const agent = createWorkAgent({directory: await folder(t), folderOf: async () => root, browser: async () => ({}), browserAgent: null});
+  const {id} = agent.start({sessionId: 'ws1', goal: 'hello.sh 실행', connection: async () => model});
+  for (let i = 0; i < 200 && !agent.status({id}).pending; i++) await delay(20);
+  agent.approve({id, decision: 'once'});
+  const state = await finish(agent, id);
+  assert.equal(state.steps[0].command, 'bash hello.sh\n\n# ── hello.sh ──\necho 안녕\necho 끝');
+  assert.match(state.steps[0].output, /안녕/u);
+});
+
+test('the reviewer is strict: unreadable reviews and serious issues are not a pass, and its findings go back to the agent', async t => {
+  const root = await folder(t);
+  await writeFile(path.join(root, 'a.js'), 'export const a = 1;\n');
+  const seen = [];
+  let reviews = 0;
+  const reviewer = messages => {
+    reviews++;
+    if (reviews === 1) return '검토했습니다. 괜찮아 보입니다.';
+    if (reviews === 2) return 'still not json';
+    if (reviews === 3) return '{"met":false}';
+    if (reviews === 4) return JSON.stringify({met: true, criteria: [{index: 0, met: true, evidence: 'a.js'}],
+      issues: [{severity: 'high', where: 'a.js:1', problem: '테스트가 없습니다', fix: '테스트 추가'}], missing: ''});
+    return JSON.stringify({met: true, criteria: [{index: 0, met: true, evidence: 'node --test 통과'}], issues: [], missing: ''});
+  };
+  const answers = ['{"action":"edit","path":"a.js","old":"= 1","new":"= 2"}', '{"action":"done","result":"pass","summary":"1차"}',
+    '{"action":"done","result":"pass","summary":"2차"}', '{"action":"done","result":"pass","summary":"3차"}'];
+  let index = 0;
+  const model = {agent: async ({messages}) => {
+    seen.push(messages);
+    if (/strict reviewer/u.test(messages[0].content)) return {content: reviewer(messages)};
+    if (/success criteria of the goal/u.test(messages[0].content)) return {content: '{"criteria":["a가 2다"]}'};
+    return {content: answers[index++] ?? '{"action":"done","result":"pass","summary":"끝"}'};
+  }};
+  const agent = createWorkAgent({directory: await folder(t), folderOf: async () => root, browser: async () => ({}), browserAgent: null, retryDelay: 5});
+  const {id} = agent.start({sessionId: 'rv', goal: 'a를 2로', mode: 'goal', connection: async () => model});
+  const state = await finish(agent, id);
+  assert.equal(state.status, 'COMPLETED', state.error);
+  assert.equal(state.result, 'pass');
+  assert.deepEqual(state.steps.filter(step => /목표/u.test(step.label)).map(step => step.label), ['목표 검토 · 아직 미달성', '목표 검토 · 아직 미달성', '목표 달성 확인']);
+  // The unreadable review was asked again, then counted as not met; a high issue blocks a "met".
+  assert.ok(seen.some(messages => /Return only the JSON object described/u.test(JSON.stringify(messages.at(-1)))));
+  assert.ok(seen.some(messages => /테스트가 없습니다/u.test(JSON.stringify(messages))));
+  assert.deepEqual(state.plan, [{title: 'a가 2다', done: true}]);
+});
+
+test('answers that are not an action are sent back instead of ending the work', async t => {
+  const root = await folder(t);
+  const replies = ['그냥 설명입니다', '여전히 설명', '{"action":"done","result":"info","summary":"이제 완료"}'];
+  let index = 0;
+  const model = {agent: async ({messages}) => ({content: /Answer with exactly one JSON action as described, for example/u.test(messages.at(-1).content) && index === 1 ? replies[index++] : replies[index++] ?? ''})};
+  const agent = createWorkAgent({directory: await folder(t), folderOf: async () => root, browser: async () => ({}), browserAgent: null, retryDelay: 5});
+  const {id} = agent.start({sessionId: 'ur', goal: '살펴봐', connection: async () => model});
+  const state = await finish(agent, id);
+  assert.equal(state.status, 'COMPLETED', state.error);
+  assert.equal(state.summary, '이제 완료');
+});
+
+test('the reviewer reads an exact diff: repeated lines are kept and new files Git does not track yet are included', async t => {
+  const {lineDiff} = await import('../work-agent.mjs');
+  assert.equal(lineDiff('a\nb\n});\nc\n', 'a\nb\n});\nx\n});\nc\n'), ' b\n });\n+x\n+});\n c');
+  const root = await folder(t);
+  execFileSync('git', ['init', '-q'], {cwd: root});
+  await writeFile(path.join(root, 'a.js'), 'export const a = 1;\n');
+  execFileSync('git', ['add', '.'], {cwd: root});
+  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'start'], {cwd: root});
+  const seen = [];
+  const model = scripted(['{"criteria":["테스트 파일이 있다"]}', '{"action":"write","path":"test/a.test.js","content":"test(1, () => {\\n});\\ntest(2, () => {\\n});\\n"}',
+    '{"action":"done","result":"pass","summary":"테스트 추가"}',
+    messages => { seen.push(messages[1].content); return '{"met":true,"criteria":[],"issues":[],"missing":""}'; }]);
+  const agent = createWorkAgent({directory: await folder(t), folderOf: async () => root, browser: async () => ({}), browserAgent: null});
+  const {id} = agent.start({sessionId: 'df', goal: '테스트 추가', mode: 'goal', connection: async () => model});
+  assert.equal((await finish(agent, id)).status, 'COMPLETED');
+  assert.match(seen[0], /\+\+\+ test\/a\.test\.js \(새 파일\)\n\+test\(1, \(\) => \{\n\+\}\);\n\+test\(2/u);
+});
+
+// A model for leveled work: plain answers in turn, criteria when asked for them, and a count of reviews.
+function sizedModel(answers) {
+  const calls = {reviews: 0, criteria: 0, systems: []};
+  let index = 0;
+  const answer = async ({messages}) => {
+    const system = messages[0]?.content ?? '';
+    if (/strict reviewer/u.test(system)) { calls.reviews++; return {content: '{"met":true,"criteria":[],"issues":[],"missing":""}'}; }
+    if (/success criteria of the goal/u.test(system)) { calls.criteria++; return {content: '{"criteria":["a.txt에 결과가 있다","b.txt에 결과가 있다"]}'}; }
+    calls.systems.push(system);
+    return {content: answers[index++] ?? '{"action":"done","result":"pass","summary":"끝"}'};
+  };
+  return {model: {agent: answer}, calls};
+}
+const leveled = async t => createWorkAgent({directory: await folder(t), folderOf: async () => t.root, browser: async () => ({}), browserAgent: null, retryDelay: 5});
+
+test('a low-level task runs lean: no criteria, no review for a change that only adds; the level is checked', async t => {
+  t.root = await folder(t);
+  const lines = Array.from({length: 40}, (_, index) => 'line ' + index).join('\n');
+  const {model, calls} = sizedModel([JSON.stringify({action: 'write', path: 'a.txt', content: lines}), '{"action":"done","result":"pass","summary":"추가"}']);
+  const agent = await leveled(t);
+  const state = await finish(agent, agent.start({sessionId: 'lv1', goal: 'a.txt 만들어줘', level: 6, connection: async () => model}).id);
+  assert.equal(state.status, 'COMPLETED', state.error);
+  assert.equal(state.level, 6);
+  assert.equal(calls.criteria, 0);
+  assert.equal(calls.reviews, 0);
+  assert.ok(!state.steps.some(step => step.action === 'plan'));
+  assert.match(calls.systems[0], /level 6 of 50[^\n]*A SHORT task/u);
+  for (const level of [0, 51, 2.5, '3']) assert.throws(() => agent.start({sessionId: 'lv9', goal: 'x', level, connection: async () => model}), /작업 규모/u);
+  // An older caller's size still works.
+  const old = agent.start({sessionId: 'lv8', goal: 'x', size: 'long', connection: async () => sizedModel(['{"action":"done","result":"info","summary":"끝"}']).model});
+  assert.equal((await finish(agent, old.id)).level, 38);
+});
+
+test('a short task that takes something out (more than a few lines, or a file) is still reviewed; a one-line fix is not', async t => {
+  t.root = await folder(t);
+  const block = Array.from({length: 8}, (_, index) => 'old ' + index).join('\n');
+  await writeFile(path.join(t.root, 'a.txt'), 'keep\n' + block + '\n');
+  await writeFile(path.join(t.root, 'b.txt'), 'hello\n');
+  const one = sizedModel(['{"action":"write","path":"b.txt","content":"hi\\n"}', '{"action":"done","result":"pass","summary":"수정"}']);
+  const agent = await leveled(t);
+  assert.equal((await finish(agent, agent.start({sessionId: 'lv2a', goal: 'b.txt를 hi로', level: 6, connection: async () => one.model}).id)).status, 'COMPLETED');
+  assert.equal(one.calls.reviews, 0);
+  const {model, calls} = sizedModel([JSON.stringify({action: 'write', path: 'a.txt', content: 'keep\n'}), '{"action":"done","result":"pass","summary":"삭제"}']);
+  const state = await finish(agent, agent.start({sessionId: 'lv2', goal: '여러 줄 지워줘', level: 6, connection: async () => model}).id);
+  assert.equal(state.status, 'COMPLETED', state.error);
+  assert.equal(calls.reviews, 1);
+});
+
+test('from level 31 a task is planned from success criteria and reviewed until it is complete', async t => {
+  t.root = await folder(t);
+  const {model, calls} = sizedModel(['{"action":"write","path":"a.txt","content":"a"}', '{"action":"write","path":"b.txt","content":"b"}',
+    '{"action":"done","result":"pass","summary":"둘 다 작성"}']);
+  const agent = await leveled(t);
+  const state = await finish(agent, agent.start({sessionId: 'lv7', goal: 'a.txt와 b.txt 작성', level: 31, connection: async () => model}).id);
+  assert.equal(state.status, 'COMPLETED', state.error);
+  assert.equal(state.result, 'pass');
+  assert.equal(calls.criteria, 1);
+  assert.equal(calls.reviews, 1);
+  assert.ok(state.criteria);
+  assert.deepEqual(state.plan.map(item => item.done), [true, true]);
+  assert.ok(state.steps.some(step => step.label === '작업 완료 확인'));
+  assert.match(calls.systems[0], /level 31 of 50[^\n]*A LONG task/u);
+});
+
+test('a level rises as the work grows: to the lowest level with room to spare, by steps, files or time; criteria from 31', async t => {
+  const {grownLevel, levelProfile} = await import('../work-agent.mjs');
+  // Every level is a little roomier than the one below.
+  for (let level = 2; level <= 50; level++) {
+    const [below, here] = [levelProfile(level - 1), levelProfile(level)];
+    assert.ok(here.steps >= below.steps && here.minutes >= below.minutes && here.reviews >= below.reviews && here.files >= below.files, String(level));
+  }
+  assert.deepEqual([levelProfile(1).steps, levelProfile(50).steps, levelProfile(50).reviews], [8, 300, 8]);
+  const now = Date.now();
+  assert.equal(grownLevel({mode: 'task', level: 1, changes: [], started: now}, 5, now), 1);
+  assert.equal(grownLevel({mode: 'task', level: 1, changes: [], started: now}, 6, now), 5);
+  assert.equal(grownLevel({mode: 'task', level: 20, changes: Array(10).fill({}), started: now}, 3, now), 27);
+  assert.equal(grownLevel({mode: 'task', level: 10, changes: [], started: now - 9 * 60000}, 2, now), 13);
+  assert.equal(grownLevel({mode: 'goal', level: 50, changes: Array(99).fill({}), started: 0}, 299, now), 50);
+  t.root = await folder(t);
+  await writeFile(path.join(t.root, 'a.txt'), 'a');
+  // Level 1 allows 8 steps: past 5 it moves to 5 (12 steps), past 8 to 9, past 11 to 12.
+  const reads = Array.from({length: 13}, () => '{"action":"read","path":"a.txt"}');
+  const first = sizedModel([...reads, '{"action":"done","result":"info","summary":"확인"}']);
+  const agent = await leveled(t);
+  const looked = await finish(agent, agent.start({sessionId: 'lv3', goal: 'a.txt 확인', level: 1, connection: async () => first.model}).id);
+  assert.equal(looked.status, 'COMPLETED', looked.error);
+  assert.deepEqual(looked.steps.filter(step => /^작업 규모/u.test(step.label)).map(step => step.label), ['작업 규모 1 → 5', '작업 규모 5 → 9', '작업 규모 9 → 12']);
+  assert.match(looked.steps.find(step => step.label === '작업 규모 1 → 5').output, /규모 1\(단기\)로 시작했지만 5단계가 지나 규모 5\(단기\)로/u);
+  assert.equal(first.calls.criteria, 0);
+  // Writing 21 files from level 11 reaches the long levels: criteria are set and the done is reviewed.
+  const writes = Array.from({length: 21}, (_, index) => JSON.stringify({action: 'write', path: `f${index}.txt`, content: 'x'}));
+  const second = sizedModel([...writes, '{"action":"done","result":"pass","summary":"작성"}']);
+  const grown = await finish(agent, agent.start({sessionId: 'lv4', goal: '파일 작성', level: 11, connection: async () => second.model}).id);
+  assert.equal(grown.status, 'COMPLETED', grown.error);
+  assert.ok(grown.level >= 35 && grown.level < 40, String(grown.level));
+  assert.equal(second.calls.criteria, 1);
+  assert.equal(second.calls.reviews, 1);
+  assert.match(second.calls.systems.at(-1), new RegExp(`level ${grown.level} of 50`, 'u'));
 });

@@ -1,0 +1,8525 @@
+{
+ "note": "한 줄 지시와 맡아야 할 대상. null은 일반 대화(대상 없음). 직접 작성분, 라우터를 보지 않고 따로 작성한 검증분(일상 표현·까다로운 표현, 분석 업무·정의 질문·긴 보고체 포함)을 함께 둔다.",
+ "cases": [
+  [
+   "로그인 화면에 비밀번호 찾기 기능 추가해줘",
+   "business:snc-development"
+  ],
+  [
+   "주문 목록 API 새로 만들어줘",
+   "business:snc-development"
+  ],
+  [
+   "React로 대시보드 화면 구현해줘",
+   "business:snc-development"
+  ],
+  [
+   "이 코드 리뷰해줘",
+   "business:snc-code"
+  ],
+  [
+   "결제 모듈 리팩토링 해줘",
+   "business:snc-code"
+  ],
+  [
+   "로그인할 때 500 에러 나는 원인 찾아서 고쳐줘",
+   "business:snc-code"
+  ],
+  [
+   "NullPointerException 버그 디버깅해줘",
+   "business:snc-code"
+  ],
+  [
+   "머지 충돌 해결해줘",
+   "business:snc-code"
+  ],
+  [
+   "의존성 취약점 점검해줘",
+   "business:snc-code"
+  ],
+  [
+   "소스 분석해서 구조 설명해줘",
+   "business:snc-code"
+  ],
+  [
+   "회원가입 테스트 케이스 작성해줘",
+   "business:snc-testing"
+  ],
+  [
+   "배포 전에 회귀 테스트 돌려줘",
+   "business:snc-testing"
+  ],
+  [
+   "화면 접근성 검사해줘",
+   "business:snc-testing"
+  ],
+  [
+   "부하 테스트 계획 세워줘",
+   "business:snc-testing"
+  ],
+  [
+   "작업허가서 절차 검토해줘",
+   "business:snc-esh"
+  ],
+  [
+   "위험성 평가 해줘",
+   "business:snc-esh"
+  ],
+  [
+   "안전 점검 체크리스트 만들어줘",
+   "business:snc-esh"
+  ],
+  [
+   "산업안전보건법 의무사항 확인해줘",
+   "business:snc-esh"
+  ],
+  [
+   "ESH 사고 보고 절차 정리해줘",
+   "business:snc-esh"
+  ],
+  [
+   "SAP 전표 대사 맞는지 봐줘",
+   "business:snc-erp"
+  ],
+  [
+   "ERP 인터페이스 중복 전송 막아줘",
+   "business:snc-erp"
+  ],
+  [
+   "거래처 마스터 데이터 정합성 확인해줘",
+   "business:snc-erp"
+  ],
+  [
+   "ERP 권한 분리 점검해줘",
+   "business:snc-erp"
+  ],
+  [
+   "서비스 장애 원인 분석해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "그라파나 경보가 계속 울려 확인해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "응답 지연 경보 대응해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "SLO 기준 정리해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "서버가 다운됐어 복구해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "로그 캐시 정리해줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "오래된 로그 캐시 키 만료시켜줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "SNC 방법론으로 진행해줘",
+   "business:snc-methodology"
+  ],
+  [
+   "SNC 방법론으로 이 과제 진행해줘",
+   "business:snc-methodology"
+  ],
+  [
+   "요구사항 명세 작성해서 G1 승인 받자",
+   "business:snc-methodology-spec"
+  ],
+  [
+   "설계 대안 비교해서 G3 승인본 만들어줘",
+   "business:snc-methodology-design"
+  ],
+  [
+   "G6 최종 승인 증적 정리해줘",
+   "business:snc-methodology-proof"
+  ],
+  [
+   "개발 회고 진행해줘",
+   "business:snc-methodology-retro"
+  ],
+  [
+   "도윤에게 로그인 버그 고쳐달라고 해줘",
+   "employee:snc-staff-development"
+  ],
+  [
+   "민서한테 결제 화면 검증 맡겨",
+   "employee:snc-staff-testing"
+  ],
+  [
+   "하린님, 작업허가 절차 봐 주세요",
+   "employee:snc-staff-esh"
+  ],
+  [
+   "유진에게 전표 대사 부탁해",
+   "employee:snc-staff-erp"
+  ],
+  [
+   "가온이 장애 대응 해줘",
+   "employee:snc-staff-monitoring"
+  ],
+  [
+   "서윤 요구사항 정리 부탁",
+   "employee:snc-staff-planning"
+  ],
+  [
+   "시우에게 기술 근거 검토 맡겨줘",
+   "employee:snc-staff-evidence"
+  ],
+  [
+   "지후한테 운영 준비 검토 시켜",
+   "employee:snc-staff-operations"
+  ],
+  [
+   "ERP 연계 변경·대사 프로젝트로 거래처 인터페이스 바꿔줘",
+   "project:snc-project-erp"
+  ],
+  [
+   "ESH 업무 개선 프로젝트 진행해줘",
+   "project:snc-project-esh"
+  ],
+  [
+   "서비스 모니터링 프로젝트에서 장애 개선 진행해줘",
+   "project:snc-project-monitoring"
+  ],
+  [
+   "제품 개발 프로젝트로 신규 기능 진행해줘",
+   "project:snc-project-product"
+  ],
+  [
+   "SNC 방법론 개발 과제로 진행해줘",
+   "project:snc-project-methodology"
+  ],
+  [
+   "직원 도윤: 로그인 오류를 고칩니다",
+   "employee:snc-staff-development"
+  ],
+  [
+   "프로젝트 제품 개발·독립 검증: 결제 기능 추가",
+   "project:snc-project-product"
+  ],
+  [
+   "업무 테스트 업무: 회원가입 검증",
+   "business:snc-testing"
+  ],
+  [
+   "안녕",
+   null
+  ],
+  [
+   "현재 폴더가 어디야?",
+   null
+  ],
+  [
+   "오늘 할 일 정리해줘",
+   null
+  ],
+  [
+   "고마워",
+   null
+  ],
+  [
+   "사내 휴가 신청 화면 새로 만들어야 하는데 진행해줘",
+   "business:snc-development"
+  ],
+  [
+   "주문 조회 REST API 하나 추가해줘",
+   "business:snc-development"
+  ],
+  [
+   "고객 테이블에 사업자번호 컬럼 추가하고 기존 데이터 마이그레이션 해줘",
+   "business:snc-development"
+  ],
+  [
+   "관리자 페이지에 엑셀 다운로드 기능 개발해야 해",
+   "business:snc-development"
+  ],
+  [
+   "신규 기능 납품 일정 맞춰서 개발 진행 부탁",
+   "business:snc-development"
+  ],
+  [
+   "공지사항 게시판 목록 페이지 만들어줘",
+   "business:snc-development"
+  ],
+  [
+   "batch job 하나 새로 구현해서 배포 준비까지 해줘",
+   "business:snc-development"
+  ],
+  [
+   "이 함수 너무 길어서 리팩토링 좀 해줘",
+   "business:snc-code"
+  ],
+  [
+   "NullPointerException 계속 터지는데 원인 좀 찾아줘",
+   "business:snc-code"
+  ],
+  [
+   "PR에서 충돌난 파일 좀 정리해서 합쳐줘",
+   "business:snc-code"
+  ],
+  [
+   "package.json 의존성에 취약점 있는지 확인해줘",
+   "business:snc-code"
+  ],
+  [
+   "이 쿼리 루프 안에서 N+1 나는 것 같아 성능 개선해줘",
+   "business:snc-code"
+  ],
+  [
+   "멀티스레드에서 race condition 생기는 부분 봐줘",
+   "business:snc-code"
+  ],
+  [
+   "이 모듈 구조가 어떻게 되어 있는지 설명해줘",
+   "business:snc-code"
+  ],
+  [
+   "변경된 diff 보고 문제 없는지 코드 리뷰 부탁해",
+   "business:snc-code"
+  ],
+  [
+   "로그인 기능 테스트 케이스 만들어줘",
+   "business:snc-testing"
+  ],
+  [
+   "결제 서비스 단위 테스트 작성해줘",
+   "business:snc-testing"
+  ],
+  [
+   "배포 전에 회귀 테스트 계획 세워줘",
+   "business:snc-testing"
+  ],
+  [
+   "웹 접근성 점검하고 결과 정리해줘",
+   "business:snc-testing"
+  ],
+  [
+   "동시 사용자 1000명 부하 테스트 시나리오 짜줘",
+   "business:snc-testing"
+  ],
+  [
+   "브라우저 E2E 테스트 돌려서 스크린샷 증빙 남겨줘",
+   "business:snc-testing"
+  ],
+  [
+   "통합 테스트 결과 증적 자료로 모아줘",
+   "business:snc-testing"
+  ],
+  [
+   "고소작업 작업허가서 절차 확인해줘",
+   "business:snc-esh"
+  ],
+  [
+   "화학물질 취급 공정 위험성 평가 해야 해",
+   "business:snc-esh"
+  ],
+  [
+   "작업장에서 낙상 사고 났는데 보고 절차 알려줘",
+   "business:snc-esh"
+  ],
+  [
+   "중대재해처벌법 관련 우리 회사 법적 의무사항 정리해줘",
+   "business:snc-esh"
+  ],
+  [
+   "안전보건 통제 항목이 제대로 이행됐는지 검증해줘",
+   "business:snc-esh"
+  ],
+  [
+   "밀폐공간 출입 전에 환경안전보건 점검 순서 알려줘",
+   "business:snc-esh"
+  ],
+  [
+   "SAP 구매 프로세스 맵 그려줘",
+   "business:snc-erp"
+  ],
+  [
+   "ERP와 MES 인터페이스 중복 전송 안 되게 멱등성 설계해줘",
+   "business:snc-erp"
+  ],
+  [
+   "월말 ERP 대사 불일치 건 원인 분석해줘",
+   "business:snc-erp"
+  ],
+  [
+   "자재 마스터 데이터 변경 승인 흐름 정리해줘",
+   "business:snc-erp"
+  ],
+  [
+   "SAP 권한 직무분리 위반 가능성 점검해줘",
+   "business:snc-erp"
+  ],
+  [
+   "ERP 이관 전 릴리스 체크리스트 확인해줘",
+   "business:snc-erp"
+  ],
+  [
+   "서비스 응답이 느려졌는데 메트릭이랑 trace 좀 봐줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "어제 새벽 장애 root cause 분석해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "CPU 알람 임계값 너무 민감해서 알림 규칙 조정해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "지금 API 서버 다운됐어 장애 대응 시작해",
+   "business:snc-monitoring"
+  ],
+  [
+   "장애 복구 후 정상화 확인하고 재발방지 후속 조치 정리해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "에러 로그 급증한 원인 추적해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "캐시된 access.log 키 만료시간 바꿔줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "app-2024.log 캐시 키 삭제해줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "원본은 두고 로그 캐시만 비워줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "파일명 기준으로 로그 캐시에 뭐가 들어있는지 보여줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "SNC 방법론으로 이 과제 처음부터 끝까지 진행해줘",
+   "business:snc-methodology"
+  ],
+  [
+   "D1부터 D5까지 전체 개발 방법론 절차대로 돌려줘",
+   "business:snc-methodology"
+  ],
+  [
+   "요구사항 명세 작성하고 G1 승인 받을 준비해줘",
+   "business:snc-methodology-spec"
+  ],
+  [
+   "이 요구사항 문서화해서 명세로 확정해줘",
+   "business:snc-methodology-spec"
+  ],
+  [
+   "설계 확정해서 G3 통과시키자",
+   "business:snc-methodology-design"
+  ],
+  [
+   "하네스 세우고 구현하면서 빠른 검증 돌려줘",
+   "business:snc-methodology-build"
+  ],
+  [
+   "구현 결과를 독립 리뷰 단계로 넘겨줘",
+   "business:snc-methodology-review"
+  ],
+  [
+   "검증 증적 모아서 G6 승인 올려줘",
+   "business:snc-methodology-proof"
+  ],
+  [
+   "현재 동작과 기대 동작 합의됐으니 결함 수정 진행해줘",
+   "business:snc-methodology-bugfix"
+  ],
+  [
+   "합의한 현재/기대 동작 기준으로 버그 고쳐줘",
+   "business:snc-methodology-bugfix"
+  ],
+  [
+   "이번 개발 끝났으니 회고 정리하자",
+   "business:snc-methodology-retro"
+  ],
+  [
+   "서윤에게 다음 분기 프로젝트 계획 초안 부탁해",
+   "employee:snc-staff-planning"
+  ],
+  [
+   "서윤님 요구사항 정리 좀 도와주세요",
+   "employee:snc-staff-planning"
+  ],
+  [
+   "도윤한테 이 기능 구현 맡겨줘",
+   "employee:snc-staff-development"
+  ],
+  [
+   "이거 도윤 씨가 코드 짜줬으면 좋겠어",
+   "employee:snc-staff-development"
+  ],
+  [
+   "민서가 독립적으로 테스트해줘",
+   "employee:snc-staff-testing"
+  ],
+  [
+   "민서님, 릴리스 전 테스트 한번 부탁드려요",
+   "employee:snc-staff-testing"
+  ],
+  [
+   "지후는 운영 투입 준비 상태 검토해줘",
+   "employee:snc-staff-operations"
+  ],
+  [
+   "하린에게 이번 작업허가 건 확인해달라고 해줘",
+   "employee:snc-staff-esh"
+  ],
+  [
+   "유진 씨 ERP 쪽 인터페이스 확인 부탁해",
+   "employee:snc-staff-erp"
+  ],
+  [
+   "시우한테 이 코드 기술 근거 검토 시켜줘",
+   "employee:snc-staff-evidence"
+  ],
+  [
+   "가온님 오늘 알림 상황 좀 봐주세요",
+   "employee:snc-staff-monitoring"
+  ],
+  [
+   "이번 건은 가온이 장애 상황 살펴봐줘",
+   "employee:snc-staff-monitoring"
+  ],
+  [
+   "제품 개발 프로젝트에서 신규 화면 진행해줘",
+   "project:snc-project-product"
+  ],
+  [
+   "제품 프로젝트 독립 검증 단계 시작하자",
+   "project:snc-project-product"
+  ],
+  [
+   "ERP 연계 프로젝트로 변경 건 대사 진행해줘",
+   "project:snc-project-erp"
+  ],
+  [
+   "ERP 프로젝트에서 이번 인터페이스 변경 처리해줘",
+   "project:snc-project-erp"
+  ],
+  [
+   "ESH 프로젝트 통제 검증 항목 점검해줘",
+   "project:snc-project-esh"
+  ],
+  [
+   "ESH 업무 개선 과제로 진행해줘",
+   "project:snc-project-esh"
+  ],
+  [
+   "모니터링 프로젝트에서 이번 장애 개선 건 처리해줘",
+   "project:snc-project-monitoring"
+  ],
+  [
+   "방법론 프로젝트 과제로 등록해서 진행해줘",
+   "project:snc-project-methodology"
+  ],
+  [
+   "안녕하세요",
+   null
+  ],
+  [
+   "감사합니다 수고하셨어요",
+   null
+  ],
+  [
+   "개발자 회식 장소 추천해줘",
+   null
+  ],
+  [
+   "내일 오후 3시 회의실 예약해줘",
+   null
+  ],
+  [
+   "이 문장 영어로 번역해줘",
+   null
+  ],
+  [
+   "점심 뭐 먹을까",
+   null
+  ],
+  [
+   "서버실 에어컨 너무 추운데 어떡하지ㅋㅋ",
+   null
+  ],
+  [
+   "파이썬이 왜 인기 많은지 간단히 말해줘",
+   null
+  ],
+  [
+   "다음 주 월요일 연차 쓸 건데 일정 정리해줘",
+   null
+  ],
+  [
+   "오늘 날씨 어때?",
+   null
+  ],
+  [
+   "테스트 끝나고 다 같이 치킨 먹자",
+   null
+  ],
+  [
+   "클라우드가 뭔지 쉽게 설명해줘",
+   null
+  ],
+  [
+   "신입 개발자 환영 메시지 문구 하나 써줘",
+   null
+  ],
+  [
+   "퇴근 시간 지났네 다들 고생했어",
+   null
+  ],
+  [
+   "회사 와이파이 비밀번호 어디서 확인하는지 알아?",
+   null
+  ],
+  [
+   "배송현황 조회 REST API 새로 만들자",
+   "business:snc-development"
+  ],
+  [
+   "거래처 테이블에 사업자번호 컬럼 추가하는 스키마 변경 개발해줘",
+   "business:snc-development"
+  ],
+  [
+   "어제 회의에서 나온 대시보드 신규기능 구현해줘 차트는 월별 매출이고 필터는 부서별",
+   "business:snc-development"
+  ],
+  [
+   "모바일 앱 설정화면 신규 개발 부탁드립니다",
+   "business:snc-development"
+  ],
+  [
+   "로그인 화면에 소셜로그인 붙이는 기능 개발 진행해주세요",
+   "business:snc-development"
+  ],
+  [
+   "고객사 요청으로 주문 목록 화면 새로 만들어야 되는데 리액트로 페이지 하나 뽑아줘",
+   "business:snc-development"
+  ],
+  [
+   "NullPointerException 계속 뜨는데 디버깅좀",
+   "business:snc-code"
+  ],
+  [
+   "npm 의존성 취약점 있는지 점검해줘",
+   "business:snc-code"
+  ],
+  [
+   "리팩 해야되는데 이 서비스 클래스 너무 길어서 쪼개줘",
+   "business:snc-code"
+  ],
+  [
+   "동시성 이슈로 가끔 재고가 마이너스 되는데 락 코드 좀 봐줘",
+   "business:snc-code"
+  ],
+  [
+   "OrderService 구조가 어떻게 돼있는지 설명해줘",
+   "business:snc-code"
+  ],
+  [
+   "머지 컨플릭트 났어 develop 땡겼더니 pom.xml 이 충돌남 해결해줘",
+   "business:snc-code"
+  ],
+  [
+   "결제 모듈 단위테스트 짜줘 커버리지 80프로 목표",
+   "business:snc-testing"
+  ],
+  [
+   "배포전에 회귀테스트 계획 세워야함",
+   "business:snc-testing"
+  ],
+  [
+   "웹접근성 점검 해줘 스크린리더 기준으로",
+   "business:snc-testing"
+  ],
+  [
+   "부하테스트 하려는데 동시접속 500명 기준으로 시나리오좀",
+   "business:snc-testing"
+  ],
+  [
+   "이번 릴리즈 테스트계획서 초안 부탁드려요 범위는 주문 결제 환불이고 일정은 다음주까지",
+   "business:snc-testing"
+  ],
+  [
+   "테스트케이스 작성해줘",
+   "business:snc-testing"
+  ],
+  [
+   "환경 배출 관리 절차 점검 필요 폐수 허용기준 초과 가능성 있음",
+   "business:snc-esh"
+  ],
+  [
+   "화기작업 허가 위험요인 정리 ㄱㄱ",
+   "business:snc-esh"
+  ],
+  [
+   "고소작업 작업허가서 절차 알려줘",
+   "business:snc-esh"
+  ],
+  [
+   "화학물질 취급 안전보건 절차 점검하고 통제조치 이행 검증해줘",
+   "business:snc-esh"
+  ],
+  [
+   "아차사고 발생했는데 사고조사 어떻게 진행하나요",
+   "business:snc-esh"
+  ],
+  [
+   "산안법 개정사항 우리 라인에 적용되는거 정리해줘",
+   "business:snc-esh"
+  ],
+  [
+   "이관 후 ERP 인터페이스 정상동작 점검 항목 뽑아줘",
+   "business:snc-erp"
+  ],
+  [
+   "거래처 마스터 중복 정리 절차 알려줘 erp 기준으로",
+   "business:snc-erp"
+  ],
+  [
+   "ERP 릴리즈 체크 항목 정리 이관전에",
+   "business:snc-erp"
+  ],
+  [
+   "직무분리 안되는 권한 있는지 erp 접근권한 검토",
+   "business:snc-erp"
+  ],
+  [
+   "매입전표 기표 오류 원인 분석",
+   "business:snc-erp"
+  ],
+  [
+   "월마감 전에 총계정원장 대사 해야함",
+   "business:snc-erp"
+  ],
+  [
+   "그라파나 대시보드에서 DB 커넥션 급증 원인 분석",
+   "business:snc-monitoring"
+  ],
+  [
+   "프로메테우스 메트릭이랑 로그 보고 응답지연 원인 찾아줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "장애 재발방지 대책 수립좀",
+   "business:snc-monitoring"
+  ],
+  [
+   "api 5xx 비율 올라가는 알람 트리아지 부탁",
+   "business:snc-monitoring"
+  ],
+  [
+   "운영 헬스체크 실패 원인 추적",
+   "business:snc-monitoring"
+  ],
+  [
+   "어제 새벽 장애 포스트모템 작성해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "로그캐시 키 만료시켜줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "nginx_access.log 캐시 항목 삭제하되 원본 로그는 남겨둬",
+   "business:snc-log-cache"
+  ],
+  [
+   "로그 캐시 키 하나만 지우고 나머지는 유지",
+   "business:snc-log-cache"
+  ],
+  [
+   "payment-batch.log 캐시 엔트리 조회",
+   "business:snc-log-cache"
+  ],
+  [
+   "catalina.out 로그캐시 갱신",
+   "business:snc-log-cache"
+  ],
+  [
+   "SNC 방법론으로 이번 과제 처음부터 끝까지 D1~D5 다 돌려줘",
+   "business:snc-methodology"
+  ],
+  [
+   "신규 정산기능을 SNC 방법론 따라서 요구사항부터 증적까지 쭉 진행해주세요",
+   "business:snc-methodology"
+  ],
+  [
+   "고객이 말한 내용 요구사항으로 명세화해서 G1 올려줘",
+   "business:snc-methodology-spec"
+  ],
+  [
+   "요구사항명세서 정리좀 g1 승인용으로",
+   "business:snc-methodology-spec"
+  ],
+  [
+   "설계대안 정리하고 G3 통과시키자",
+   "business:snc-methodology-design"
+  ],
+  [
+   "기능별 구현이랑 하네스 세팅 진행",
+   "business:snc-methodology-build"
+  ],
+  [
+   "독립리뷰 진행 부탁 구현자는 빼고",
+   "business:snc-methodology-review"
+  ],
+  [
+   "추적표랑 증적 마무리하고 g6 승인",
+   "business:snc-methodology-proof"
+  ],
+  [
+   "버그 고치기 전에 현행 기대 유지 동작부터 정리해서 합의한 다음 수정해줘",
+   "business:snc-methodology-bugfix"
+  ],
+  [
+   "이번 스프린트 개발 회고 정리해줘 잘한점 아쉬운점 위주로 ㄱㄱ",
+   "business:snc-methodology-retro"
+  ],
+  [
+   "서윤씨 이번 프로젝트 계획 세워주세요",
+   "employee:snc-staff-planning"
+  ],
+  [
+   "서윤한테 요구사항 분석 시켜줘",
+   "employee:snc-staff-planning"
+  ],
+  [
+   "도윤씨 이 코드 좀 봐주세요",
+   "employee:snc-staff-development"
+  ],
+  [
+   "도윤아 api 짜줘",
+   "employee:snc-staff-development"
+  ],
+  [
+   "민서 테스트 돌려줘",
+   "employee:snc-staff-testing"
+  ],
+  [
+   "민서씨 테스트케이스 작성 부탁드려요",
+   "employee:snc-staff-testing"
+  ],
+  [
+   "지후씨 배포 준비 상태 코드랑 같이 검토 부탁",
+   "employee:snc-staff-operations"
+  ],
+  [
+   "하린씨 위험성평가 좀 봐주세요",
+   "employee:snc-staff-esh"
+  ],
+  [
+   "유진씨한테 erp 인터페이스 점검 시켜줘",
+   "employee:snc-staff-erp"
+  ],
+  [
+   "시우씨 기술적 근거 확인 부탁",
+   "employee:snc-staff-evidence"
+  ],
+  [
+   "가온 지금 장애 상황 모니터링 해줘",
+   "employee:snc-staff-monitoring"
+  ],
+  [
+   "product 플젝으로 이거 처리",
+   "project:snc-project-product"
+  ],
+  [
+   "제품개발 프로젝트로 진행해줘 이번 기능",
+   "project:snc-project-product"
+  ],
+  [
+   "ERP연계 과제로 이번 인터페이스 변경 처리해줘",
+   "project:snc-project-erp"
+  ],
+  [
+   "erp 플젝에서 대사 작업 진행해주세요",
+   "project:snc-project-erp"
+  ],
+  [
+   "ESH 업무 개선 프로젝트로 진행",
+   "project:snc-project-esh"
+  ],
+  [
+   "esh 플젝에서 통제 검증 해줘",
+   "project:snc-project-esh"
+  ],
+  [
+   "서비스 모니터링 프로젝트로 이 장애 처리해줘",
+   "project:snc-project-monitoring"
+  ],
+  [
+   "모니터링 플젝으로 장애개선 진행",
+   "project:snc-project-monitoring"
+  ],
+  [
+   "방법론 플젝에서 처리 부탁",
+   "project:snc-project-methodology"
+  ],
+  [
+   "이메일 영어로 번역해줘 납기 지연 사과 내용",
+   null
+  ],
+  [
+   "고마워요 수고했어",
+   null
+  ],
+  [
+   "이거 일본어로 번역좀 감사합니다 다음에 또 뵙겠습니다",
+   null
+  ],
+  [
+   "팀 회식 장소 후보 몇개만 뽑아줘",
+   null
+  ],
+  [
+   "계약서 영문 번역 부탁드려요 개발 외주 관련이고 급하진 않음",
+   null
+  ],
+  [
+   "한글 맞춤법 검사해줘 되/돼 헷갈림",
+   null
+  ],
+  [
+   "월요일 팀장님 면담 일정 조정 메일 초안 써줘",
+   null
+  ],
+  [
+   "좋은 아침이에요",
+   null
+  ],
+  [
+   "엑셀에서 중복값 제거하는 방법",
+   null
+  ],
+  [
+   "ok 알겠음",
+   null
+  ],
+  [
+   "내일 오후 3시 회의 잡아줘",
+   null
+  ],
+  [
+   "ppt 발표 인사말 멘트 추천해줘",
+   null
+  ],
+  [
+   "ㅋㅋ 오늘 날씨 어때",
+   null
+  ],
+  [
+   "이 문장 자연스럽게 다듬어줘 프로젝트 일정이 지연되어 죄송합니다",
+   null
+  ],
+  [
+   "주문 내역 조회 API 새로 만들어줘",
+   "business:snc-development"
+  ],
+  [
+   "로그인 화면에 소셜 로그인 버튼 붙이는 기능 만들어줘",
+   "business:snc-development"
+  ],
+  [
+   "서비스 상태를 보여주는 관리자 화면을 새로 개발해줘",
+   "business:snc-development"
+  ],
+  [
+   "결제 화면에 쿠폰 입력 필드 추가하는 기능 개발해줘",
+   "business:snc-development"
+  ],
+  [
+   "주문 테이블에 배송지 컬럼 추가하는 마이그레이션 개발 진행해",
+   "business:snc-development"
+  ],
+  [
+   "테스트는 됐고 코드 리뷰만 해줘",
+   "business:snc-code"
+  ],
+  [
+   "이유진이 올린 PR 코드 리뷰 부탁",
+   "business:snc-code"
+  ],
+  [
+   "review this PR",
+   "business:snc-code"
+  ],
+  [
+   "도윤이 만든 결제 모듈 코드 리뷰해줘",
+   "business:snc-code"
+  ],
+  [
+   "배포 말고 PR 코드 리뷰부터 해줘",
+   "business:snc-code"
+  ],
+  [
+   "이 메서드 불필요한 반복문 줄여서 코드 성능 개선해줘",
+   "business:snc-code"
+  ],
+  [
+   "NullPointerException 나는 원인을 코드에서 찾아줘",
+   "business:snc-code"
+  ],
+  [
+   "보안 테스트로 SQL 인젝션 시도해서 확인해줘",
+   "business:snc-testing"
+  ],
+  [
+   "run the regression suite before release",
+   "business:snc-testing"
+  ],
+  [
+   "테스트 증적 캡처 모아서 정리해줘",
+   "business:snc-testing"
+  ],
+  [
+   "부하 테스트로 TPS 한계 확인해줘",
+   "business:snc-testing"
+  ],
+  [
+   "E2E 시나리오 테스트 계획 세워줘",
+   "business:snc-testing"
+  ],
+  [
+   "스크린리더 기준으로 접근성 점검해줘",
+   "business:snc-testing"
+  ],
+  [
+   "서버 장애 말고 공장 안전사고 원인부터 조사해줘",
+   "business:snc-esh"
+  ],
+  [
+   "위험성 평가 실시해줘",
+   "business:snc-esh"
+  ],
+  [
+   "산안법상 안전보건관리책임자 의무가 뭐야",
+   "business:snc-esh"
+  ],
+  [
+   "하린이 작성한 작업허가서 양식으로 신규 작업허가 절차 정리해줘",
+   "business:snc-esh"
+  ],
+  [
+   "보호구 지급 대장 점검해줘",
+   "business:snc-esh"
+  ],
+  [
+   "화학물질 취급 구역 환경 점검 절차 정리해줘",
+   "business:snc-esh"
+  ],
+  [
+   "재고 대사 불일치 원인 확인해줘",
+   "business:snc-erp"
+  ],
+  [
+   "check duplicate posting in the SAP FI interface",
+   "business:snc-erp"
+  ],
+  [
+   "ERP 접근 권한 분리 위반 있는지 점검해줘",
+   "business:snc-erp"
+  ],
+  [
+   "ERP 인터페이스 오류 건 재처리해줘",
+   "business:snc-erp"
+  ],
+  [
+   "월말 매출 대사 돌려줘",
+   "business:snc-erp"
+  ],
+  [
+   "SAP 전표 중복 기표 막는 멱등성 점검해줘",
+   "business:snc-erp"
+  ],
+  [
+   "장애 복구 후 정상화됐는지 확인해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "어제 새벽 서비스 장애 postmortem 작성해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "service latency spiked in production, find root cause",
+   "business:snc-monitoring"
+  ],
+  [
+   "코드 수정 말고 CPU 지표 알림부터 분석해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "서비스 다운 인시던트 트리아지 해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "운영 서비스 에러 로그 급증 원인 확인해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "오래된 로그 캐시 항목 정리해줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "batch.log 캐시 지워줘, 원본은 건드리지 마",
+   "business:snc-log-cache"
+  ],
+  [
+   "clear the log cache entry for api-gateway.log",
+   "business:snc-log-cache"
+  ],
+  [
+   "로그 캐시에서 nginx-access.log 키 삭제해줘, 원본 로그는 유지",
+   "business:snc-log-cache"
+  ],
+  [
+   "로그 파일 이름 기준으로 캐시 항목 조회해줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "run the whole SNC methodology D1~D5 for this feature",
+   "business:snc-methodology"
+  ],
+  [
+   "방법론 전체 흐름대로 새 기능 개발을 처음부터 끝까지 돌려줘",
+   "business:snc-methodology"
+  ],
+  [
+   "G1 승인 요청 자료 준비해줘",
+   "business:snc-methodology-spec"
+  ],
+  [
+   "요구사항 명세서 작성하고 G1 승인 받자",
+   "business:snc-methodology-spec"
+  ],
+  [
+   "설계 대안 비교하고 설계 확정(G3)해줘",
+   "business:snc-methodology-design"
+  ],
+  [
+   "하네스 만들고 기능별 구현 시작해, 빠른 검증도 같이",
+   "business:snc-methodology-build"
+  ],
+  [
+   "구현자와 분리해서 독립 리뷰 진행해줘",
+   "business:snc-methodology-review"
+  ],
+  [
+   "G6 최종 승인용 증적 정리해줘",
+   "business:snc-methodology-proof"
+  ],
+  [
+   "현행 동작, 기대 동작, 유지 동작을 먼저 합의한 뒤 결함 수정 진행해줘",
+   "business:snc-methodology-bugfix"
+  ],
+  [
+   "이번 개발 회고 진행해줘",
+   "business:snc-methodology-retro"
+  ],
+  [
+   "서윤님, 이 기능 요구와 우선순위 정리 부탁해요",
+   "employee:snc-staff-planning"
+  ],
+  [
+   "서윤한테 다음 스프린트 일정 계획 짜달라고 해줘",
+   "employee:snc-staff-planning"
+  ],
+  [
+   "도윤아 주문 API 개발해줘",
+   "employee:snc-staff-development"
+  ],
+  [
+   "도윤이한테 이 버그 코드 수정 맡겨줘",
+   "employee:snc-staff-development"
+  ],
+  [
+   "민서야 회귀 테스트 돌려줘",
+   "employee:snc-staff-testing"
+  ],
+  [
+   "민서한테 결제 테스트 케이스 작성시켜줘",
+   "employee:snc-staff-testing"
+  ],
+  [
+   "지후야 이 변경 운영 배포 준비 상태 검토해줘",
+   "employee:snc-staff-operations"
+  ],
+  [
+   "하린아 작업허가서 확인 좀 해줘",
+   "employee:snc-staff-esh"
+  ],
+  [
+   "유진에게 ERP 인터페이스 점검 맡겨줘",
+   "employee:snc-staff-erp"
+  ],
+  [
+   "시우야 이 코드 변경의 기술 근거 검토해줘",
+   "employee:snc-staff-evidence"
+  ],
+  [
+   "가온님 오늘 지표 이상 있는지 모니터링 부탁해",
+   "employee:snc-staff-monitoring"
+  ],
+  [
+   "가온한테 서비스 장애 상황 봐달라고 해줘",
+   "employee:snc-staff-monitoring"
+  ],
+  [
+   "제품 프로젝트에서 신규 기능 개발하고 독립 검증해줘",
+   "project:snc-project-product"
+  ],
+  [
+   "제품 개발 프로젝트로 이번 릴리스 독립 검증 진행해줘",
+   "project:snc-project-product"
+  ],
+  [
+   "ERP 연계 과제로 인터페이스 변경 진행해줘",
+   "project:snc-project-erp"
+  ],
+  [
+   "ERP 연계 변경 프로젝트로 월말 대사 처리해줘",
+   "project:snc-project-erp"
+  ],
+  [
+   "ESH 업무 개선 프로젝트로 통제 검증 진행해줘",
+   "project:snc-project-esh"
+  ],
+  [
+   "ESH 플젝으로 돌려줘, 보호구 관리 개선 건",
+   "project:snc-project-esh"
+  ],
+  [
+   "장애 개선 플젝으로 돌려줘, 결제 지연 건",
+   "project:snc-project-monitoring"
+  ],
+  [
+   "서비스 모니터링 프로젝트로 이번 장애 개선 진행해줘",
+   "project:snc-project-monitoring"
+  ],
+  [
+   "방법론 플젝에서 처리해줘, 주문 개선 건",
+   "project:snc-project-methodology"
+  ],
+  [
+   "SNC 방법론 프로젝트로 신규 기능 진행해줘",
+   "project:snc-project-methodology"
+  ],
+  [
+   "안전교육 끝나고 커피 마실래?",
+   null
+  ],
+  [
+   "가온이 어제 무슨 영화 봤대?",
+   null
+  ],
+  [
+   "grafana 로고 색깔이 뭐였지?",
+   null
+  ],
+  [
+   "보안 카드 잃어버렸는데 어디서 재발급해?",
+   null
+  ],
+  [
+   "what's the wifi password for the office",
+   null
+  ],
+  [
+   "장애물 달리기 대회 언제야?",
+   null
+  ],
+  [
+   "ESH 팀 회식 일정 알려줘",
+   null
+  ],
+  [
+   "민서 결혼한대, 축하 메시지 뭐라고 쓰지",
+   null
+  ],
+  [
+   "테스트 끝나고 맥주 한잔 어때?",
+   null
+  ],
+  [
+   "모니터 새로 샀는데 추천해줘",
+   null
+  ],
+  [
+   "요구사항 정리하느라 머리 아파 ㅠㅠ",
+   null
+  ],
+  [
+   "개발팀 워크숍 장소 추천해줘",
+   null
+  ],
+  [
+   "오늘 점심 뭐 먹을까",
+   null
+  ],
+  [
+   "서윤님 휴가 언제부터야?",
+   null
+  ],
+  [
+   "코드리뷰 끝나고 회식 어디로 가?",
+   null
+  ],
+  [
+   "견적서 pdf 다운로드 기능 만들어줘",
+   "business:snc-development"
+  ],
+  [
+   "게시판에 첨부파일 업로드 기능 추가개발 해야함",
+   "business:snc-development"
+  ],
+  [
+   "관리자 페이지 사용자 권한 설정 화면 신규로 짜줘",
+   "business:snc-development"
+  ],
+  [
+   "신규 API 하나 추가좀 ㄱㄱ 재고조회용",
+   "business:snc-development"
+  ],
+  [
+   "회원 탈퇴 api랑 db 마이그레이션 같이 만들어줘 기존 데이터는 건드리지말고",
+   "business:snc-development"
+  ],
+  [
+   "이 PR 코드리뷰좀 해줘",
+   "business:snc-code"
+  ],
+  [
+   "중복코드 정리 리팩토링 부탁",
+   "business:snc-code"
+  ],
+  [
+   "이 쿼리 반복문 안에서 돌아서 느린거 같은데 코드 성능 개선해줘",
+   "business:snc-code"
+  ],
+  [
+   "이 함수 왜 이렇게 짰는지 코드 흐름 좀 알려줘",
+   "business:snc-code"
+  ],
+  [
+   "log4j 같은 취약 라이브러리 쓰는지 의존성 체크",
+   "business:snc-code"
+  ],
+  [
+   "어제부터 특정 날짜 필터만 걸면 에러나는 버그가 있는데 날짜파싱 쪽 같음 원인 코드에서 찾아줘",
+   "business:snc-code"
+  ],
+  [
+   "성능테스트 결과 증빙 정리",
+   "business:snc-testing"
+  ],
+  [
+   "통합테스트 케이스 뽑아줘 외부 api 연동 부분",
+   "business:snc-testing"
+  ],
+  [
+   "로그인부터 주문까지 E2E 테스트 시나리오 만들어줘",
+   "business:snc-testing"
+  ],
+  [
+   "테케 정리하고 테스트 증적 캡처 모아줘",
+   "business:snc-testing"
+  ],
+  [
+   "도윤 씨가 만든 화면 테스트해줘",
+   "business:snc-testing"
+  ],
+  [
+   "밀폐공간 작업 허가 체크리스트 만들어줘",
+   "business:snc-esh"
+  ],
+  [
+   "보호구 지급 기준 확인좀",
+   "business:snc-esh"
+  ],
+  [
+   "위험성평가 새로 해야하는데 도장공정 기준으로 좀 해줘",
+   "business:snc-esh"
+  ],
+  [
+   "어제 공장에서 협착사고 났음 산업재해 보고 절차가 어떻게 되지",
+   "business:snc-esh"
+  ],
+  [
+   "중대재해처벌법 관련 의무사항 뭐뭐 있는지",
+   "business:snc-esh"
+  ],
+  [
+   "자재 마스터 데이터 변경 프로세스 점검해줘",
+   "business:snc-erp"
+  ],
+  [
+   "sap 구매오더 연동 대사 리포트 만들어줘",
+   "business:snc-erp"
+  ],
+  [
+   "MES에서 SAP로 넘어가는 인터페이스가 재전송되면 전표가 두번 생기는데 트랜잭션 경계 설계 봐줘",
+   "business:snc-erp"
+  ],
+  [
+   "ERP 인터페이스 멱등성 어떻게 보장하는지 검토좀",
+   "business:snc-erp"
+  ],
+  [
+   "SAP 전표 중복기표 되는 문제 확인해줘",
+   "business:snc-erp"
+  ],
+  [
+   "서비스 CPU 알람 계속 울리는데 원인좀 봐줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "알람 임계치 조정해야하나 오탐 너무 많음",
+   "business:snc-monitoring"
+  ],
+  [
+   "운영 서버 장애났어 지금 바로 원인파악",
+   "business:snc-monitoring"
+  ],
+  [
+   "쿠버네티스 파드가 계속 재시작되는데 운영 장애로 보고 있음 트레이스랑 로그 확인해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "장애 복구 확인 체크 해줘 서비스 정상화 됐는지",
+   "business:snc-monitoring"
+  ],
+  [
+   "error.log 소스별로 캐시 키 저장해놔",
+   "business:snc-log-cache"
+  ],
+  [
+   "로그 캐시 목록 보여줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "app-server-0312.log 로그 캐시 만들어줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "로그캐시에서 오래된 키 정리해줘 원본은 건드리지마",
+   "business:snc-log-cache"
+  ],
+  [
+   "로그 캐시 만료기간 지난거 삭제해줘 ㄱㄱ",
+   "business:snc-log-cache"
+  ],
+  [
+   "snc 방법론 개발 전체 한번에 ㄱㄱ",
+   "business:snc-methodology"
+  ],
+  [
+   "방법론 전체 프로세스로 개발 진행해줘",
+   "business:snc-methodology"
+  ],
+  [
+   "요구사항 명세 작성하고 G1 승인 받자",
+   "business:snc-methodology-spec"
+  ],
+  [
+   "설계 대안 두세개 비교해서 설계 확정해줘 G3 준비",
+   "business:snc-methodology-design"
+  ],
+  [
+   "하네스 만들고 기능별로 구현하면서 빠른 검증 돌려줘",
+   "business:snc-methodology-build"
+  ],
+  [
+   "구현한 사람이랑 분리해서 독립 리뷰하고 전체 회귀 미해결 결함 확인해줘",
+   "business:snc-methodology-review"
+  ],
+  [
+   "검증 증적 추적표 정리해서 G6 최종 승인 올려줘",
+   "business:snc-methodology-proof"
+  ],
+  [
+   "결함 수정할건데 현행동작 기대동작 유지동작 먼저 합의하고 고치자",
+   "business:snc-methodology-bugfix"
+  ],
+  [
+   "이번 개발 끝났으니 개발 회고 하자",
+   "business:snc-methodology-retro"
+  ],
+  [
+   "서윤 요구사항 정리좀 해줘",
+   "employee:snc-staff-planning"
+  ],
+  [
+   "도윤 이 기능 개발해줘",
+   "employee:snc-staff-development"
+  ],
+  [
+   "민서한테 이번 릴리즈 회귀테스트 맡겨줘",
+   "employee:snc-staff-testing"
+  ],
+  [
+   "지후 운영 준비 검토해줘",
+   "employee:snc-staff-operations"
+  ],
+  [
+   "하린 이번 작업 안전 절차 확인해줘",
+   "employee:snc-staff-esh"
+  ],
+  [
+   "유진 전표 대사 부탁해",
+   "employee:snc-staff-erp"
+  ],
+  [
+   "시우 이 코드 기술 근거 검토해줘",
+   "employee:snc-staff-evidence"
+  ],
+  [
+   "가온씨 알람 확인 좀 해주세요",
+   "employee:snc-staff-monitoring"
+  ],
+  [
+   "제품 개발 과제에서 독립 검증 돌려줘",
+   "project:snc-project-product"
+  ],
+  [
+   "ERP 연계 변경 프로젝트로 돌려줘",
+   "project:snc-project-erp"
+  ],
+  [
+   "ESH 개선 과제로 이번 안전 점검 돌려줘",
+   "project:snc-project-esh"
+  ],
+  [
+   "모니터링 과제에서 이번 알람 건 처리좀",
+   "project:snc-project-monitoring"
+  ],
+  [
+   "방법론 프로젝트로 이번 건 돌려줘",
+   "project:snc-project-methodology"
+  ],
+  [
+   "엑셀 sumif 함수 오류나는데 왜그래",
+   null
+  ],
+  [
+   "신입사원 환영 문구 하나 써줘",
+   null
+  ],
+  [
+   "피벗테이블 만드는법 알려줘 매출 합계 보고싶어",
+   null
+  ],
+  [
+   "점심 뭐먹지 회사 근처 추천좀",
+   null
+  ],
+  [
+   "회의록 요약해줘 영업팀 주간회의였음",
+   null
+  ],
+  [
+   "다음주 휴가 신청서 어떻게 쓰는지 알려줘",
+   null
+  ],
+  [
+   "퇴근하고 뭐하지",
+   null
+  ],
+  [
+   "너 누구야",
+   null
+  ],
+  [
+   "사무실 에어컨 고장났다고 총무팀에 보낼 메시지 써줘",
+   null
+  ],
+  [
+   "제주도 여행 2박3일 코스 짜줘",
+   null
+  ],
+  [
+   "부산 출장 KTX 시간표 알려줘",
+   null
+  ],
+  [
+   "엑셀 vlookup 수식 어떻게 써",
+   null
+  ],
+  [
+   "월말 정산 일정 캘린더에 등록해줘 25일",
+   null
+  ],
+  [
+   "일본 출장 숙소 추천 부탁",
+   null
+  ],
+  [
+   "커피 쿠폰 쓸 수 있는 곳 있나",
+   null
+  ],
+  [
+   "회원 테이블에 마지막 로그인 컬럼 추가하는 스키마 변경 작업 진행해",
+   "business:snc-development"
+  ],
+  [
+   "테스트는 나중에 하고 일단 알림 설정 화면부터 만들어줘",
+   "business:snc-development"
+  ],
+  [
+   "관리자 대시보드에 통계 위젯 신규 개발 부탁",
+   "business:snc-development"
+  ],
+  [
+   "add an API for orders",
+   "business:snc-development"
+  ],
+  [
+   "장바구니 기능 새로 구현해줘, 코드 리뷰는 필요 없어",
+   "business:snc-development"
+  ],
+  [
+   "이 함수 리팩터링해줘",
+   "business:snc-code"
+  ],
+  [
+   "이 프로젝트의 의존성 취약점 점검해줘",
+   "business:snc-code"
+  ],
+  [
+   "이 모듈 코드 구조가 어떻게 되어 있는지 설명해줘",
+   "business:snc-code"
+  ],
+  [
+   "동시성 문제 있는지 이 서비스 클래스 봐줘",
+   "business:snc-code"
+  ],
+  [
+   "지후가 작성한 스크립트에 취약한 의존성 있는지 점검해줘",
+   "business:snc-code"
+  ],
+  [
+   "머지 충돌 해결 도와줘",
+   "business:snc-code"
+  ],
+  [
+   "결제 화면 개발은 끝났으니 회귀 테스트 돌려",
+   "business:snc-testing"
+  ],
+  [
+   "시우가 어제 만든 주문 API 기준으로 부하 테스트 돌려줘",
+   "business:snc-testing"
+  ],
+  [
+   "민서가 짠 테스트 결과 정리해줘",
+   "business:snc-testing"
+  ],
+  [
+   "코드는 건드리지 말고 단위 테스트만 추가해줘",
+   "business:snc-testing"
+  ],
+  [
+   "로그인 기능 테스트 케이스 작성해줘",
+   "business:snc-testing"
+  ],
+  [
+   "서윤이 작성한 로그인 기획서 보고 테스트 케이스 만들어줘",
+   "business:snc-testing"
+  ],
+  [
+   "ESH 안전 통제 검증을 진행해줘",
+   "business:snc-esh"
+  ],
+  [
+   "고소작업 작업허가서 발급 절차 알려줘",
+   "business:snc-esh"
+  ],
+  [
+   "지게차 협착 사고 발생, 재해 보고 절차 진행해",
+   "business:snc-esh"
+  ],
+  [
+   "밀폐공간 작업 전 안전보건 체크리스트 만들어줘",
+   "business:snc-esh"
+  ],
+  [
+   "작업장 중대재해 발생 시 대응 절차 정리해줘",
+   "business:snc-esh"
+  ],
+  [
+   "유진이 올린 전표 대사 결과에서 불일치 건 원인 찾아줘",
+   "business:snc-erp"
+  ],
+  [
+   "테스트 말고 SAP 인터페이스의 중복 전표부터 봐줘",
+   "business:snc-erp"
+  ],
+  [
+   "이 프로젝트에서 ERP 전표 확인해줘",
+   "business:snc-erp"
+  ],
+  [
+   "트랜잭션 경계가 잘못 잡혀서 전표가 반만 생성됐어, ERP 쪽 확인해줘",
+   "business:snc-erp"
+  ],
+  [
+   "거래처 마스터 데이터 변경 이력 확인해줘",
+   "business:snc-erp"
+  ],
+  [
+   "grafana alert keeps firing",
+   "business:snc-monitoring"
+  ],
+  [
+   "가온이 만든 grafana 대시보드에서 경보 원인 분석해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "배포 말고 경보 원인부터 봐",
+   "business:snc-monitoring"
+  ],
+  [
+   "결제 서비스 5xx 급증, 장애 대응 시작해",
+   "business:snc-monitoring"
+  ],
+  [
+   "서비스 장애 재발 방지 개선안 정리해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "API 응답 지연 트레이스 보고 병목 찾아줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "로그 캐시 키 만료 시간 확인해줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "app-2026-12-01.log 캐시 항목 만료시켜줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "소스별 로그 캐시 키 목록 보여줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "로그 캐시 중 worker.log 항목만 삭제해줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "SNC 방법론으로 D1부터 D5까지 전체 개발 진행해줘",
+   "business:snc-methodology"
+  ],
+  [
+   "SNC 방법론 요구사항 명세부터 확정해줘",
+   "business:snc-methodology-spec"
+  ],
+  [
+   "G3 승인 준비해줘",
+   "business:snc-methodology-design"
+  ],
+  [
+   "하네스 세팅하고 기능별 구현과 빠른 검증 진행해줘",
+   "business:snc-methodology-build"
+  ],
+  [
+   "구현한 사람 말고 SNC 독립 리뷰로 전체 회귀와 미해결 결함 확인해줘",
+   "business:snc-methodology-review"
+  ],
+  [
+   "검증 증적 추적표 만들고 G6 최종 승인 준비해줘",
+   "business:snc-methodology-proof"
+  ],
+  [
+   "서윤아 이번 분기 요구사항 정리해서 계획 잡아줘",
+   "employee:snc-staff-planning"
+  ],
+  [
+   "테스트는 됐고 도윤이한테 코드 리뷰 부탁해",
+   "employee:snc-staff-development"
+  ],
+  [
+   "민서님 E2E 테스트 부탁드려요",
+   "employee:snc-staff-testing"
+  ],
+  [
+   "지후에게 코드 운영 준비 검토 맡겨줘",
+   "employee:snc-staff-operations"
+  ],
+  [
+   "하린한테 위험성 평가 시켜줘",
+   "employee:snc-staff-esh"
+  ],
+  [
+   "유진아 전표 대사 확인해줘",
+   "employee:snc-staff-erp"
+  ],
+  [
+   "시우한테 이 설계의 코드 근거 검토 시켜줘",
+   "employee:snc-staff-evidence"
+  ],
+  [
+   "가온아 알림 원인 확인해줘",
+   "employee:snc-staff-monitoring"
+  ],
+  [
+   "제품 플젝으로 진행해줘, 로그인 개선 건",
+   "project:snc-project-product"
+  ],
+  [
+   "ERP 프로젝트로 전표 연계 수정 건 진행해줘",
+   "project:snc-project-erp"
+  ],
+  [
+   "ESH 개선 과제로 안전 점검 절차 정비해줘",
+   "project:snc-project-esh"
+  ],
+  [
+   "모니터링 과제로 알림 정비해줘",
+   "project:snc-project-monitoring"
+  ],
+  [
+   "방법론 과제로 이번 건 돌려줘",
+   "project:snc-project-methodology"
+  ],
+  [
+   "이 프로젝트 마감일이 며칠이었더라?",
+   null
+  ],
+  [
+   "김도윤 고객님 전화번호 뭐야?",
+   null
+  ],
+  [
+   "회고 때 먹을 간식 뭐가 좋을까",
+   null
+  ],
+  [
+   "배포 끝나면 퇴근해도 돼?",
+   null
+  ],
+  [
+   "SAP 자격증 공부 어떻게 시작하지?",
+   null
+  ],
+  [
+   "이유진 팀장님 생일이 언제지?",
+   null
+  ],
+  [
+   "안녕 반가워",
+   null
+  ],
+  [
+   "ERP 교육 일정 언제야?",
+   null
+  ],
+  [
+   "1+1은?",
+   null
+  ],
+  [
+   "SNC 회사 창립기념일이 언제야?",
+   null
+  ],
+  [
+   "이번 주말에 등산 갈 사람?",
+   null
+  ],
+  [
+   "테스트 서버 비번 뭐였지?",
+   null
+  ],
+  [
+   "who won the game last night",
+   null
+  ],
+  [
+   "DB 접속 계정 비밀번호 알려줘",
+   null
+  ],
+  [
+   "이유진 과장님 요청으로 신규 조회 화면 개발 시작해줘",
+   "business:snc-development"
+  ],
+  [
+   "설계안 A랑 B 비교해서 G3 통과용으로 확정해줘",
+   "business:snc-methodology-design"
+  ],
+  [
+   "가온아 새벽 알람 원인 좀 봐줘",
+   "employee:snc-staff-monitoring"
+  ],
+  [
+   "가온님 서버 모니터링 상황 확인해주세요",
+   "employee:snc-staff-monitoring"
+  ],
+  [
+   "도윤이가 짠 코드 리뷰해줘",
+   "business:snc-code"
+  ],
+  [
+   "장애인 주차구역 사내 안내문 영어로 번역해줘",
+   null
+  ],
+  [
+   "원본 로그는 건드리지 말고 캐시만 지워줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "독립 리뷰어 입장에서 전체 회귀 미해결 결함 확인",
+   "business:snc-methodology-review"
+  ],
+  [
+   "내일 오후 3시 팀 회의 일정 잡아줘",
+   null
+  ],
+  [
+   "자재 마스터 중복된 거 정리해야 돼",
+   "business:snc-erp"
+  ],
+  [
+   "영업팀에서 견적서 PDF로 뽑고 싶다고 해서 출력 기능 새로 만들려고 하는데 화면부터 시작하자",
+   "business:snc-development"
+  ],
+  [
+   "결제 API 부하테스트 시나리오 짜줘 동접 3천 기준",
+   "business:snc-testing"
+  ],
+  [
+   "build a REST endpoint for invoice export w/ pagination",
+   "business:snc-development"
+  ],
+  [
+   "이 프로젝트 위험성평가 갱신해줘",
+   "business:snc-esh"
+  ],
+  [
+   "모바일앱에 푸시 알림 설정 페이지 하나 추가해야돼",
+   "business:snc-development"
+  ],
+  [
+   "SNC방법론 전 과정 돌려서 개발 처음부터 끝까지 가자",
+   "business:snc-methodology"
+  ],
+  [
+   "서윤아 이번 신규 서비스 요구사항 정리해서 계획 잡아줘",
+   "employee:snc-staff-planning"
+  ],
+  [
+   "OrderService 클래스가 너무 길어서 쪼개고 싶음 리팩터링 ㄱ",
+   "business:snc-code"
+  ],
+  [
+   "어제 라인에서 손 끼임 사고 났는데 재해 보고 절차 알려줘",
+   "business:snc-esh"
+  ],
+  [
+   "prod 500 에러 급증 triage 해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "SAP FI 인터페이스 재전송 때 이중 기표 안 되게 막아야 하는데 방법 찾아줘",
+   "business:snc-erp"
+  ],
+  [
+   "제주도 출장 항공권 알아봐줘",
+   null
+  ],
+  [
+   "ERP 연계 프로젝트로 인터페이스 변경 건 처리해줘",
+   "project:snc-project-erp"
+  ],
+  [
+   "제품 개발 프로젝트로 이번 결제 개선 진행해줘",
+   "project:snc-project-product"
+  ],
+  [
+   "구현한 사람이랑 분리해서 독립 리뷰 해줘 전체 회귀랑 미해결 결함 위주로",
+   "business:snc-methodology-review"
+  ],
+  [
+   "배송지 관리 테이블 스키마 설계해서 마이그레이션 스크립트까지 짜줘",
+   "business:snc-development"
+  ],
+  [
+   "도윤아 이 API 구현 맡아줘",
+   "employee:snc-staff-development"
+  ],
+  [
+   "소셜로그인 연동 기능 구현해",
+   "business:snc-development"
+  ],
+  [
+   "개발자용 영어 공부 앱 추천해줘",
+   null
+  ],
+  [
+   "날짜 파싱에서 특정 케이스만 하루 밀리는 버그 디버깅 해줘",
+   "business:snc-code"
+  ],
+  [
+   "ERP연계 플젝에서 대사 돌려줘",
+   "project:snc-project-erp"
+  ],
+  [
+   "고마워요 덕분에 배포 잘 끝났어요",
+   null
+  ],
+  [
+   "app-server.log 캐시 만료시켜줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "유진님 ERP 인터페이스 점검 부탁드립니다",
+   "employee:snc-staff-erp"
+  ],
+  [
+   "서윤이랑 점심 먹기로 했는데 맛집 추천해줘",
+   null
+  ],
+  [
+   "SNC 방법론으로 이번 기능 D1부터 D5까지 전체 진행해줘",
+   "business:snc-methodology"
+  ],
+  [
+   "회식비 정산 엑셀 합계 수식 알려줘",
+   null
+  ],
+  [
+   "이 레거시 배치 코드가 어떤 구조로 돌아가는지 설명해줘",
+   "business:snc-code"
+  ],
+  [
+   "지후 생일 선물 뭐 사지",
+   null
+  ],
+  [
+   "이번주 금요일 운영팀 워크숍 장소 예약 일정 확인해줘",
+   null
+  ],
+  [
+   "김도윤 고객이 신고한 계산 오류 코드에서 찾아서 수정해줘",
+   "business:snc-code"
+  ],
+  [
+   "요구사항 명세서 정리해서 G1 게이트에 올려줘",
+   "business:snc-methodology-spec"
+  ],
+  [
+   "방법론 프로젝트로 진행해줘",
+   "project:snc-project-methodology"
+  ],
+  [
+   "지난 배포 이후 회귀테스트 돌려줘",
+   "business:snc-testing"
+  ],
+  [
+   "검증 증적이랑 추적표 만들어서 G6 최종 승인 올려줘",
+   "business:snc-methodology-proof"
+  ],
+  [
+   "하네스 먼저 만들고 기능별로 구현하면서 빠른 검증 돌려줘",
+   "business:snc-methodology-build"
+  ],
+  [
+   "오늘 새벽 DB 커넥션 풀 고갈로 서비스 다운된 건 근본원인 파악해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "쿠폰발급 기능 개발 진행해줘",
+   "business:snc-development"
+  ],
+  [
+   "build 단계 하네스 세팅하고 기능 하나씩 구현+빠른 검증 ㄱㄱ",
+   "business:snc-methodology-build"
+  ],
+  [
+   "용접 작업 전 위험성평가 어떻게 하는지 정리해줘",
+   "business:snc-esh"
+  ],
+  [
+   "개발 회고 진행하자",
+   "business:snc-methodology-retro"
+  ],
+  [
+   "테스트 삼아 인사 한번 해봐",
+   null
+  ],
+  [
+   "중대재해처벌법상 우리 사업장 의무사항 뭐가 있어?",
+   "business:snc-esh"
+  ],
+  [
+   "결제모듈에서 NullPointerException 나는데 리팩토링은 말고 원인만 찾아서 고쳐줘",
+   "business:snc-code"
+  ],
+  [
+   "하린이 다음주 휴가라던데 달력에 표시해줘",
+   null
+  ],
+  [
+   "nginx_access.log 키로 저장된 캐시 삭제해줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "hello, how are you?",
+   null
+  ],
+  [
+   "check this function for race condition",
+   "business:snc-code"
+  ],
+  [
+   "catalina.out 로그 캐시 등록해줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "장애 복구 됐는지 헬스체크 확인해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "이 프로젝트에서 로그인 버그 좀 디버깅해줘",
+   "business:snc-code"
+  ],
+  [
+   "log cache TTL 지난 항목들 expire 처리",
+   "business:snc-log-cache"
+  ],
+  [
+   "구매오더 기표 처리하는 트랜잭션 경계 검토해줘",
+   "business:snc-erp"
+  ],
+  [
+   "이번 과제 API 부하테스트 돌려봐",
+   "business:snc-testing"
+  ],
+  [
+   "서윤님, 다음 분기 개발 계획 초안 부탁드려요",
+   "employee:snc-staff-planning"
+  ],
+  [
+   "clear log cache for payment-gateway.log",
+   "business:snc-log-cache"
+  ],
+  [
+   "팀장님께 보낼 감사 인사 문구 써줘",
+   null
+  ],
+  [
+   "package.json 의존성 취약점 있는지 npm audit 돌려봐",
+   "business:snc-code"
+  ],
+  [
+   "민서가 어제 작성한 테스트케이스에 누락 있는지 확인해줘",
+   "business:snc-testing"
+  ],
+  [
+   "아차사고 접수된 거 원인 분석하고 재발방지 위해 위험성평가 갱신해줘",
+   "business:snc-esh"
+  ],
+  [
+   "모니터링 플젝으로 장애개선 ㄱㄱ",
+   "project:snc-project-monitoring"
+  ],
+  [
+   "추적표 정리하고 G6 최종 승인 준비",
+   "business:snc-methodology-proof"
+  ],
+  [
+   "주말에 등산 갈건데 등산화 추천해줘",
+   null
+  ],
+  [
+   "산안법 기준 안전보건교육 시간 맞게 이수했는지 검토",
+   "business:snc-esh"
+  ],
+  [
+   "이번 ERP 이관 릴리즈 나가기 전에 체크할 것들 확인",
+   "business:snc-erp"
+  ],
+  [
+   "회원 탈퇴 API 신규로 개발해야 하는데 테이블에 탈퇴일시 컬럼도 추가해줘",
+   "business:snc-development"
+  ],
+  [
+   "incident postmortem draft for Monday's outage",
+   "business:snc-monitoring"
+  ],
+  [
+   "ERP 교육 영상 점심시간에 같이 볼 사람 모집하는 글 써줘",
+   null
+  ],
+  [
+   "파워포인트 슬라이드 번호 넣는법",
+   null
+  ],
+  [
+   "민서야 결제 시나리오 테스트 돌려줄래",
+   "employee:snc-staff-testing"
+  ],
+  [
+   "run the full SNC methodology D1~D5 on this feature",
+   "business:snc-methodology"
+  ],
+  [
+   "모니터링 과제로 알람 개선 진행해줘",
+   "project:snc-project-monitoring"
+  ],
+  [
+   "이 메일 영어로 번역해줘 '배포 일정이 지연되어 사과드립니다'",
+   null
+  ],
+  [
+   "SQL injection이나 XSS 같은 보안 테스트 항목 점검해줘",
+   "business:snc-testing"
+  ],
+  [
+   "지후 이번 배포 전에 운영 준비 상태 코드 검토 해줘",
+   "employee:snc-staff-operations"
+  ],
+  [
+   "주문 목록 화면에 엑셀 다운로드 버튼 붙이는 기능 만들어줘",
+   "business:snc-development"
+  ],
+  [
+   "ESH 업무 개선 프로젝트로 통제 검증 시작해줘",
+   "project:snc-project-esh"
+  ],
+  [
+   "유진 이번달 마스터 데이터 정리 맡길게",
+   "employee:snc-staff-erp"
+  ],
+  [
+   "로그인부터 주문까지 playwright E2E 시나리오 만들어줘",
+   "business:snc-testing"
+  ],
+  [
+   "고객사 포털에 공지사항 게시판 화면 새로 구현 부탁드립니다",
+   "business:snc-development"
+  ],
+  [
+   "와이파이 비밀번호 알려줘",
+   null
+  ],
+  [
+   "이 플젝 서버 알람 원인 확인해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "SNC 방법론 개발 과제로 이번 건 진행해줘",
+   "project:snc-project-methodology"
+  ],
+  [
+   "거래처 마스터 변경 권한이 기표 권한이랑 분리돼 있는지 점검",
+   "business:snc-erp"
+  ],
+  [
+   "SAP 전표 중복 기표되는 문제 멱등성 확인해줘",
+   "business:snc-erp"
+  ],
+  [
+   "퇴근 몇시까지야?",
+   null
+  ],
+  [
+   "write the requirement spec so we can get G1 approval",
+   "business:snc-methodology-spec"
+  ],
+  [
+   "ERP 인터페이스 IDoc 실패건 재처리 해줘",
+   "business:snc-erp"
+  ],
+  [
+   "설계 대안 두세개 비교하고 설계 확정 G3까지 가자",
+   "business:snc-methodology-design"
+  ],
+  [
+   "이 PR 리뷰좀 해줘 변수명이랑 중복로직 위주로",
+   "business:snc-code"
+  ],
+  [
+   "개발팀 회식 장소 추천해줘 점심은 뭐 먹지",
+   null
+  ],
+  [
+   "머지 컨플릭트 났는데 어떻게 풀지 도와줘",
+   "business:snc-code"
+  ],
+  [
+   "기능별 구현 진행하고 하네스로 빠른검증",
+   "business:snc-methodology-build"
+  ],
+  [
+   "안녕하세요 오늘 날씨 어때요",
+   null
+  ],
+  [
+   "밀폐공간 작업 전에 산소농도 측정 같은 통제 조치가 제대로 되고 있는지 확인",
+   "business:snc-esh"
+  ],
+  [
+   "이번 프로젝트에 신규 화면 개발해줘",
+   "business:snc-development"
+  ],
+  [
+   "민서님 회귀 테스트 좀 부탁드립니다",
+   "employee:snc-staff-testing"
+  ],
+  [
+   "운영서버 응답 느려진거 트레이스 보고 병목 찾아줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "단위테스트는 어제 했으니 통합테스트 케이스 외부 결제사 연동 구간 위주로 짜줘",
+   "business:snc-testing"
+  ],
+  [
+   "유진이 만든 전표 대사 결과가 맞는지 검증해줘",
+   "business:snc-erp"
+  ],
+  [
+   "장애 재발방지 대책 이행 상태 점검해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "오늘 코드 리뷰 스터디 몇시에 하지?",
+   null
+  ],
+  [
+   "batch.log 캐시 항목 조회",
+   "business:snc-log-cache"
+  ],
+  [
+   "회계 마감 전에 매입전표 누락된 거 대사해줘",
+   "business:snc-erp"
+  ],
+  [
+   "매출 대사 안맞는 건 있는지 정산 대사 돌려줘",
+   "business:snc-erp"
+  ],
+  [
+   "회원가입 화면 테스트케이스 작성해줘",
+   "business:snc-testing"
+  ],
+  [
+   "스크린리더로 접근성 점검 부탁",
+   "business:snc-testing"
+  ],
+  [
+   "모니터 받침대 어디서 주문하지",
+   null
+  ],
+  [
+   "snc-project-methodology 에서 새 기능 개발 진행해",
+   "project:snc-project-methodology"
+  ],
+  [
+   "grafana에서 에러율 추이 확인해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "가온 오늘 장애 건 좀 맡아줘",
+   "employee:snc-staff-monitoring"
+  ],
+  [
+   "snc-project-erp 과제로 진행하자",
+   "project:snc-project-erp"
+  ],
+  [
+   "ㅋㅋㅋ 오늘 배포 있는 날이라 점심 못먹겠다",
+   null
+  ],
+  [
+   "폐수 배출 관련 환경법규 준수 체크리스트 만들어줘",
+   "business:snc-esh"
+  ],
+  [
+   "그룹웨어 비밀번호 초기화 어떻게 해?",
+   null
+  ],
+  [
+   "로그인 안돼서 지각했다고 사유서 어떻게 쓰지",
+   null
+  ],
+  [
+   "오래된 로그캐시 키 정리하고 원본은 보존",
+   "business:snc-log-cache"
+  ],
+  [
+   "어제 오후부터 쓰레드풀 쪽이 가끔 멈추는데 코드 보면 데드락 날 구조인지 봐줘",
+   "business:snc-code"
+  ],
+  [
+   "제품 플젝으로 신규 검색 기능 처리해줘",
+   "project:snc-project-product"
+  ],
+  [
+   "ESH 플젝으로 이번 위험요인 개선건 돌려줘",
+   "project:snc-project-esh"
+  ],
+  [
+   "시우님 코드 근거 확인 부탁해요",
+   "employee:snc-staff-evidence"
+  ],
+  [
+   "고소작업 허가서 절차 확인해줘",
+   "business:snc-esh"
+  ],
+  [
+   "보호구 지급기준 점검해줘",
+   "business:snc-esh"
+  ],
+  [
+   "현행 동작 기대 동작 유지 동작 합의부터 하고 나서 결함 수정하자",
+   "business:snc-methodology-bugfix"
+  ],
+  [
+   "이번 릴리즈 test plan 초안좀",
+   "business:snc-testing"
+  ],
+  [
+   "snc-project-product 에서 독립 검증 돌려줘",
+   "project:snc-project-product"
+  ],
+  [
+   "알람 계속 울리는데 CPU 메트릭 확인좀",
+   "business:snc-monitoring"
+  ],
+  [
+   "시우야 이 변경건 기술 근거 검토해줘",
+   "employee:snc-staff-evidence"
+  ],
+  [
+   "서비스 모니터링 프로젝트에서 이번 장애 개선 처리해줘",
+   "project:snc-project-monitoring"
+  ],
+  [
+   "유진아 전표 대사 확인해줄래",
+   "employee:snc-staff-erp"
+  ],
+  [
+   "엑셀 vlookup 어떻게 써?",
+   null
+  ],
+  [
+   "QA 증빙 스크린샷 모아서 정리해줘",
+   "business:snc-testing"
+  ],
+  [
+   "지후씨 운영 투입 전 코드 점검 부탁",
+   "employee:snc-staff-operations"
+  ],
+  [
+   "하린님 위험성평가 한번 봐주세요",
+   "employee:snc-staff-esh"
+  ],
+  [
+   "사내 VPN 비번 까먹었어 알려줘",
+   null
+  ],
+  [
+   "도윤 님 로그인 모듈 코드 작성 좀 해주세요",
+   "employee:snc-staff-development"
+  ],
+  [
+   "알람 튜닝은 말고 어제 새벽 API 서버 장애 원인 분석해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "하린아 현장 작업허가서 확인해줘",
+   "employee:snc-staff-esh"
+  ],
+  [
+   "지난 분기 매출 데이터 분석해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "이탈률 높은 고객군 분석 부탁해요",
+   "business:snc-analysis"
+  ],
+  [
+   "A/B 테스트 결과 분석해서 결론 내줘",
+   "business:snc-analysis"
+  ],
+  [
+   "KPI 대시보드 숫자 추세 정리해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "설문 결과 통계 내서 시사점 정리해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "회귀 분석으로 광고비와 매출 상관관계 봐줘",
+   "business:snc-analysis"
+  ],
+  [
+   "신규 가입자 코호트별 리텐션 분석해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "결제 퍼널 단계별 전환율 떨어지는 구간 찾아줘",
+   "business:snc-analysis"
+  ],
+  [
+   "지역별 판매량 분포랑 이상치 확인해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "전년 대비 매출 증감 원인 분석 부탁드립니다",
+   "business:snc-analysis"
+  ],
+  [
+   "churn 고객 특징 분석해서 인사이트 정리해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "이 csv 데이터로 월별 추이 분석해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "DAU MAU 추세 보고 다음 달 예측해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "고객 세그먼트별 객단가 비교 분석 ㄱㄱ",
+   "business:snc-analysis"
+  ],
+  [
+   "업무 분석해서 병목 구간이랑 개선 권고안 정리해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "마케팅 캠페인 성과 분석하고 ROAS 비교해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "가설 세우고 유의성 검정까지 해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "태블로 대시보드 데이터로 지점별 실적 분석해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "분석 질문부터 합의하고 데이터 모아서 결론까지 내줘",
+   "business:snc-analysis"
+  ],
+  [
+   "수요 예측 모델로 다음 분기 판매량 뽑아줘",
+   "business:snc-analysis"
+  ],
+  [
+   "매출 대시보드 보고 전월 대비 감소 원인 분석해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "회귀 테스트 돌려줘",
+   "business:snc-testing"
+  ],
+  [
+   "하은아 이탈 고객 분석 좀 맡아줘",
+   "employee:snc-staff-analysis"
+  ],
+  [
+   "하은님 전환율 분석 부탁드려요",
+   "employee:snc-staff-analysis"
+  ],
+  [
+   "하은 씨, 설문 통계 정리해 주세요",
+   "employee:snc-staff-analysis"
+  ],
+  [
+   "하은이 만든 보고서 숫자 검토해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "데이터·업무 분석 프로젝트로 고객 세그먼트 분석 진행해줘",
+   "project:snc-project-analysis"
+  ],
+  [
+   "분석 프로젝트에서 코호트 리텐션 봐줘",
+   "project:snc-project-analysis"
+  ],
+  [
+   "장애 원인 분석해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "마이페이지에 프로필 이미지 업로드 기능 만들어줘",
+   "business:snc-development"
+  ],
+  [
+   "주문 내역 조회 API 새로 개발해 주세요",
+   "business:snc-development"
+  ],
+  [
+   "관리자 화면에 사용자 목록 페이지 추가해줘",
+   "business:snc-development"
+  ],
+  [
+   "회원 테이블에 last_login_at 컬럼 추가하는 마이그레이션 작성해줘",
+   "business:snc-development"
+  ],
+  [
+   "모바일 앱에 푸시 알림 설정 화면 구현 부탁해요",
+   "business:snc-development"
+  ],
+  [
+   "결제 취소 REST API 하나 만들어줘 ㄱㄱ",
+   "business:snc-development"
+  ],
+  [
+   "다크모드 토글 기능 새로 넣어주세요",
+   "business:snc-development"
+  ],
+  [
+   "엑셀 다운로드 기능 개발해줘",
+   "business:snc-development"
+  ],
+  [
+   "게시판에 댓글 기능 추가 진행해 주시겠어요?",
+   "business:snc-development"
+  ],
+  [
+   "신규 쿠폰 발급 기능 구현해줘 테스트는 말고 구현만",
+   "business:snc-development"
+  ],
+  [
+   "알림 목록 화면 신규 개발 부탁드립니다",
+   "business:snc-development"
+  ],
+  [
+   "GraphQL 엔드포인트로 상품 검색 기능 만들어줘",
+   "business:snc-development"
+  ],
+  [
+   "DB 스키마에 배송지 테이블 추가해줘",
+   "business:snc-development"
+  ],
+  [
+   "검색창 자동완성 기능 만들어 주세요",
+   "business:snc-development"
+  ],
+  [
+   "회원가입 화면에 이메일 인증 단계 넣어줘",
+   "business:snc-development"
+  ],
+  [
+   "파일 업로드 API 개발해봐",
+   "business:snc-development"
+  ],
+  [
+   "설정 페이지에 언어 선택 기능 추가해주세요",
+   "business:snc-development"
+  ],
+  [
+   "사내 공지 등록 앱 새로 하나 만들어줘",
+   "business:snc-development"
+  ],
+  [
+   "주문 테이블에 status 컬럼 추가하고 마이그레이션 짜줘",
+   "business:snc-development"
+  ],
+  [
+   "대시보드 위젯 추가하는 기능 개발 해줘 (화면만)",
+   "business:snc-development"
+  ],
+  [
+   "CSV 일괄 업로드 기능 신규 구현 부탁해요",
+   "business:snc-development"
+  ],
+  [
+   "챗봇 연동 API 개발해줘",
+   "business:snc-development"
+  ],
+  [
+   "상품 상세 페이지에 리뷰 작성 폼 만들어줘",
+   "business:snc-development"
+  ],
+  [
+   "이메일 발송 기능 새로 구현해 주세요",
+   "business:snc-development"
+  ],
+  [
+   "React로 로그인 폼 컴포넌트 만들어줘",
+   "business:snc-development"
+  ],
+  [
+   "사용자 권한 관리 화면 개발해줘 ㄱㄱ",
+   "business:snc-development"
+  ],
+  [
+   "회원 탈퇴 API 만들어줘요",
+   "business:snc-development"
+  ],
+  [
+   "즐겨찾기 기능 추가해줘",
+   "business:snc-development"
+  ],
+  [
+   "스케줄 등록 화면이랑 API 같이 개발해주세요",
+   "business:snc-development"
+  ],
+  [
+   "새 기능으로 위시리스트 만들어봐",
+   "business:snc-development"
+  ],
+  [
+   "ERD에 맞춰서 테이블 생성 스크립트 작성해줘",
+   "business:snc-development"
+  ],
+  [
+   "알림톡 발송 모듈 신규 개발 부탁합니다",
+   "business:snc-development"
+  ],
+  [
+   "페이지네이션 기능 새로 만들어줘 목록 API에",
+   "business:snc-development"
+  ],
+  [
+   "QR코드 출입 등록 앱 기능 구현해줘",
+   "business:snc-development"
+  ],
+  [
+   "프로필 수정 화면 구현해 주세요",
+   "business:snc-development"
+  ],
+  [
+   "Swagger 문서 붙은 신규 API 개발해줘",
+   "business:snc-development"
+  ],
+  [
+   "바코드 스캔 기능 앱에 추가해줘",
+   "business:snc-development"
+  ],
+  [
+   "사용자 설정 저장 api 만들어줘",
+   "business:snc-development"
+  ],
+  [
+   "온보딩 튜토리얼 화면 새로 개발해주세요",
+   "business:snc-development"
+  ],
+  [
+   "테스트 말고 구현만 해줘, 장바구니 담기 기능",
+   "business:snc-development"
+  ],
+  [
+   "이 PR 코드 리뷰 좀 해줘",
+   "business:snc-code"
+  ],
+  [
+   "결제 모듈 리팩토링 해주세요",
+   "business:snc-code"
+  ],
+  [
+   "NullPointerException 나는 버그 원인 찾아서 고쳐줘",
+   "business:snc-code"
+  ],
+  [
+   "이 함수 구조가 어떻게 되어 있는지 설명해줘",
+   "business:snc-code"
+  ],
+  [
+   "의존성 취약점 업데이트 해줘 npm audit 나온 거",
+   "business:snc-code"
+  ],
+  [
+   "머지 컨플릭트 해결해줘",
+   "business:snc-code"
+  ],
+  [
+   "eslint 에러 전부 정리해줘",
+   "business:snc-code"
+  ],
+  [
+   "쿼리가 느려서 성능 이슈 있는데 코드 좀 봐줘",
+   "business:snc-code"
+  ],
+  [
+   "중복 코드 정리하고 함수 분리해줘",
+   "business:snc-code"
+  ],
+  [
+   "디버깅 좀 부탁해요 값이 undefined로 들어옴",
+   "business:snc-code"
+  ],
+  [
+   "이 레포 폴더 구조랑 모듈 의존 관계 설명해 주세요",
+   "business:snc-code"
+  ],
+  [
+   "lodash 버전 올려줘 취약점 때문에",
+   "business:snc-code"
+  ],
+  [
+   "코드 리뷰 부탁드립니다 feature/cart 브랜치",
+   "business:snc-code"
+  ],
+  [
+   "레거시 클래스 리팩터링 ㄱㄱ",
+   "business:snc-code"
+  ],
+  [
+   "rebase하다 충돌 났어 해결해줘",
+   "business:snc-code"
+  ],
+  [
+   "이 정규식 왜 안 먹히는지 디버깅해줘",
+   "business:snc-code"
+  ],
+  [
+   "로직이 이해가 안 가는데 이 파일 설명 좀 해줘",
+   "business:snc-code"
+  ],
+  [
+   "도윤이 만든 코드 리뷰해줘",
+   "business:snc-code"
+  ],
+  [
+   "렌더링 느린 거 코드에서 병목 찾아줘",
+   "business:snc-code"
+  ],
+  [
+   "린트 경고 없애줘",
+   "business:snc-code"
+  ],
+  [
+   "메모리 누수 코드 찾아서 수정해주세요",
+   "business:snc-code"
+  ],
+  [
+   "의존성 업데이트 하고 breaking change 반영해줘",
+   "business:snc-code"
+  ],
+  [
+   "이 메서드 너무 길어 쪼개줘",
+   "business:snc-code"
+  ],
+  [
+   "스택 트레이스 보고 버그 고쳐줘",
+   "business:snc-code"
+  ],
+  [
+   "타입 에러 나는 거 수정해줘 TypeScript",
+   "business:snc-code"
+  ],
+  [
+   "PR 리뷰 코멘트 달아줘요",
+   "business:snc-code"
+  ],
+  [
+   "해당 모듈의 호출 흐름 정리해서 설명해줘",
+   "business:snc-code"
+  ],
+  [
+   "Dependabot 알림 처리해줘",
+   "business:snc-code"
+  ],
+  [
+   "N+1 쿼리 코드 개선해줘",
+   "business:snc-code"
+  ],
+  [
+   "죽은 코드 삭제하고 네이밍 정리해 주세요",
+   "business:snc-code"
+  ],
+  [
+   "fix: 날짜 포맷 버그 수정 부탁해",
+   "business:snc-code"
+  ],
+  [
+   "conflict 해결 좀 도와줘 main이랑 합치는데",
+   "business:snc-code"
+  ],
+  [
+   "이 클래스 책임 분리 리팩토링 해주세요",
+   "business:snc-code"
+  ],
+  [
+   "코드 베이스 구조 파악해서 알려줘",
+   "business:snc-code"
+  ],
+  [
+   "반복문 성능 개선해줘 코드상으로",
+   "business:snc-code"
+  ],
+  [
+   "sonar 지적사항 코드 고쳐줘",
+   "business:snc-code"
+  ],
+  [
+   "디펜던시 보안 패치 적용해줘",
+   "business:snc-code"
+  ],
+  [
+   "이 diff 괜찮은지 봐줘",
+   "business:snc-code"
+  ],
+  [
+   "버그 재현 안 되는데 코드 따라가면서 원인 좀 찾아줘",
+   "business:snc-code"
+  ],
+  [
+   "커밋 충돌 풀어줘 ㅠㅠ",
+   "business:snc-code"
+  ],
+  [
+   "이번 릴리스 QA 진행해 주세요",
+   "business:snc-testing"
+  ],
+  [
+   "Playwright로 E2E 시나리오 작성해줘",
+   "business:snc-testing"
+  ],
+  [
+   "단위 테스트 추가해줘 결제 서비스",
+   "business:snc-testing"
+  ],
+  [
+   "통합 테스트 설계 부탁드립니다",
+   "business:snc-testing"
+  ],
+  [
+   "커버리지 80% 넘게 테스트 보강해줘",
+   "business:snc-testing"
+  ],
+  [
+   "접근성 검사 해줘 스크린리더 기준으로",
+   "business:snc-testing"
+  ],
+  [
+   "부하 테스트 시나리오 만들고 실행해줘",
+   "business:snc-testing"
+  ],
+  [
+   "Cypress로 로그인 플로우 테스트해줘",
+   "business:snc-testing"
+  ],
+  [
+   "테스트 케이스 설계서 작성해주세요",
+   "business:snc-testing"
+  ],
+  [
+   "smoke test 돌려봐",
+   "business:snc-testing"
+  ],
+  [
+   "회귀테스트 결과 정리해서 알려줘",
+   "business:snc-testing"
+  ],
+  [
+   "QA 체크리스트 만들어줘",
+   "business:snc-testing"
+  ],
+  [
+   "jest 테스트 깨지는 거 확인하고 재실행해줘",
+   "business:snc-testing"
+  ],
+  [
+   "API 통합 테스트 자동화 해줘",
+   "business:snc-testing"
+  ],
+  [
+   "신규 기능 테스트 계획 세워줘",
+   "business:snc-testing"
+  ],
+  [
+   "e2e 돌려보고 실패 케이스 알려줘",
+   "business:snc-testing"
+  ],
+  [
+   "k6로 부하 테스트 해줘",
+   "business:snc-testing"
+  ],
+  [
+   "경계값 테스트 케이스 뽑아줘",
+   "business:snc-testing"
+  ],
+  [
+   "테스트만 해줘 구현은 건드리지 말고",
+   "business:snc-testing"
+  ],
+  [
+   "UAT 시나리오 작성 부탁해요",
+   "business:snc-testing"
+  ],
+  [
+   "테스트 커버리지 리포트 뽑아줘",
+   "business:snc-testing"
+  ],
+  [
+   "WCAG 접근성 점검 진행해줘",
+   "business:snc-testing"
+  ],
+  [
+   "모바일 브라우저 호환성 테스트 해주세요",
+   "business:snc-testing"
+  ],
+  [
+   "테스트 자동화 스크립트 추가해줘",
+   "business:snc-testing"
+  ],
+  [
+   "결제 플로우 QA 해줘",
+   "business:snc-testing"
+  ],
+  [
+   "스트레스 테스트 돌려봐 동시접속 1000명",
+   "business:snc-testing"
+  ],
+  [
+   "pytest 단위 테스트 작성해줘",
+   "business:snc-testing"
+  ],
+  [
+   "테스트 케이스 리뷰하고 빠진 거 보완해줘",
+   "business:snc-testing"
+  ],
+  [
+   "릴리스 전에 전체 regression 한번 돌려줘",
+   "business:snc-testing"
+  ],
+  [
+   "스냅샷 테스트 추가 부탁합니다",
+   "business:snc-testing"
+  ],
+  [
+   "테스트 시나리오 엑셀로 정리해줘",
+   "business:snc-testing"
+  ],
+  [
+   "크로스 브라우저 테스트 ㄱㄱ",
+   "business:snc-testing"
+  ],
+  [
+   "mock 써서 서비스 레이어 유닛테스트 짜줘",
+   "business:snc-testing"
+  ],
+  [
+   "회기 테스트 돌려줘",
+   "business:snc-testing"
+  ],
+  [
+   "부하테스트 결과 요약해줘",
+   "business:snc-testing"
+  ],
+  [
+   "검색 기능 테스트 설계해 주세요",
+   "business:snc-testing"
+  ],
+  [
+   "UI 테스트 자동화 돌려줘",
+   "business:snc-testing"
+  ],
+  [
+   "테스트 실행하고 결과 리포트 만들어줘",
+   "business:snc-testing"
+  ],
+  [
+   "버그 수정 확인차 재테스트 부탁해요",
+   "business:snc-testing"
+  ],
+  [
+   "지금 API 응답이 너무 느려 latency 확인해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "서비스 장애 났어 원인 파악해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "Grafana 대시보드에 에러율 패널 추가해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "Prometheus 알럿 룰 만들어주세요",
+   "business:snc-monitoring"
+  ],
+  [
+   "어제 장애 포스트모템 작성해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "5xx 에러율이 올라가고 있어 확인 부탁해",
+   "business:snc-monitoring"
+  ],
+  [
+   "알림이 너무 많이 와 alert 튜닝해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "서버 CPU 사용률 모니터링 설정해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "트레이스 보면서 병목 구간 찾아줘 OpenTelemetry",
+   "business:snc-monitoring"
+  ],
+  [
+   "DB 커넥션 풀 고갈 장애 복구해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "새벽에 서비스 다운됐던 거 로그랑 메트릭 보고 원인 분석해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "p99 지연시간 알람 걸어줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "장애 대응 진행해 주세요 지금 결제 안 돼요",
+   "business:snc-monitoring"
+  ],
+  [
+   "헬스체크 실패 알림 확인해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "메트릭 수집 끊긴 것 같은데 봐줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "인시던트 타임라인 정리해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "롤백해서 서비스 복구해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "에러 로그 급증 원인 찾아줘 운영 서버",
+   "business:snc-monitoring"
+  ],
+  [
+   "SLO 위반 알림 규칙 추가해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "디스크 사용량 임계치 알림 설정 부탁해요",
+   "business:snc-monitoring"
+  ],
+  [
+   "장애 재발 방지 개선안 정리해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "로키 로그에서 timeout 에러 검색해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "오늘 오후 2시 장애 원인 분석 부탁합니다",
+   "business:snc-monitoring"
+  ],
+  [
+   "pod가 계속 재시작돼 확인해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "모니터링 대시보드 정비해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "알럿 오탐 줄이는 방향으로 임계값 조정해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "메모리 사용량 계속 올라가는데 운영 모니터링 좀 봐줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "RCA 문서 작성해줘 어제 장애",
+   "business:snc-monitoring"
+  ],
+  [
+   "에러율 추이 그라파나로 보여줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "서버 응답시간 급증 원인 추적해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "온콜 알림 라우팅 설정해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "장애 복구 후 정상화 확인해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "CDN 오류율 올라간 거 확인해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "로드밸런서 상태 모니터링 추가해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "서비스 다운 알람 왔어요 바로 확인 부탁해",
+   "business:snc-monitoring"
+  ],
+  [
+   "트래픽 폭주로 터진 거 원인 분석해줘 장애 건",
+   "business:snc-monitoring"
+  ],
+  [
+   "Datadog 모니터 추가해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "Kibana에서 에러 로그 패턴 확인해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "장애 때 쌓인 알림 정리하고 복구 상황 알려줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "queue 적체 장애 대응해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "전표 중복 기표된 거 확인해줘",
+   "business:snc-erp"
+  ],
+  [
+   "거래처 마스터 신규 등록 처리해줘",
+   "business:snc-erp"
+  ],
+  [
+   "SAP 월 결산 대사 진행해 주세요",
+   "business:snc-erp"
+  ],
+  [
+   "재고 수불 대사 부탁해요",
+   "business:snc-erp"
+  ],
+  [
+   "발주 건 구매오더 상태 점검해줘",
+   "business:snc-erp"
+  ],
+  [
+   "매입 전표 누락된 것 찾아줘",
+   "business:snc-erp"
+  ],
+  [
+   "품목 마스터 변경 내역 정리해줘",
+   "business:snc-erp"
+  ],
+  [
+   "매출 전표 기표 오류 원인 확인해줘",
+   "business:snc-erp"
+  ],
+  [
+   "자재 마스터 단위 수정해줘",
+   "business:snc-erp"
+  ],
+  [
+   "결산 마감 전에 미결 전표 정리해줘",
+   "business:snc-erp"
+  ],
+  [
+   "구매 발주서 승인 상태 확인 부탁해",
+   "business:snc-erp"
+  ],
+  [
+   "매출 대사 차이 건 확인해줘",
+   "business:snc-erp"
+  ],
+  [
+   "SAP에서 중복 포스팅 건 잡아줘",
+   "business:snc-erp"
+  ],
+  [
+   "거래처 사업자번호 중복 체크해줘",
+   "business:snc-erp"
+  ],
+  [
+   "재고 실사 차이 조정 전표 만들어줘",
+   "business:snc-erp"
+  ],
+  [
+   "월말 결산 체크리스트 진행해줘",
+   "business:snc-erp"
+  ],
+  [
+   "매입 세금계산서랑 전표 대사해줘",
+   "business:snc-erp"
+  ],
+  [
+   "ERP 연동 인터페이스 실패 로그 확인해줘 전표 쪽",
+   "business:snc-erp"
+  ],
+  [
+   "품목 코드 일괄 변경해 주세요",
+   "business:snc-erp"
+  ],
+  [
+   "이중 기표 의심되는 전표 목록 뽑아줘",
+   "business:snc-erp"
+  ],
+  [
+   "구매 요청 PR 발주로 전환해줘",
+   "business:snc-erp"
+  ],
+  [
+   "재고 평가 손익 결산 반영해줘",
+   "business:snc-erp"
+  ],
+  [
+   "거래처 계좌 정보 마스터 업데이트 부탁",
+   "business:snc-erp"
+  ],
+  [
+   "전표 역분개 처리해줘",
+   "business:snc-erp"
+  ],
+  [
+   "외화 매출 환산 결산 점검해줘",
+   "business:snc-erp"
+  ],
+  [
+   "입고 안 된 발주 건 확인해줘",
+   "business:snc-erp"
+  ],
+  [
+   "ERP 매입 데이터랑 은행 입금 대사해줘",
+   "business:snc-erp"
+  ],
+  [
+   "SAP 마스터 데이터 정합성 점검해줘",
+   "business:snc-erp"
+  ],
+  [
+   "기표 마감 일정 전에 누락 전표 확인해줘",
+   "business:snc-erp"
+  ],
+  [
+   "전표 오류 건 분석해줘",
+   "business:snc-erp"
+  ],
+  [
+   "자재 재고 수량 불일치 확인해줘",
+   "business:snc-erp"
+  ],
+  [
+   "채권 대사 진행해 주세요",
+   "business:snc-erp"
+  ],
+  [
+   "인터페이스로 넘어온 매출 전표 중복 건 정리해줘",
+   "business:snc-erp"
+  ],
+  [
+   "발주 단가 마스터 갱신해줘",
+   "business:snc-erp"
+  ],
+  [
+   "미착품 재고 결산 처리 부탁해요",
+   "business:snc-erp"
+  ],
+  [
+   "SAP FI 전표 조회해서 대사표 만들어줘",
+   "business:snc-erp"
+  ],
+  [
+   "품목별 재고 이동 내역 점검해줘",
+   "business:snc-erp"
+  ],
+  [
+   "매입 마감 처리해줘",
+   "business:snc-erp"
+  ],
+  [
+   "공급업체 마스터 정리해줘 중복 제거",
+   "business:snc-erp"
+  ],
+  [
+   "지난 분기 매출 하락 원인 분석해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "고객 이탈 churn 원인 분석 부탁드립니다",
+   "business:snc-analysis"
+  ],
+  [
+   "전환율이 왜 떨어졌는지 분석해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "KPI 대시보드 만들어서 보고해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "고객 만족도 설문 결과 분석해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "코호트 리텐션 분석 진행해 주세요",
+   "business:snc-analysis"
+  ],
+  [
+   "A/B 테스트 결과 해석해줘 유의한지",
+   "business:snc-analysis"
+  ],
+  [
+   "월별 매출 추세 분석하고 결론 정리해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "광고비와 가입자 수 상관 분석해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "분석 질문부터 같이 정리해보자 이탈률 관련해서",
+   "business:snc-analysis"
+  ],
+  [
+   "이 분석 결과 독립 검토해줘 결론이 맞는지",
+   "business:snc-analysis"
+  ],
+  [
+   "분석 결과 바탕으로 추천안 보고서 써줘",
+   "business:snc-analysis"
+  ],
+  [
+   "캠페인 효과 분석해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "채널별 전환 퍼널 분석 부탁해요",
+   "business:snc-analysis"
+  ],
+  [
+   "설문 응답 데이터 정리하고 인사이트 뽑아줘",
+   "business:snc-analysis"
+  ],
+  [
+   "지역별 매출 비교 분석해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "신규 고객 유입 감소 원인 분석해주세요",
+   "business:snc-analysis"
+  ],
+  [
+   "데이터 수집부터 분석까지 진행해줘 재구매율",
+   "business:snc-analysis"
+  ],
+  [
+   "요금제별 ARPU 분석해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "상품 카테고리별 수익성 분석 ㄱㄱ",
+   "business:snc-analysis"
+  ],
+  [
+   "분석 보고서 결론 부분 다듬어줘",
+   "business:snc-analysis"
+  ],
+  [
+   "고객 세그먼트별 이탈 패턴 분석해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "MAU 감소 원인 분석해줘 비즈니스 관점으로",
+   "business:snc-analysis"
+  ],
+  [
+   "KPI 추이 월간 리포트 작성해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "A/B test 결과 정리해서 의사결정용으로 보고해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "retention 떨어진 이유 분석해 주세요",
+   "business:snc-analysis"
+  ],
+  [
+   "매출 데이터 이상치 분석해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "프로모션 전후 매출 비교 분석 부탁합니다",
+   "business:snc-analysis"
+  ],
+  [
+   "고객 LTV 분석 해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "설문조사 NPS 분석해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "분석 범위랑 가설부터 합의하자 이번 건",
+   "business:snc-analysis"
+  ],
+  [
+   "구매 전환 데이터로 상관관계 찾아줘",
+   "business:snc-analysis"
+  ],
+  [
+   "대시보드에 매출 지표 시각화해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "영업 실적 원인 분석해서 보고해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "이탈 고객 특성 분석해서 대응 권고안 만들어줘",
+   "business:snc-analysis"
+  ],
+  [
+   "분기별 KPI 달성률 분석해주세요",
+   "business:snc-analysis"
+  ],
+  [
+   "이 분석 방법이 타당한지 독립적으로 리뷰해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "재방문율 추세 분석해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "구독 해지 사유 분석 부탁해요",
+   "business:snc-analysis"
+  ],
+  [
+   "고객 구매 패턴 데이터 분석해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "어떤 채널이 ROI 제일 좋은지 분석해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "가입 퍼널에서 어디서 이탈 많은지 분석해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "쿠폰 사용 고객 전환율 비교 분석해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "시장 점유율 변화 요인 분석해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "분석 결과 경영진 보고용으로 요약해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "주간 매출 대시보드 지표 정의해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "원가율 상승 원인 분석해줘 사업 데이터 기준",
+   "business:snc-analysis"
+  ],
+  [
+   "고객 불만 설문 자유응답 분류해서 분석해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "앱 사용자 코호트별 구매율 분석해 주세요",
+   "business:snc-analysis"
+  ],
+  [
+   "광고 CTR 하락 원인 분석 부탁해",
+   "business:snc-analysis"
+  ],
+  [
+   "분석 질문 정하고 데이터 모아서 결론까지 내줘",
+   "business:snc-analysis"
+  ],
+  [
+   "지난달 대비 이익률 변동 요인 분석해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "VOC 데이터 분석해서 개선 권고 올려줘",
+   "business:snc-analysis"
+  ],
+  [
+   "상관 분석 결과가 인과인지 검토해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "신제품 반응 설문 결과 통계 분석해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "영업팀 실적 데이터 추세 분석해서 정리해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "churn rate 월별로 뽑아서 원인 분석해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "BI 대시보드에 전환율 KPI 추가해서 분석해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "고객 군집 분석 해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "고소작업 작업허가서 발급해줘",
+   "business:snc-esh"
+  ],
+  [
+   "위험성 평가 진행해 주세요",
+   "business:snc-esh"
+  ],
+  [
+   "아차사고 보고서 작성해줘",
+   "business:snc-esh"
+  ],
+  [
+   "MSDS 최신본으로 정리해줘",
+   "business:snc-esh"
+  ],
+  [
+   "보호구 PPE 지급 현황 점검 부탁해요",
+   "business:snc-esh"
+  ],
+  [
+   "대기 배출 허용기준 초과 여부 확인해줘",
+   "business:snc-esh"
+  ],
+  [
+   "폐기물 처리 기록 정리해줘",
+   "business:snc-esh"
+  ],
+  [
+   "밀폐공간 작업 허가 절차 안내해줘",
+   "business:snc-esh"
+  ],
+  [
+   "중대재해처벌법 관련 의무사항 정리해줘",
+   "business:snc-esh"
+  ],
+  [
+   "산업안전보건법 개정 내용 우리 사업장 영향 알려줘",
+   "business:snc-esh"
+  ],
+  [
+   "화기작업 허가서 작성해줘",
+   "business:snc-esh"
+  ],
+  [
+   "산업재해 사고 발생 보고 진행해줘",
+   "business:snc-esh"
+  ],
+  [
+   "유해화학물질 취급 MSDS 비치 확인해줘",
+   "business:snc-esh"
+  ],
+  [
+   "안전보건 점검 체크리스트 만들어줘",
+   "business:snc-esh"
+  ],
+  [
+   "작업 전 TBM 위험요인 정리해줘",
+   "business:snc-esh"
+  ],
+  [
+   "배출가스 측정 결과 보고서 작성해 주세요",
+   "business:snc-esh"
+  ],
+  [
+   "지정폐기물 인계 서류 확인해줘",
+   "business:snc-esh"
+  ],
+  [
+   "근로자 안전모 착용 점검표 만들어줘",
+   "business:snc-esh"
+  ],
+  [
+   "산재 발생 시 신고 절차 정리해줘",
+   "business:snc-esh"
+  ],
+  [
+   "밀폐공간 산소농도 측정 기록 정리해줘",
+   "business:snc-esh"
+  ],
+  [
+   "위험성평가 결과 개선대책 수립해줘",
+   "business:snc-esh"
+  ],
+  [
+   "사고 조사 보고서 초안 써줘",
+   "business:snc-esh"
+  ],
+  [
+   "화학물질 누출 대응 절차 점검해줘",
+   "business:snc-esh"
+  ],
+  [
+   "안전관리자 선임 기준 알려줘",
+   "business:snc-esh"
+  ],
+  [
+   "폐수 배출 허가 기준 확인해줘",
+   "business:snc-esh"
+  ],
+  [
+   "ESH 월간 점검 결과 정리 부탁해요",
+   "business:snc-esh"
+  ],
+  [
+   "전기 작업 허가서 발급 ㄱㄱ",
+   "business:snc-esh"
+  ],
+  [
+   "환경 법규 준수 현황 점검해줘",
+   "business:snc-esh"
+  ],
+  [
+   "니어미스 사례 모아서 재발방지 대책 만들어줘",
+   "business:snc-esh"
+  ],
+  [
+   "안전보건관리체제 점검 진행해줘",
+   "business:snc-esh"
+  ],
+  [
+   "방진마스크 보호구 선정 기준 알려줘",
+   "business:snc-esh"
+  ],
+  [
+   "로그 캐시 키를 파일명 기준으로 정리해줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "로그 캐시 TTL 설정 바꿔줘 24시간으로",
+   "business:snc-log-cache"
+  ],
+  [
+   "원본 로그는 두고 캐시만 삭제해줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "app.log 캐시 만료시켜줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "로그 캐시에서 소스별 키 체계 확인해줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "캐시 항목 지우되 원본 로그 파일은 유지해줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "로그 캐시 TTL 얼마나 남았는지 알려줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "access.log 캐시 비워줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "로그 캐시 키 중복 정리해줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "로그 캐시 만료 정책 7일로 변경해 주세요",
+   "business:snc-log-cache"
+  ],
+  [
+   "nginx 로그 캐시 삭제 부탁해요",
+   "business:snc-log-cache"
+  ],
+  [
+   "캐시 키 네이밍 규칙 소스/파일명으로 맞춰줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "오래된 로그 캐시 엔트리 정리해줘 원본 건드리지 말고",
+   "business:snc-log-cache"
+  ],
+  [
+   "로그 캐시 전체 초기화해줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "error.log 캐시 갱신해줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "로그 캐시 만료 시간 확인 부탁해",
+   "business:snc-log-cache"
+  ],
+  [
+   "로그 캐시 키 목록 보여줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "캐시된 로그 항목 TTL 연장해줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "소스별로 로그 캐시 따로 관리하게 해줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "로그 캐시 삭제해도 원본은 남는 거지? 지워줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "캐시 만료된 로그 항목 청소해줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "batch.log 캐시 키 재생성해줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "로그캐시 TTL 값 조회해줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "로그 캐시 파일명 키 매핑 점검해줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "특정 소스 로그 캐시만 삭제해줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "로그 캐시 만료 지난 것만 지워주세요",
+   "business:snc-log-cache"
+  ],
+  [
+   "syslog 캐시 키 정리 부탁합니다",
+   "business:snc-log-cache"
+  ],
+  [
+   "캐시 TTL 1시간으로 줄여줘 로그용",
+   "business:snc-log-cache"
+  ],
+  [
+   "로그 캐시 엔트리 수 확인해줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "원본 로그 보존하면서 캐시 무효화 해줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "SNC 방법론으로 D1부터 D5까지 끝까지 진행해줘",
+   "business:snc-methodology"
+  ],
+  [
+   "이번 과제 SNC 방법론 따라 개발 전체 돌려줘",
+   "business:snc-methodology"
+  ],
+  [
+   "방법론 D1~D5 전 과정 수행 부탁드립니다",
+   "business:snc-methodology"
+  ],
+  [
+   "SNC 방법론대로 처음부터 끝까지 개발해 주세요",
+   "business:snc-methodology"
+  ],
+  [
+   "요구사항 명세 작성해줘 EARS 형식으로",
+   "business:snc-methodology-spec"
+  ],
+  [
+   "인수 기준 정리하고 G1 승인 받을 수 있게 준비해줘",
+   "business:snc-methodology-spec"
+  ],
+  [
+   "EARS 문법으로 요구사항 문장 다듬어줘",
+   "business:snc-methodology-spec"
+  ],
+  [
+   "G1 승인용 요구사항 명세서 만들어 주세요",
+   "business:snc-methodology-spec"
+  ],
+  [
+   "설계 대안 비교해서 정리해줘 방법론 기준으로",
+   "business:snc-methodology-design"
+  ],
+  [
+   "G3 설계 승인 올릴 자료 만들어줘",
+   "business:snc-methodology-design"
+  ],
+  [
+   "설계안 A/B/C 비교하고 G3 승인 준비해줘",
+   "business:snc-methodology-design"
+  ],
+  [
+   "설계 대안 장단점 비교 부탁해요 방법론 절차대로",
+   "business:snc-methodology-design"
+  ],
+  [
+   "하네스 준비하고 기능별로 구현해줘 빠른 재실행 가능하게",
+   "business:snc-methodology-build"
+  ],
+  [
+   "방법론 빌드 단계 진행해줘 기능 하나씩 구현하고 바로 재실행",
+   "business:snc-methodology-build"
+  ],
+  [
+   "하네스부터 세팅하고 기능 단위로 구현해 주세요",
+   "business:snc-methodology-build"
+  ],
+  [
+   "빌드 단계 기능별 구현하면서 quick re-run 돌려줘",
+   "business:snc-methodology-build"
+  ],
+  [
+   "구현자와 분리된 독립 리뷰 진행해줘",
+   "business:snc-methodology-review"
+  ],
+  [
+   "같은 변경 트리에서 전체 회귀 돌리는 독립 검토 부탁해요",
+   "business:snc-methodology-review"
+  ],
+  [
+   "방법론 리뷰 단계 구현자랑 분리해서 진행해 주세요",
+   "business:snc-methodology-review"
+  ],
+  [
+   "독립 리뷰하고 동일 변경 트리 full regression 해줘",
+   "business:snc-methodology-review"
+  ],
+  [
+   "요구사항과 결과 연결하는 추적성 매트릭스 만들어줘",
+   "business:snc-methodology-proof"
+  ],
+  [
+   "G6 최종 승인용 증빙 정리해줘",
+   "business:snc-methodology-proof"
+  ],
+  [
+   "traceability matrix 작성해 주세요",
+   "business:snc-methodology-proof"
+  ],
+  [
+   "요구사항별 결과 근거 연결해서 증거 패키지 만들어줘",
+   "business:snc-methodology-proof"
+  ],
+  [
+   "방법론 절차로 결함 수정해줘 현재 동작 기대 동작 유지 동작부터 합의하고",
+   "business:snc-methodology-bugfix"
+  ],
+  [
+   "버그 수정인데 먼저 현재/기대/유지할 동작 합의하자",
+   "business:snc-methodology-bugfix"
+  ],
+  [
+   "결함 수정 방법론 따라 진행해줘 기존 동작 유지 범위부터 정하고",
+   "business:snc-methodology-bugfix"
+  ],
+  [
+   "bugfix 절차로 가자 현재 동작이랑 기대 동작 먼저 정리해줘",
+   "business:snc-methodology-bugfix"
+  ],
+  [
+   "완료된 기능들 회고 진행해줘",
+   "business:snc-methodology-retro"
+  ],
+  [
+   "방법론 회고 단계 부탁해요 이번에 끝낸 기능 대상으로",
+   "business:snc-methodology-retro"
+  ],
+  [
+   "이번 스프린트 완료 기능 retro 정리해 주세요",
+   "business:snc-methodology-retro"
+  ],
+  [
+   "완료 기능 회고 해서 개선점 뽑아줘 방법론 기준",
+   "business:snc-methodology-retro"
+  ],
+  [
+   "서윤아 이번 요구사항 정리해줘",
+   "employee:snc-staff-planning"
+  ],
+  [
+   "서윤님한테 프로젝트 계획 짜달라고 해줘",
+   "employee:snc-staff-planning"
+  ],
+  [
+   "서윤 씨, 일정 계획 초안 부탁드립니다",
+   "employee:snc-staff-planning"
+  ],
+  [
+   "서윤아 요구사항 우선순위 같이 정해줘",
+   "employee:snc-staff-planning"
+  ],
+  [
+   "서윤님 다음 분기 프로젝트 계획 수립해 주세요",
+   "employee:snc-staff-planning"
+  ],
+  [
+   "도윤아 로그인 버그 좀 봐줘",
+   "employee:snc-staff-development"
+  ],
+  [
+   "도윤님 이 기능 구현 맡아주세요",
+   "employee:snc-staff-development"
+  ],
+  [
+   "도윤 씨, 결제 API 만들어줘",
+   "employee:snc-staff-development"
+  ],
+  [
+   "도윤아 이 코드 구현해봐",
+   "employee:snc-staff-development"
+  ],
+  [
+   "도윤님한테 장바구니 개발 맡겨줘",
+   "employee:snc-staff-development"
+  ],
+  [
+   "민서 씨, 회귀 테스트 돌려줘",
+   "employee:snc-staff-testing"
+  ],
+  [
+   "민서야 이번 릴리스 독립 테스트 부탁해",
+   "employee:snc-staff-testing"
+  ],
+  [
+   "민서님 E2E 테스트 진행해 주세요",
+   "employee:snc-staff-testing"
+  ],
+  [
+   "민서한테 QA 맡겨줘",
+   "employee:snc-staff-testing"
+  ],
+  [
+   "민서야 결제 기능 테스트해줘",
+   "employee:snc-staff-testing"
+  ],
+  [
+   "지후야 운영 준비 상태 검토해줘",
+   "employee:snc-staff-operations"
+  ],
+  [
+   "지후님 이 코드 운영 배포 전에 검토 부탁드려요",
+   "employee:snc-staff-operations"
+  ],
+  [
+   "지후 씨, 릴리스 체크리스트 검토해 주세요",
+   "employee:snc-staff-operations"
+  ],
+  [
+   "지후야 코드 리뷰 좀 해줘",
+   "employee:snc-staff-operations"
+  ],
+  [
+   "지후님한테 운영 준비 점검 맡겨줘",
+   "employee:snc-staff-operations"
+  ],
+  [
+   "하린아 작업허가서 확인해줘",
+   "employee:snc-staff-esh"
+  ],
+  [
+   "하린님 위험성 평가 진행해 주세요",
+   "employee:snc-staff-esh"
+  ],
+  [
+   "하린 씨, MSDS 점검 부탁드립니다",
+   "employee:snc-staff-esh"
+  ],
+  [
+   "하린아 아차사고 보고 정리해줘",
+   "employee:snc-staff-esh"
+  ],
+  [
+   "하린님한테 보호구 점검 맡겨줘",
+   "employee:snc-staff-esh"
+  ],
+  [
+   "유진아 전표 중복 건 확인해줘",
+   "employee:snc-staff-erp"
+  ],
+  [
+   "유진님 거래처 마스터 정리 부탁해요",
+   "employee:snc-staff-erp"
+  ],
+  [
+   "유진 씨, 월 결산 대사 진행해 주세요",
+   "employee:snc-staff-erp"
+  ],
+  [
+   "유진아 재고 대사 맡아줘",
+   "employee:snc-staff-erp"
+  ],
+  [
+   "유진님한테 발주 건 점검 맡겨줘",
+   "employee:snc-staff-erp"
+  ],
+  [
+   "시우야 이 코드 기술 근거 검토해줘",
+   "employee:snc-staff-evidence"
+  ],
+  [
+   "시우님 변경 건 근거 확인 부탁드립니다",
+   "employee:snc-staff-evidence"
+  ],
+  [
+   "시우 씨, 코드 검토해서 증거 정리해 주세요",
+   "employee:snc-staff-evidence"
+  ],
+  [
+   "시우야 이 PR 기술적 근거 봐줘",
+   "employee:snc-staff-evidence"
+  ],
+  [
+   "시우님한테 코드 근거 검토 맡겨줘",
+   "employee:snc-staff-evidence"
+  ],
+  [
+   "가온아 지금 장애 확인해줘",
+   "employee:snc-staff-monitoring"
+  ],
+  [
+   "가온님 에러율 알림 좀 봐주세요",
+   "employee:snc-staff-monitoring"
+  ],
+  [
+   "가온 씨, 서비스 지연 원인 확인 부탁드려요",
+   "employee:snc-staff-monitoring"
+  ],
+  [
+   "가온아 모니터링 대시보드 점검해줘",
+   "employee:snc-staff-monitoring"
+  ],
+  [
+   "가온님한테 장애 대응 맡겨줘",
+   "employee:snc-staff-monitoring"
+  ],
+  [
+   "하은님한테 매출 분석 맡겨줘",
+   "employee:snc-staff-analysis"
+  ],
+  [
+   "하은아 이탈 원인 분석해줘",
+   "employee:snc-staff-analysis"
+  ],
+  [
+   "하은 씨, 설문 결과 분석 부탁드립니다",
+   "employee:snc-staff-analysis"
+  ],
+  [
+   "하은님 KPI 추이 정리해 주세요",
+   "employee:snc-staff-analysis"
+  ],
+  [
+   "하은아 A/B 테스트 결과 봐줘",
+   "employee:snc-staff-analysis"
+  ],
+  [
+   "제품 개발·독립 검증 프로젝트에서 신규 화면 작업 진행해줘",
+   "project:snc-project-product"
+  ],
+  [
+   "제품 개발 프로젝트로 이번 기능 올려줘",
+   "project:snc-project-product"
+  ],
+  [
+   "제품 개발·독립 검증 프로젝트 현황 정리해줘",
+   "project:snc-project-product"
+  ],
+  [
+   "제품 개발 프로젝트에서 독립 검증 단계 시작해 주세요",
+   "project:snc-project-product"
+  ],
+  [
+   "ERP 연계 변경·대사 프로젝트에서 이번 달 대사 진행해줘",
+   "project:snc-project-erp"
+  ],
+  [
+   "ERP 연계 변경 대사 프로젝트로 전표 확인해 주세요",
+   "project:snc-project-erp"
+  ],
+  [
+   "ERP 연계 변경·대사 프로젝트 진행 상황 알려줘",
+   "project:snc-project-erp"
+  ],
+  [
+   "ERP 연계 프로젝트에서 인터페이스 변경 건 처리해줘",
+   "project:snc-project-erp"
+  ],
+  [
+   "ESH 업무 개선·통제 검증 프로젝트에서 점검 진행해줘",
+   "project:snc-project-esh"
+  ],
+  [
+   "ESH 개선 프로젝트로 통제 검증해 주세요",
+   "project:snc-project-esh"
+  ],
+  [
+   "ESH 업무 개선·통제 검증 프로젝트 현황 정리 부탁해요",
+   "project:snc-project-esh"
+  ],
+  [
+   "ESH 프로젝트에서 위험요인 점검 시작해줘",
+   "project:snc-project-esh"
+  ],
+  [
+   "데이터·업무 분석 프로젝트에서 이탈 분석 시작해줘",
+   "project:snc-project-analysis"
+  ],
+  [
+   "분석 프로젝트로 매출 건 진행해 주세요",
+   "project:snc-project-analysis"
+  ],
+  [
+   "데이터 업무 분석 프로젝트 진행상황 정리해줘",
+   "project:snc-project-analysis"
+  ],
+  [
+   "분석 프로젝트에서 설문 결과 정리 부탁해요",
+   "project:snc-project-analysis"
+  ],
+  [
+   "서비스 모니터링·장애 개선 프로젝트에서 알림 정리해줘",
+   "project:snc-project-monitoring"
+  ],
+  [
+   "모니터링 프로젝트에서 이번 장애 개선안 진행해줘",
+   "project:snc-project-monitoring"
+  ],
+  [
+   "서비스 모니터링 장애 개선 프로젝트 현황 알려줘",
+   "project:snc-project-monitoring"
+  ],
+  [
+   "모니터링 프로젝트로 대시보드 작업 맡겨요",
+   "project:snc-project-monitoring"
+  ],
+  [
+   "SNC 방법론 · 개발 과제 프로젝트에서 D2 진행해줘",
+   "project:snc-project-methodology"
+  ],
+  [
+   "방법론 개발 과제 프로젝트로 이번 기능 돌려줘",
+   "project:snc-project-methodology"
+  ],
+  [
+   "SNC 방법론·개발 과제 프로젝트 현황 정리해 주세요",
+   "project:snc-project-methodology"
+  ],
+  [
+   "방법론 프로젝트에서 요구사항 단계 시작해줘",
+   "project:snc-project-methodology"
+  ],
+  [
+   "점심 뭐 먹을까요?",
+   null
+  ],
+  [
+   "오늘 회의 몇 시에 시작해요?",
+   null
+  ],
+  [
+   "와이파이 비밀번호 알려주세요",
+   null
+  ],
+  [
+   "하린이 휴가라던데",
+   null
+  ],
+  [
+   "내일 팀 회식 장소 정했어요?",
+   null
+  ],
+  [
+   "하은 씨 생일이 언제였죠?",
+   null
+  ],
+  [
+   "스터디 모임 다음 주로 미뤄요",
+   null
+  ],
+  [
+   "회의실 예약 어떻게 하죠?",
+   null
+  ],
+  [
+   "파이썬이랑 자바 중에 뭐가 더 쉬워요?",
+   null
+  ],
+  [
+   "안녕하세요 좋은 아침입니다",
+   null
+  ],
+  [
+   "수고하셨습니다 퇴근할게요",
+   null
+  ],
+  [
+   "지구에서 달까지 거리가 얼마나 돼요?",
+   null
+  ],
+  [
+   "비밀번호 재설정은 어디서 하나요?",
+   null
+  ],
+  [
+   "도윤이 오늘 재택이래",
+   null
+  ],
+  [
+   "커피 한잔 하실래요?",
+   null
+  ],
+  [
+   "주차 등록은 어디서 해요?",
+   null
+  ],
+  [
+   "오늘 날씨 어때요?",
+   null
+  ],
+  [
+   "영어 공부 어떻게 하는 게 좋을까요",
+   null
+  ],
+  [
+   "금요일 워크숍 참석 가능하세요?",
+   null
+  ],
+  [
+   "서윤님 오늘 외근 가셨대요",
+   null
+  ],
+  [
+   "감사합니다 덕분에 잘 마무리했어요",
+   null
+  ],
+  [
+   "점심시간이 몇 시부터죠?",
+   null
+  ],
+  [
+   "복사기 어디 있어요?",
+   null
+  ],
+  [
+   "신입 환영회 다음 주 목요일 어때요",
+   null
+  ],
+  [
+   "대한민국 수도가 어디죠?",
+   null
+  ],
+  [
+   "연차 신청은 어떻게 하나요?",
+   null
+  ],
+  [
+   "ㅋㅋㅋ 오늘 진짜 피곤하다",
+   null
+  ],
+  [
+   "민서가 새로 온 키보드 좋다던데",
+   null
+  ],
+  [
+   "사내 동호회 가입하고 싶은데 누구한테 물어봐요?",
+   null
+  ],
+  [
+   "이번 주 금요일 공휴일인가요?",
+   null
+  ],
+  [
+   "환율이 오늘 얼마예요? 그냥 궁금해서요",
+   null
+  ],
+  [
+   "다음 회의 안건 뭐였죠?",
+   null
+  ],
+  [
+   "엘리베이터 고장났나봐요",
+   null
+  ],
+  [
+   "택배 도착했는지 확인 좀 해주세요",
+   null
+  ],
+  [
+   "유진 씨랑 같이 점심 먹기로 했어요",
+   null
+  ],
+  [
+   "시우가 오늘 반차라고 합니다",
+   null
+  ],
+  [
+   "사무실 에어컨 너무 추워요",
+   null
+  ],
+  [
+   "회사 근처 맛집 추천해주세요",
+   null
+  ],
+  [
+   "HTTP랑 HTTPS 차이가 뭐예요?",
+   null
+  ],
+  [
+   "가온이 지난주에 이사했다던데",
+   null
+  ],
+  [
+   "출장비 정산 서류 어디에 내요?",
+   null
+  ],
+  [
+   "오늘 몇 시에 퇴근하세요?",
+   null
+  ],
+  [
+   "네 알겠습니다",
+   null
+  ],
+  [
+   "잠깐 자리 비울게요",
+   null
+  ],
+  [
+   "책 추천해줄 수 있어요?",
+   null
+  ],
+  [
+   "스터디룸 예약 현황 알려줘",
+   null
+  ],
+  [
+   "세금 계산서 발행 방법 같은 건 경리팀에 물어보세요",
+   null
+  ],
+  [
+   "사원증 분실했는데 어떡하죠",
+   null
+  ],
+  [
+   "김치찌개 레시피 알려줘",
+   null
+  ],
+  [
+   "지후 씨가 회의에 늦는다고 연락 왔어요",
+   null
+  ],
+  [
+   "이번 주 야근 있어요?",
+   null
+  ],
+  [
+   "네트워크 프록시가 뭔지 간단히 설명해줘",
+   null
+  ],
+  [
+   "전화 좀 받고 올게요",
+   null
+  ],
+  [
+   "월요일 아침에 일찍 와야 하나요?",
+   null
+  ],
+  [
+   "대표님 생신 선물 뭐가 좋을까요",
+   null
+  ],
+  [
+   "오늘은 좀 쉬어야겠다",
+   null
+  ],
+  [
+   "테스트 삼아 인사해봤어요 안녕",
+   null
+  ],
+  [
+   "이번 과제 마감이 언제였죠?",
+   null
+  ],
+  [
+   "프로젝트 일정 공유 회의 잡아주세요",
+   null
+  ],
+  [
+   "리팩토링이랑 리팩터링 중 맞는 표기가 뭐예요?",
+   null
+  ],
+  [
+   "도윤이랑 민서 오늘 같이 점심 갔어요",
+   null
+  ],
+  [
+   "Please check the duplicate vendor invoice postings in SAP for November",
+   "business:snc-erp"
+  ],
+  [
+   "로그 캐시에서 batch 관련 키만 골라 삭제 요청드립니다. 원본 보존하고요.",
+   "business:snc-log-cache"
+  ],
+  [
+   "오늘 TBM 안건 정리해서 공유 부탁드립니다",
+   "business:snc-esh"
+  ],
+  [
+   "REST와 GraphQL 차이점을 일반론으로 설명해 주세요",
+   null
+  ],
+  [
+   "이번 요구사항을 methodology spec 단계로 정리해서 EARS 문장과 인수 기준(acceptance criteria)을 작성해 주세요.",
+   "business:snc-methodology-spec"
+  ],
+  [
+   "G1 승인 전에 요구사항 명세서 초안 작성 부탁드립니다. EARS 형식으로요.",
+   "business:snc-methodology-spec"
+  ],
+  [
+   "로그인 후 세션이 풀리는 현상, 코드 따라가서 원인 찾아 고쳐주세요",
+   "business:snc-code"
+  ],
+  [
+   "Write unit tests for the date utility module, 엣지 케이스 포함",
+   "business:snc-testing"
+  ],
+  [
+   "정전 작업 LOTO 절차 점검해 주세요",
+   "business:snc-esh"
+  ],
+  [
+   "알림이 새벽 3시부터 폭주해요 원인 좀 봐주세요",
+   "business:snc-monitoring"
+  ],
+  [
+   "분석 보고서 초안에 대해 결론이 데이터로 뒷받침되는지 검증 의견 주세요",
+   "business:snc-analysis"
+  ],
+  [
+   "Prometheus랑 Grafana 차이가 뭐예요 그냥 궁금해서요",
+   null
+  ],
+  [
+   "Grafana에서 DB 커넥션 풀 사용률 대시보드 만들어 주세요",
+   "business:snc-monitoring"
+  ],
+  [
+   "민서에게 QA 일정 확인 요청드립니다",
+   "employee:snc-staff-testing"
+  ],
+  [
+   "이번 결산 때 선급비용 상각 전표 처리해줘",
+   "business:snc-erp"
+  ],
+  [
+   "거래처 코드 통폐합 작업 진행 바랍니다. 사용 안 하는 코드는 블록 처리요.",
+   "business:snc-erp"
+  ],
+  [
+   "회귀 테스트 범위를 이번 변경 영향도 기준으로 선정해서 실행 부탁드립니다.",
+   "business:snc-testing"
+  ],
+  [
+   "cron.log 캐시만 날려줘 원본 로그는 두고",
+   "business:snc-log-cache"
+  ],
+  [
+   "Create a new multi-step onboarding form with progress bar and save-draft API",
+   "business:snc-development"
+  ],
+  [
+   "로그 캐시 만료 기준 변경 요청합니다. 기본 TTL 6시간으로요",
+   "business:snc-log-cache"
+  ],
+  [
+   "Please update the risk assessment for the new welding line, 화기와 환기 관련해서요",
+   "business:snc-esh"
+  ],
+  [
+   "품목 마스터 단위(UoM) 잘못 등록된 것 수정 요청드립니다",
+   "business:snc-erp"
+  ],
+  [
+   "eslint 에러 200개 넘게 나오는데 lint 정리하고 prettier 포맷 맞춰주세요",
+   "business:snc-code"
+  ],
+  [
+   "SAP에서 중복 전기된 전표 확인해서 역분개 처리해 주세요",
+   "business:snc-erp"
+  ],
+  [
+   "장애 때문에 매출이 줄었는지 분석하고 원인 장애도 같이 복구해줘",
+   null
+  ],
+  [
+   "결제 전환율이 지난주 대비 하락했는데 서비스 장애가 아니라 유입 구성 변화인지 비즈니스 관점에서 분석해 주세요",
+   "business:snc-analysis"
+  ],
+  [
+   "소음 노출 측정 결과 정리하고 작업환경측정 보고서 만들어 주세요",
+   "business:snc-esh"
+  ],
+  [
+   "이 건은 도윤한테 맡길게요 개발 진행해 주세요",
+   "employee:snc-staff-development"
+  ],
+  [
+   "ERP 연계 변경·대사 프로젝트로 요청 등록해 주세요",
+   "project:snc-project-erp"
+  ],
+  [
+   "로그 캐시 키 이름 규칙대로 정리됐는지 점검 부탁드립니다.",
+   "business:snc-log-cache"
+  ],
+  [
+   "재고 대사 유진씨 이번 주 안에 부탁드립니다",
+   "employee:snc-staff-erp"
+  ],
+  [
+   "대기 배출시설 오염물질 측정 결과 확인하고 기준 초과 여부 검토해 주세요",
+   "business:snc-esh"
+  ],
+  [
+   "Regression이 통계에서 무슨 뜻이에요?",
+   null
+  ],
+  [
+   "legacy 클래스 구조 설명 좀 해주세요. 상속이 너무 복잡해서 이해가 안 돼요",
+   "business:snc-code"
+  ],
+  [
+   "이 알고리즘 시간복잡도 개선해줘 코드 최적화 위주로",
+   "business:snc-code"
+  ],
+  [
+   "월말 결산 마감 일정에 맞춰 미결 전표 정리 요청드립니다.",
+   "business:snc-erp"
+  ],
+  [
+   "오래된 로그 캐시 만료 처리해줘 로그 원본은 유지",
+   "business:snc-log-cache"
+  ],
+  [
+   "integration test 환경에서 DB 붙여서 돌리는 테스트 추가해 주세요",
+   "business:snc-testing"
+  ],
+  [
+   "머지 충돌 났는데 feature/login 브랜치랑 main 합치는 거 해결해줘",
+   "business:snc-code"
+  ],
+  [
+   "월별 판매 데이터 트렌드 분석하고 보고서로 정리 부탁드립니다.",
+   "business:snc-analysis"
+  ],
+  [
+   "방법론 결함 수정 단계로 가자 현재 동작이랑 기대 동작, 유지할 동작 먼저 정리",
+   "business:snc-methodology-bugfix"
+  ],
+  [
+   "ERP 연계 변경·대사 프로젝트에서 이번 달 작업 계획 정리 부탁드립니다",
+   "project:snc-project-erp"
+  ],
+  [
+   "지난 주 결제 장애 postmortem 작성 진행 바랍니다",
+   "business:snc-monitoring"
+  ],
+  [
+   "이 PR 병합 전에 코드 리뷰 진행 바랍니다. 보안 관점 포함해서요",
+   "business:snc-code"
+  ],
+  [
+   "error budget 소진 속도가 빨라요. SLO 알람 기준 점검 요청드립니다.",
+   "business:snc-monitoring"
+  ],
+  [
+   "채권 대사 끝낸 후 미수금 잔액 일치 확인 바랍니다",
+   "business:snc-erp"
+  ],
+  [
+   "테스트 시나리오 문서 검토하고 누락된 케이스 보완해 주세요",
+   "business:snc-testing"
+  ],
+  [
+   "중대재해처벌법 관련 안전보건 점검 항목 법규 준수 현황 정리 부탁드립니다",
+   "business:snc-esh"
+  ],
+  [
+   "하은에게 고객 세그먼트 분석 요청드립니다",
+   "employee:snc-staff-analysis"
+  ],
+  [
+   "Build a new admin dashboard page for managing user roles, 신규 화면이라 디자인 시안은 Figma에 있어요.",
+   "business:snc-development"
+  ],
+  [
+   "이번 실험의 p-value와 신뢰구간 해석해서 결과 요약해 주세요",
+   "business:snc-analysis"
+  ],
+  [
+   "결제 흐름 E2E 테스트 만들어서 Playwright로 돌려줘",
+   "business:snc-testing"
+  ],
+  [
+   "오늘 회의실 어디 잡혔어요?",
+   null
+  ],
+  [
+   "payment.log 캐시 키 새로 생성해 줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "DB에 감사 로그용 audit_event 테이블 추가하고 마이그레이션 짜주세요",
+   "business:snc-development"
+  ],
+  [
+   "월별 이탈률 시계열 예측 부탁합니다 ㅇㅇ",
+   "business:snc-analysis"
+  ],
+  [
+   "이 모듈 dead code 정리하고 불필요한 import 삭제해줘",
+   "business:snc-code"
+  ],
+  [
+   "하린아 오늘 TBM 준비 좀 해줘",
+   "employee:snc-staff-esh"
+  ],
+  [
+   "methodology 전체 사이클 D1~D5 돌려줘 처음부터 끝까지",
+   "business:snc-methodology"
+  ],
+  [
+   "하린이 보낸 공지 봤어요?",
+   null
+  ],
+  [
+   "Check why the disk usage alert on prod-db-02 keeps firing, 로그 쪽도 봐주세요",
+   "business:snc-monitoring"
+  ],
+  [
+   "A/B 결과 해석은 하은씨한테 부탁드려요",
+   "employee:snc-staff-analysis"
+  ],
+  [
+   "시즌별 수요 변동 패턴 분석 진행 바랍니다",
+   "business:snc-analysis"
+  ],
+  [
+   "Kafka 브로커 다운 알람 대응해서 복구 진행하고 incident 기록 남겨주세요",
+   "business:snc-monitoring"
+  ],
+  [
+   "설비 점검 결과를 입력하는 모바일 화면 추가 개발 요청드립니다",
+   "business:snc-development"
+  ],
+  [
+   "매출 KPI 대시보드 수치 해석하고 이번 주 시사점 정리 부탁드립니다",
+   "business:snc-analysis"
+  ],
+  [
+   "협착 사고 발생해서 재해 조사 보고서 작성이 필요합니다",
+   "business:snc-esh"
+  ],
+  [
+   "k6로 load test 스크립트 짜서 돌려주세요",
+   "business:snc-testing"
+  ],
+  [
+   "운영 쪽은 지후에게 확인 요청드립니다",
+   "employee:snc-staff-operations"
+  ],
+  [
+   "Delete the cache entries for batch-sync.log but keep the original log files",
+   "business:snc-log-cache"
+  ],
+  [
+   "점심 먹고 2시에 모일게요",
+   null
+  ],
+  [
+   "ESH 업무 개선·통제 검증 프로젝트로 점검 요청 등록해 주세요",
+   "project:snc-project-esh"
+  ],
+  [
+   "도윤이 휴가 언제 복귀해요?",
+   null
+  ],
+  [
+   "기표 대기 전표 승인 후 전기 부탁드립니다",
+   "business:snc-erp"
+  ],
+  [
+   "Explain what this Kotlin coroutine code is doing, 읽기 어렵네요",
+   "business:snc-code"
+  ],
+  [
+   "서윤이 만든 기획서 잘 봤습니다",
+   null
+  ],
+  [
+   "OrderService 단위 테스트 추가해주세요 커버리지가 40%밖에 안 돼요",
+   "business:snc-testing"
+  ],
+  [
+   "캐시 키가 로그 파일명이랑 안 맞게 생성된 것 같아요 확인해 주세요",
+   "business:snc-log-cache"
+  ],
+  [
+   "매출 데이터에서 이상 패턴 있는지 분석해서 원인 가설 정리해 주세요",
+   "business:snc-analysis"
+  ],
+  [
+   "methodology bugfix 요청드립니다. 결함 수정 전에 현재/기대/유지 동작부터 합의 바랍니다.",
+   "business:snc-methodology-bugfix"
+  ],
+  [
+   "소스별 로그 캐시 키 삭제하고 원본 유지 확인 보고해 주세요",
+   "business:snc-log-cache"
+  ],
+  [
+   "로그에서 timeout 에러 급증한 구간 찾아서 알려주세요 장애 대응 중입니다",
+   "business:snc-monitoring"
+  ],
+  [
+   "SNC 방법론대로 D1~D5 전 단계 end-to-end로 수행 부탁드립니다.",
+   "business:snc-methodology"
+  ],
+  [
+   "ESH 업무 개선·통제 검증 프로젝트에서 이번 분기 과제 정리 부탁드립니다",
+   "project:snc-project-esh"
+  ],
+  [
+   "공유 드라이브 접근 권한이 없다고 나와요 누구한테 말해야 하죠",
+   null
+  ],
+  [
+   "폐기물 배출 기록 월간 정리해서 법정 보고 준비해 주세요",
+   "business:snc-esh"
+  ],
+  [
+   "SNC 방법론 · 개발 과제 프로젝트에서 미완료 단계 정리 부탁드립니다",
+   "project:snc-project-methodology"
+  ],
+  [
+   "제품 개발·독립 검증 프로젝트 이번 주 진행 현황 알려주세요",
+   "project:snc-project-product"
+  ],
+  [
+   "하은이는 이번 주 재택이래요",
+   null
+  ],
+  [
+   "이번 분기 매출이 왜 떨어졌는지 분석 질문부터 정리해 주세요",
+   "business:snc-analysis"
+  ],
+  [
+   "고객 불만 설문 자유응답을 주제별로 분류해서 분석해 주세요",
+   "business:snc-analysis"
+  ],
+  [
+   "npm audit에서 high 취약점 3개 나왔어요 패키지 업데이트해 주세요",
+   "business:snc-code"
+  ],
+  [
+   "이 함수 너무 길어서 리팩토링 좀 해줘 ㄱㄱ",
+   "business:snc-code"
+  ],
+  [
+   "쿠폰 사용 고객이 비사용 고객보다 재구매 많은지 분석해 줘",
+   "business:snc-analysis"
+  ],
+  [
+   "ㅋㅋㅋ 오늘 월요일이라 힘들다",
+   null
+  ],
+  [
+   "분석 목적이 불명확한데 의사결정 질문부터 같이 정의해 주세요",
+   "business:snc-analysis"
+  ],
+  [
+   "Check TTL on the log cache for auth-service.log and tell me when it expires",
+   "business:snc-log-cache"
+  ],
+  [
+   "함수 하나가 300줄이라 읽을 수가 없습니다. 분리 리팩토링 요청드립니다.",
+   "business:snc-code"
+  ],
+  [
+   "A/B 테스트가 뭔지 알려주세요",
+   null
+  ],
+  [
+   "매입 전표 중복 기표 방지 점검 및 현황 공유 바랍니다",
+   "business:snc-erp"
+  ],
+  [
+   "휴가 신청 폼 만들어줘 결재선 선택 포함해서",
+   "business:snc-development"
+  ],
+  [
+   "시우야 추적성 매트릭스 좀 만들어줘",
+   "employee:snc-staff-evidence"
+  ],
+  [
+   "SNC 방법론 proof 단계 진행 바랍니다. 요구사항-테스트-증거 추적성 정리 후 G6 승인 요청드립니다.",
+   "business:snc-methodology-proof"
+  ],
+  [
+   "협력사 포털용 회원가입 화면과 승인 API를 새로 개발해 주시기 바랍니다.",
+   "business:snc-development"
+  ],
+  [
+   "다중 회귀로 판매량에 영향 주는 변수 도출해 주세요",
+   "business:snc-analysis"
+  ],
+  [
+   "모니터링 장애 개선 프로젝트 진행 현황 알려주세요",
+   "project:snc-project-monitoring"
+  ],
+  [
+   "methodology review 단계 시작해 주세요. 구현한 사람과 다른 리뷰어로 독립 리뷰하고 full regression 돌려주세요.",
+   "business:snc-methodology-review"
+  ],
+  [
+   "교육 신청은 인사팀에 문의 바랍니다",
+   null
+  ],
+  [
+   "시우님 증빙 자료 정리 부탁드립니다",
+   "employee:snc-staff-evidence"
+  ],
+  [
+   "서비스 5xx 에러율 급증하는데 로그랑 trace 확인해서 원인 찾아주세요",
+   "business:snc-monitoring"
+  ],
+  [
+   "p99 latency가 평소 대비 3배예요 메트릭 보고 병목 확인해 주세요",
+   "business:snc-monitoring"
+  ],
+  [
+   "위험물 보관창고 MSDS 비치 여부 점검 부탁드립니다",
+   "business:snc-esh"
+  ],
+  [
+   "CPU throttling 때문에 latency 튀는 것 같아요 지표 분석해주세요",
+   "business:snc-monitoring"
+  ],
+  [
+   "OOM으로 서비스가 재시작되는 현상 모니터링 지표로 추적해 주세요",
+   "business:snc-monitoring"
+  ],
+  [
+   "PR #482 리뷰 부탁드려요. 로직 위주로 봐주세요",
+   "business:snc-code"
+  ],
+  [
+   "SNC 방법론 · 개발 과제 프로젝트 현황 공유해 주세요",
+   "project:snc-project-methodology"
+  ],
+  [
+   "사용자 프로필 편집 페이지에 프로필 사진 업로드 기능 개발해 주세요",
+   "business:snc-development"
+  ],
+  [
+   "고객 이탈 확률 예측 분석 결과 검토해 주세요. 모델 가정이 타당한지 봐주세요",
+   "business:snc-analysis"
+  ],
+  [
+   "Cypress E2E 테스트가 플레이키해서 테스트 안정화 요청드립니다",
+   "business:snc-testing"
+  ],
+  [
+   "이번 달 전표 대사 진행 바랍니다. 매입 쪽 불일치 건 위주로요.",
+   "business:snc-erp"
+  ],
+  [
+   "결산 마감은 유진한테 진행해 달라고 해주세요",
+   "employee:snc-staff-erp"
+  ],
+  [
+   "배포 전 회귀 테스트 돌려주세요",
+   "business:snc-testing"
+  ],
+  [
+   "이탈 고객 인터뷰 설문 응답 코딩해서 인사이트 도출해 주세요",
+   "business:snc-analysis"
+  ],
+  [
+   "결산 전에 가수금, 가지급금 계정 대사 진행 바랍니다",
+   "business:snc-erp"
+  ],
+  [
+   "null 체크 빠진 곳이 많아요 방어 코드 추가하고 버그 고쳐줘",
+   "business:snc-code"
+  ],
+  [
+   "성능 테스트 결과 응답시간 p95 기준 합격 여부 판정해서 리포트 주세요",
+   "business:snc-testing"
+  ],
+  [
+   "사내 동호회 가입 어떻게 해요",
+   null
+  ],
+  [
+   "외부 결제 PG사 API 연동 모듈을 새로 개발해야 합니다. 결제 요청/취소/조회 포함해서 진행 바랍니다.",
+   "business:snc-development"
+  ],
+  [
+   "우리 회사 설립연도가 언제죠",
+   null
+  ],
+  [
+   "시우한테 감사 자료 취합 부탁해줘",
+   "employee:snc-staff-evidence"
+  ],
+  [
+   "A/B 테스트 결과 전환율 차이가 유의한지 확인해서 결론 내려줘",
+   "business:snc-analysis"
+  ],
+  [
+   "로그인 기능 테스트 케이스 작성해줘 정상/비정상 포함해서",
+   "business:snc-testing"
+  ],
+  [
+   "제품군별 수익성 분석하고 중단 후보 제안해 주세요",
+   "business:snc-analysis"
+  ],
+  [
+   "이번 달 웹사이트 방문자 전환 지표 분석하고 개선안 제시해 주세요",
+   "business:snc-analysis"
+  ],
+  [
+   "구매 요청에서 발주 전환 누락된 건 정리 요청드립니다.",
+   "business:snc-erp"
+  ],
+  [
+   "용접 흄 노출에 대한 위험성 평가 결과를 근거로 개선 대책 수립 바랍니다.",
+   "business:snc-esh"
+  ],
+  [
+   "유해화학물질 취급 시설 법적 점검 일정 확인 요청드립니다.",
+   "business:snc-esh"
+  ],
+  [
+   "자재 마스터 신규 등록 건 처리해줘 품목 코드 규칙은 지난번과 동일해요",
+   "business:snc-erp"
+  ],
+  [
+   "데이터 분석 프로젝트 현재 진행 상황 알려줘",
+   "project:snc-project-analysis"
+  ],
+  [
+   "Python 3.8에서 3.12로 올리면서 deprecated 된 API 사용부 수정해줘",
+   "business:snc-code"
+  ],
+  [
+   "매출 전표 기표 오류 건 수정 부탁드립니다",
+   "business:snc-erp"
+  ],
+  [
+   "코호트 분석으로 가입 월별 재구매율 추이 보여주세요",
+   "business:snc-analysis"
+  ],
+  [
+   "방법론 증빙 단계 진행해줘 traceability랑 G6 승인까지",
+   "business:snc-methodology-proof"
+  ],
+  [
+   "키보드만으로 모든 화면 조작되는지 접근성 검증 진행해 주세요",
+   "business:snc-testing"
+  ],
+  [
+   "구매 발주 승인 후 입고까지 진행 상태 점검 부탁드립니다",
+   "business:snc-erp"
+  ],
+  [
+   "지후님께 권한 신청 처리 요청드립니다",
+   "employee:snc-staff-operations"
+  ],
+  [
+   "색 대비랑 alt 텍스트 포함해서 접근성 테스트 해주세요",
+   "business:snc-testing"
+  ],
+  [
+   "UAT 일정 잡고 시나리오 정리 진행 바랍니다. 고객사 담당자가 참여할 예정입니다.",
+   "business:snc-testing"
+  ],
+  [
+   "매입 세금계산서와 전표 대사해서 차이 내역 정리해 주세요",
+   "business:snc-erp"
+  ],
+  [
+   "네 확인했습니다",
+   null
+  ],
+  [
+   "안녕하세요 오늘도 잘 부탁드립니다",
+   null
+  ],
+  [
+   "지난주 아차사고 건 보고서 작성 요청드립니다",
+   "business:snc-esh"
+  ],
+  [
+   "시우가 작성한 문서 검토해줘",
+   null
+  ],
+  [
+   "분산 트레이싱으로 느린 구간 찾아서 보고해 주세요",
+   "business:snc-monitoring"
+  ],
+  [
+   "고객 만족도와 재구매 사이 상관관계 분석 결과 보고서로 정리해 주세요",
+   "business:snc-analysis"
+  ],
+  [
+   "세그먼트 클러스터링 해서 타깃 고객군 3개로 나눠줘",
+   "business:snc-analysis"
+  ],
+  [
+   "유진이 담당하는 업무가 뭔지 궁금해요",
+   null
+  ],
+  [
+   "상품 간 장바구니 동시 구매 패턴(연관 분석) 분석해 주세요",
+   "business:snc-analysis"
+  ],
+  [
+   "작업자 보호구(PPE) 지급 현황 점검 부탁드립니다",
+   "business:snc-esh"
+  ],
+  [
+   "상품 리뷰 테이블 새로 만들고 ALTER로 products에 평점 평균 컬럼도 붙여줘",
+   "business:snc-development"
+  ],
+  [
+   "Run a cohort retention analysis for Q3 signups and summarize insights",
+   "business:snc-analysis"
+  ],
+  [
+   "인터페이스로 넘어온 구매 데이터가 SAP에 안 들어와서요 연계 전표 확인 바랍니다",
+   "business:snc-erp"
+  ],
+  [
+   "광고비와 매출 간 상관관계 회귀 분석 진행 바랍니다",
+   "business:snc-analysis"
+  ],
+  [
+   "주말에 배포 일정 있는지 몰랐어요 ㅠㅠ",
+   null
+  ],
+  [
+   "영업사원별 실적 데이터 분석해서 편차 큰 구간 보여주세요",
+   "business:snc-analysis"
+  ],
+  [
+   "on-call 로테이션 이번 주 알람 현황 정리해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "rebase하다가 conflict 꼬였어요 풀어주세요",
+   "business:snc-code"
+  ],
+  [
+   "서윤아 이번 분기 로드맵 초안 좀 잡아줘",
+   "employee:snc-staff-planning"
+  ],
+  [
+   "유진아 거래처 마스터 정리 좀 부탁해",
+   "employee:snc-staff-erp"
+  ],
+  [
+   "자재 입고 시 수량 오기입으로 재고가 마이너스예요 정정 전표 처리 부탁합니다",
+   "business:snc-erp"
+  ],
+  [
+   "데이터·업무 분석 프로젝트에서 지난 분기 분석 건 이력 보여주세요",
+   "project:snc-project-analysis"
+  ],
+  [
+   "부하 테스트 시나리오 작성하고 동시접속 5천명 기준으로 실행해주세요",
+   "business:snc-testing"
+  ],
+  [
+   "신규 협력업체 안전교육 이수 확인하고 작업 허가 요건 점검해 주세요",
+   "business:snc-esh"
+  ],
+  [
+   "가온님이 어제 야근하셨다고 들었어요",
+   null
+  ],
+  [
+   "계절성 제거한 매출 추세 분석 진행 바랍니다",
+   "business:snc-analysis"
+  ],
+  [
+   "SMS 발송 서비스 장애 복구 완료 후 재발 방지 보고서 작성해 주세요",
+   "business:snc-monitoring"
+  ],
+  [
+   "사내 메신저와 연동해서 결재 완료 알림을 보내주는 integration 개발해 주세요.",
+   "business:snc-development"
+  ],
+  [
+   "memory leak 나는 부분이 코드 어디인지 찾아서 고쳐주세요",
+   "business:snc-code"
+  ],
+  [
+   "신규 가입자 증가가 마케팅 때문인지 계절 요인인지 분석해 주세요",
+   "business:snc-analysis"
+  ],
+  [
+   "SNC 방법론 회고(retrospective) 진행 바랍니다. 이번 과제 D1~D5 돌아보고 개선점 정리해 주세요.",
+   "business:snc-methodology-retro"
+  ],
+  [
+   "위험성평가 용어 정의만 알려주세요",
+   null
+  ],
+  [
+   "기존 customers 테이블에 marketing_opt_in 컬럼 추가하는 스키마 변경 및 migration 부탁드립니다.",
+   "business:snc-development"
+  ],
+  [
+   "도윤아 이 기능 구현 좀 맡아줘",
+   "employee:snc-staff-development"
+  ],
+  [
+   "사내 포털에 날씨 위젯 신규 추가 개발 진행해 주세요",
+   "business:snc-development"
+  ],
+  [
+   "Review this diff please, 변경 범위가 작아서 금방 될 거예요",
+   "business:snc-code"
+  ],
+  [
+   "엘리베이터 고장났대요",
+   null
+  ],
+  [
+   "가온님 알람 폭주 원인 확인 부탁드립니다",
+   "employee:snc-staff-monitoring"
+  ],
+  [
+   "시우가 어제 낸 보고서 잘 읽었어요 고마워요",
+   null
+  ],
+  [
+   "분석 결과 보고서 마지막 결론 부분 독립 검토 부탁드립니다",
+   "business:snc-analysis"
+  ],
+  [
+   "테스트 자동화 스크립트 실행해서 실패율 확인 부탁드립니다",
+   "business:snc-testing"
+  ],
+  [
+   "테스트 케이스 명세서 양식에 맞춰서 정리해줘",
+   "business:snc-testing"
+  ],
+  [
+   "거래처 담당자가 직접 견적을 요청할 수 있는 웹 폼을 신규 개발하고자 합니다. 진행 바랍니다.",
+   "business:snc-development"
+  ],
+  [
+   "지후님 오늘 배포 작업 진행 부탁드립니다",
+   "employee:snc-staff-operations"
+  ],
+  [
+   "모바일 앱에 지문 로그인 기능을 새로 추가하는 건 개발 진행 바랍니다.",
+   "business:snc-development"
+  ],
+  [
+   "고객 LTV 계산해서 상위 20% 특성 분석 부탁드립니다",
+   "business:snc-analysis"
+  ],
+  [
+   "서비스 가용성 대시보드에 업타임 패널 추가 요청드립니다",
+   "business:snc-monitoring"
+  ],
+  [
+   "이번 릴리스 범위에 맞춰 테스트 계획서 작성 부탁드립니다.",
+   "business:snc-testing"
+  ],
+  [
+   "요즘 재밌는 드라마 추천해 주세요",
+   null
+  ],
+  [
+   "재고 이동 전표와 실물 재고 차이 원인 확인하고 조정해 주세요",
+   "business:snc-erp"
+  ],
+  [
+   "SNC 방법론 요구사항 명세 쓰고 인수 조건 뽑아줘 ㄱㄱ",
+   "business:snc-methodology-spec"
+  ],
+  [
+   "회원가입 화면 QA 해줘 입력 검증 위주로",
+   "business:snc-testing"
+  ],
+  [
+   "재구매 주기 분포 분석해서 리텐션 개선 권고안 작성해 주세요",
+   "business:snc-analysis"
+  ],
+  [
+   "하린한테 위험성평가 일정 잡아달라고 전달해 주세요",
+   "employee:snc-staff-esh"
+  ],
+  [
+   "서비스 모니터링·장애 개선 프로젝트로 요청 등록해 주세요",
+   "project:snc-project-monitoring"
+  ],
+  [
+   "가격 인상이 구매 전환에 준 영향 분석해 주세요",
+   "business:snc-analysis"
+  ],
+  [
+   "이번 점검은 하린씨가 맡아 주세요",
+   "employee:snc-staff-esh"
+  ],
+  [
+   "SNC 방법론 리뷰 단계로 구현자와 분리된 독립 검토와 전체 회귀 실행을 진행 바랍니다.",
+   "business:snc-methodology-review"
+  ],
+  [
+   "기말 재고 실사 차이 조정 전표 만들어주세요",
+   "business:snc-erp"
+  ],
+  [
+   "methodology build 단계 진행해 주세요. 하네스 먼저 구성하고 기능별로 구현하며 빠른 재실행으로 확인해 주세요.",
+   "business:snc-methodology-build"
+  ],
+  [
+   "ESH 프로젝트에서 진행 중인 항목 현황 공유 바랍니다",
+   "project:snc-project-esh"
+  ],
+  [
+   "캐시 항목 삭제 후 원본 로그 파일이 남아 있는지도 확인 부탁드립니다.",
+   "business:snc-log-cache"
+  ],
+  [
+   "하은아 이번 달 매출 데이터 좀 분석해줘",
+   "employee:snc-staff-analysis"
+  ],
+  [
+   "다음 분기 매출 예측 모델 만들어 주세요 시계열 기반으로요",
+   "business:snc-analysis"
+  ],
+  [
+   "데이터 분석 요청드립니다. 상반기 고객 문의 건수 증가 원인을 확인해 주세요",
+   "business:snc-analysis"
+  ],
+  [
+   "빌드 경고 전부 없애고 코드 스타일 통일해 주세요 (checkstyle)",
+   "business:snc-code"
+  ],
+  [
+   "서비스 모니터링·장애 개선 프로젝트에서 최근 장애 건 이력 정리해 주세요",
+   "project:snc-project-monitoring"
+  ],
+  [
+   "ERP 연계 변경·대사 프로젝트 쪽 미결 사항 정리해 주세요",
+   "project:snc-project-erp"
+  ],
+  [
+   "제품 개발 프로젝트로 신규 기능 요청 등록 부탁드립니다",
+   "project:snc-project-product"
+  ],
+  [
+   "OrderController 가 하는 일을 신입이 이해할 수 있게 설명해줘",
+   "business:snc-code"
+  ],
+  [
+   "월마감 닫기 전에 미입고 발주 잔량 점검해 주세요",
+   "business:snc-erp"
+  ],
+  [
+   "이번 요구사항 정리는 서윤에게 부탁드립니다",
+   "employee:snc-staff-planning"
+  ],
+  [
+   "신청서 PDF 다운로드 버튼이 있는 신규 폼 화면 개발 요청합니다",
+   "business:snc-development"
+  ],
+  [
+   "코드 리뷰가 왜 필요한지 일반적으로 설명해 주세요",
+   null
+  ],
+  [
+   "이 정규식이 뭘 하는 코드인지 설명해줘",
+   "business:snc-code"
+  ],
+  [
+   "관리자 로그인 이력을 보여주는 조회 화면 신규로 개발해 주세요 필터는 기간이랑 사용자",
+   "business:snc-development"
+  ],
+  [
+   "React Native로 사내 출퇴근 체크 앱 하나 새로 만들어줘",
+   "business:snc-development"
+  ],
+  [
+   "캐시 로직이 꼬여서 stale 데이터가 반환되는 버그가 있어요. 코드 확인해서 수정 부탁드립니다.",
+   "business:snc-code"
+  ],
+  [
+   "ㅇㅇ 알겠어요",
+   null
+  ],
+  [
+   "출고는 됐는데 매출 전표가 안 생긴 건 있는지 확인해 주세요",
+   "business:snc-erp"
+  ],
+  [
+   "어제 배포 이후로 결제 모듈에서 NPE가 간헐적으로 나서 그런데 해당 부분 코드 디버깅해서 버그 수정 부탁드립니다.",
+   "business:snc-code"
+  ],
+  [
+   "ESH 업무 개선·통제 검증 프로젝트에서 이번 달 점검 결과 요약 부탁드립니다",
+   "project:snc-project-esh"
+  ],
+  [
+   "EARS가 뭔지 간단히 설명해 주세요",
+   null
+  ],
+  [
+   "테스트 케이스 검토는 민서님이 해주세요",
+   "employee:snc-staff-testing"
+  ],
+  [
+   "인터페이스 IDoc 에러 건 재전송하고 전표 생성 확인해 주세요",
+   "business:snc-erp"
+  ],
+  [
+   "서윤씨 요구사항 우선순위 한번 정리해 주실래요",
+   "employee:snc-staff-planning"
+  ],
+  [
+   "이 건 증거 수집은 시우씨가 해주세요",
+   "employee:snc-staff-evidence"
+  ],
+  [
+   "Jackson 라이브러리 버전 업그레이드하고 깨지는 부분 고쳐주세요",
+   "business:snc-code"
+  ],
+  [
+   "스택트레이스 첨부했습니다. 원인 코드 찾아 디버깅 부탁드립니다",
+   "business:snc-code"
+  ],
+  [
+   "UAT 시나리오 중 정산 화면 부분 보강해 주세요",
+   "business:snc-testing"
+  ],
+  [
+   "안전모, 안전대 착용 상태 점검표 작성 부탁해요",
+   "business:snc-esh"
+  ],
+  [
+   "PaymentService.java 코드 리뷰 부탁드립니다. 특히 예외 처리 쪽이요.",
+   "business:snc-code"
+  ],
+  [
+   "jest 테스트 전체 돌려서 깨진 거 알려줘 ㄱㄱ",
+   "business:snc-testing"
+  ],
+  [
+   "HPA 스케일링이 늦어서 지연이 생겨요 메트릭 확인해주세요",
+   "business:snc-monitoring"
+  ],
+  [
+   "메시지 큐 적체 알람 떴어요 consumer lag 확인 부탁드립니다",
+   "business:snc-monitoring"
+  ],
+  [
+   "스트레스 테스트로 한계 TPS 확인해주세요",
+   "business:snc-testing"
+  ],
+  [
+   "회원 재방문율이 떨어졌는데 어떤 세그먼트에서 줄었는지 분석 부탁합니다",
+   "business:snc-analysis"
+  ],
+  [
+   "GR/IR 대사 해주세요 ㄱㄱ",
+   "business:snc-erp"
+  ],
+  [
+   "핑 체크 알람이 하루에도 수십 번 와요. 알람 임계값 재설정 부탁드립니다",
+   "business:snc-monitoring"
+  ],
+  [
+   "캘린더 연동 기능 개발 부탁드려요. 구글 캘린더로 일정 내보내기요",
+   "business:snc-development"
+  ],
+  [
+   "이번 과제 마감이 언제죠?",
+   null
+  ],
+  [
+   "공급업체별 납기 지연율 통계 분석하고 개선 우선순위 제안해 주세요 (구매 데이터 분석입니다)",
+   "business:snc-analysis"
+  ],
+  [
+   "지후님 오늘 생일이래요 축하해 주세요",
+   null
+  ],
+  [
+   "로그 캐시 키 중 7일 지난 것만 삭제 진행 바랍니다.",
+   "business:snc-log-cache"
+  ],
+  [
+   "SNC 방법론 구현 단계 시작 바랍니다. 하네스 마련하고 기능 하나씩 구현, quick re-run 병행해 주세요.",
+   "business:snc-methodology-build"
+  ],
+  [
+   "메서드 이름이 제각각이라 네이밍 컨벤션에 맞게 정리 좀 해주세요",
+   "business:snc-code"
+  ],
+  [
+   "중복 지급 전표가 있는 것 같아요 AP 쪽 확인해 주세요",
+   "business:snc-erp"
+  ],
+  [
+   "날짜 계산 함수에서 윤년 처리 버그 있는 것 같아요 수정 부탁드립니다",
+   "business:snc-code"
+  ],
+  [
+   "Prometheus 지표 수집이 끊겼어요. exporter 상태 확인해주세요",
+   "business:snc-monitoring"
+  ],
+  [
+   "화기작업 허가서 작성해 줘 ㄱㄱ",
+   "business:snc-esh"
+  ],
+  [
+   "웹 접근성 점검(스크린리더, 키보드 이동) 요청드립니다. WCAG 2.1 기준으로요",
+   "business:snc-testing"
+  ],
+  [
+   "이번 프로모션 ROI 분석 결과를 임원 보고용 요약으로 만들어 주세요",
+   "business:snc-analysis"
+  ],
+  [
+   "메모리 사용량 추이 보고 누수 의심 서비스 있는지 확인해 주세요 알람 기준으로요",
+   "business:snc-monitoring"
+  ],
+  [
+   "Please add a new GraphQL endpoint for the order summary, 필드는 기획서 3페이지 참고",
+   "business:snc-development"
+  ],
+  [
+   "인구통계별 구매 전환 차이 통계적으로 검정해서 결과 알려주세요",
+   "business:snc-analysis"
+  ],
+  [
+   "환율이 얼마예요 오늘?",
+   null
+  ],
+  [
+   "관리자용 엑셀 업로드 페이지 신규 개발 부탁드립니다. 업로드 후 미리보기 화면까지요.",
+   "business:snc-development"
+  ],
+  [
+   "하린님 작업 허가서 확인 부탁드립니다",
+   "employee:snc-staff-esh"
+  ],
+  [
+   "품목 마스터 신규 자재 200건 일괄 생성 요청드립니다",
+   "business:snc-erp"
+  ],
+  [
+   "발주서 입고 처리가 안 맞아서 재고 수량 차이가 나요. 입고 전표 확인해 주세요",
+   "business:snc-erp"
+  ],
+  [
+   "계산 결과가 가끔 소수점 오차 나는데 BigDecimal 처리 버그인지 확인하고 고쳐 주세요",
+   "business:snc-code"
+  ],
+  [
+   "지난 3개월 이탈 고객 데이터를 분석해서 이탈 요인 상위 5개를 정리해 주세요. 경영진 보고용입니다.",
+   "business:snc-analysis"
+  ],
+  [
+   "주문 취소 요청을 받는 REST API 엔드포인트 신규 개발 요청드립니다.",
+   "business:snc-development"
+  ],
+  [
+   "택시비 영수증은 어디에 제출하죠?",
+   null
+  ],
+  [
+   "통합 테스트 실행하고 실패한 케이스 정리해서 공유 부탁드립니다",
+   "business:snc-testing"
+  ],
+  [
+   "서버 응답시간 대시보드 임계선 조정하고 알림 채널 slack으로 바꿔주세요",
+   "business:snc-monitoring"
+  ],
+  [
+   "챗봇 FAQ 관리 페이지 만들어 주세요 CRUD면 됩니다",
+   "business:snc-development"
+  ],
+  [
+   "Forecast next quarter demand based on the last 24 months of sales",
+   "business:snc-analysis"
+  ],
+  [
+   "지난 분기 영업팀 요청으로 고객사별 계약 갱신 현황을 보여주는 신규 화면을 만들어 주세요. 목록과 상세 두 페이지면 됩니다.",
+   "business:snc-development"
+  ],
+  [
+   "서윤님 다음 주 일정 기획안 정리 부탁드립니다",
+   "employee:snc-staff-planning"
+  ],
+  [
+   "mock 기반 unit test 작성 부탁해요 repository 레이어요",
+   "business:snc-testing"
+  ],
+  [
+   "QA 체크리스트 만들어줘 모바일 앱 v2.3용",
+   "business:snc-testing"
+  ],
+  [
+   "동일한 반복 루프를 stream으로 바꾸는 리팩토링 해주세요",
+   "business:snc-code"
+  ],
+  [
+   "Loki 로그 쿼리로 5xx 급증 시점 찾아줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "NPS 설문 데이터 세그먼트별로 비교해서 결론 정리해 주세요",
+   "business:snc-analysis"
+  ],
+  [
+   "회원 가입 API에 소셜 로그인(카카오) 추가해줘 신규 기능임",
+   "business:snc-development"
+  ],
+  [
+   "다크 모드 토글이 있는 설정 화면 신규 구현해줘",
+   "business:snc-development"
+  ],
+  [
+   "방법론 독립 리뷰 단계 ㄱㄱ 구현자랑 분리해서 전체 회귀까지",
+   "business:snc-methodology-review"
+  ],
+  [
+   "사내 설문 응답을 받는 입력 폼과 저장 API를 새로 만들어 주세요",
+   "business:snc-development"
+  ],
+  [
+   "helm chart 말고 애플리케이션 코드의 라이브러리 버전 올려주세요. log4j 관련 보안 패치입니다",
+   "business:snc-code"
+  ],
+  [
+   "util 패키지에 중복 코드가 너무 많아요. 중복 제거 리팩터링 요청드립니다.",
+   "business:snc-code"
+  ],
+  [
+   "다음 주 월요일 휴가라 자리 비웁니다",
+   null
+  ],
+  [
+   "데이터·업무 분석 프로젝트로 새 요청 등록 부탁드립니다",
+   "project:snc-project-analysis"
+  ],
+  [
+   "회식 장소 투표 링크 보내주세요",
+   null
+  ],
+  [
+   "이 프로젝트 일정 어떻게 돼요?",
+   null
+  ],
+  [
+   "SNC 방법론 · 개발 과제 프로젝트에서 이번 주 할 일 정리해 주세요",
+   "project:snc-project-methodology"
+  ],
+  [
+   "기존 users 테이블 스키마 변경해서 휴대폰 번호 컬럼 추가하는 migration 만들어 주세요",
+   "business:snc-development"
+  ],
+  [
+   "새 API 하나 필요해요. 재고 수량을 조회하는 GET /stock/{sku} 만들어주세요",
+   "business:snc-development"
+  ],
+  [
+   "화장실 키 어디 있어요",
+   null
+  ],
+  [
+   "지난번 API 건 도윤님이 이어서 진행해 주세요",
+   "employee:snc-staff-development"
+  ],
+  [
+   "Grafana 대시보드에 에러율 패널 하나 추가해주세요",
+   "business:snc-monitoring"
+  ],
+  [
+   "어제 새벽 장애 후속으로 모니터링 커버리지 갭 분석해서 알람 추가해 주세요",
+   "business:snc-monitoring"
+  ],
+  [
+   "APM에서 slow transaction 상위 10개 뽑아 지연 원인 확인 바랍니다",
+   "business:snc-monitoring"
+  ],
+  [
+   "Docker가 뭐고 왜 쓰나요?",
+   null
+  ],
+  [
+   "db-slow.log 캐시 TTL 1시간으로 줄여줘 ㄱㄱ",
+   "business:snc-log-cache"
+  ],
+  [
+   "민서씨 이번 릴리스 테스트 진행해 주시겠어요?",
+   "employee:snc-staff-testing"
+  ],
+  [
+   "장애 타임라인 정리하고 재발 방지 항목 도출해 주세요 (RCA)",
+   "business:snc-monitoring"
+  ],
+  [
+   "방법론 회고 ㄱㄱ 이번 사이클 retro 정리해줘",
+   "business:snc-methodology-retro"
+  ],
+  [
+   "지금 prod 에러 로그 쏟아져요 복구부터 ㄱㄱ",
+   "business:snc-monitoring"
+  ],
+  [
+   "ㅇㅇ 로그인 후 보이는 마이페이지 새로 만들어줘 ㄱㄱ",
+   "business:snc-development"
+  ],
+  [
+   "methodology proof 단계에서 증거 정리와 추적성(traceability) 매트릭스 만들고 G6 승인 준비해 주세요.",
+   "business:snc-methodology-proof"
+  ],
+  [
+   "바코드 스캔해서 자재 정보 보여주는 모바일 페이지를 새로 개발해 주세요",
+   "business:snc-development"
+  ],
+  [
+   "TypeScript 타입 에러 때문에 빌드가 안 돼요. 타입 오류 수정 부탁드립니다.",
+   "business:snc-code"
+  ],
+  [
+   "릴리스 후보 빌드에 대해 인수 테스트 진행하고 결과 보고해 주세요",
+   "business:snc-testing"
+  ],
+  [
+   "고객 문의 이력 저장용 inquiry_history 테이블 신규 설계하고 마이그레이션 스크립트도 작성해 주세요.",
+   "business:snc-development"
+  ],
+  [
+   "법인 간 내부거래 대사 진행해 주세요 ㅇㅇ",
+   "business:snc-erp"
+  ],
+  [
+   "spring-boot 의존성에 보안 취약점 있다고 떠서 업데이트 진행 바랍니다.",
+   "business:snc-code"
+  ],
+  [
+   "지후야 서버 점검 일정 좀 잡아줘",
+   "employee:snc-staff-operations"
+  ],
+  [
+   "전환율 퍼널 분석해서 이탈 구간 찾아줘 ㄱㄱ",
+   "business:snc-analysis"
+  ],
+  [
+   "error.log 캐시 비워줘 원본은 건드리지 마",
+   "business:snc-log-cache"
+  ],
+  [
+   "데이터·업무 분석 프로젝트에서 이번 달 분석 과제 정리해 주세요",
+   "project:snc-project-analysis"
+  ],
+  [
+   "어제 밤부터 API 응답 지연이 심해졌고 알람이 계속 울리고 있어요. 장애 원인 확인하고 복구 부탁드립니다.",
+   "business:snc-monitoring"
+  ],
+  [
+   "재고 자산 평가 마감 후 수불부 맞는지 확인해줘",
+   "business:snc-erp"
+  ],
+  [
+   "상관관계가 있다고 했는데 인과로 해석해도 되는지 점검해 줘 분석 결과 리뷰예요",
+   "business:snc-analysis"
+  ],
+  [
+   "methodology retro 단계 시작해 주세요. 잘한 점 아쉬운 점 정리요.",
+   "business:snc-methodology-retro"
+  ],
+  [
+   "장애 대응은 가온에게 요청드립니다",
+   "employee:snc-staff-monitoring"
+  ],
+  [
+   "로그 캐시 TTL을 24시간으로 바꿔 주세요",
+   "business:snc-log-cache"
+  ],
+  [
+   "로그 파일명 기준으로 캐시 키 조회 요청드립니다.",
+   "business:snc-log-cache"
+  ],
+  [
+   "methodology design 단계 진행해줘 대안 비교표랑 G3 근거까지",
+   "business:snc-methodology-design"
+  ],
+  [
+   "access-2026-12-01.log의 캐시 항목만 삭제해 주세요. 원본 로그는 그대로 두고요.",
+   "business:snc-log-cache"
+  ],
+  [
+   "거래처 은행 계좌 변경 건 마스터 반영해 주세요 (사업자번호 동일)",
+   "business:snc-erp"
+  ],
+  [
+   "외화 평가 전표 결산용으로 기표해 주세요",
+   "business:snc-erp"
+  ],
+  [
+   "작업 전 안전점검 TBM 일지 양식에 맞춰 작성해주세요",
+   "business:snc-esh"
+  ],
+  [
+   "MSDS가 무슨 뜻인가요?",
+   null
+  ],
+  [
+   "민서야 회귀 테스트 좀 돌려줘 ㅇㅇ",
+   "employee:snc-staff-testing"
+  ],
+  [
+   "스모크 테스트 수행 후 결과 공유 바랍니다",
+   "business:snc-testing"
+  ],
+  [
+   "Kubernetes가 뭐야? 개념만 알려줘",
+   null
+  ],
+  [
+   "장애 복구 절차 진행하고 상황 공유 부탁드립니다. 로그인 서비스 다운입니다.",
+   "business:snc-monitoring"
+  ],
+  [
+   "새벽 알람 건 가온님이 한번 봐주시겠어요?",
+   "employee:snc-staff-monitoring"
+  ],
+  [
+   "폐수 배출 허용 기준 초과 여부 검토해 주세요 환경 법규 기준으로요",
+   "business:snc-esh"
+  ],
+  [
+   "도장 공정 위험성평가 실시해 주세요",
+   "business:snc-esh"
+  ],
+  [
+   "SNC 방법론 설계 단계에서 설계 대안 2~3개 비교하고 G3 승인용 자료 만들어 주세요.",
+   "business:snc-methodology-design"
+  ],
+  [
+   "방법론 build 단계로 하네스 세팅부터 기능 단위 구현 ㄱㄱ",
+   "business:snc-methodology-build"
+  ],
+  [
+   "고객 세그먼트별 구매 패턴 분석 부탁드립니다",
+   "business:snc-analysis"
+  ],
+  [
+   "서비스 모니터링·장애 개선 프로젝트에서 이번 주 개선 과제 정리 부탁드립니다",
+   "project:snc-project-monitoring"
+  ],
+  [
+   "고소작업 허가서 발급 절차 진행 바랍니다. 내일 오전 외벽 작업입니다.",
+   "business:snc-esh"
+  ],
+  [
+   "하은님 이탈 고객 분석 부탁드립니다",
+   "employee:snc-staff-analysis"
+  ],
+  [
+   "SNC 방법론 개발 과제 프로젝트로 신규 건 등록 부탁드립니다",
+   "project:snc-project-methodology"
+  ],
+  [
+   "TTL이 무슨 뜻이에요?",
+   null
+  ],
+  [
+   "굴뚝 배출가스 연간 측정 계획 및 법정 신고 일정 점검 요청드립니다.",
+   "business:snc-esh"
+  ],
+  [
+   "Prepare the confined space entry permit for tank cleaning tomorrow",
+   "business:snc-esh"
+  ],
+  [
+   "거래처 마스터 중복 등록된 건 정리 부탁드립니다",
+   "business:snc-erp"
+  ],
+  [
+   "지게차 접촉 사고 아차사고 사례 공유 자료 만들어 주세요",
+   "business:snc-esh"
+  ],
+  [
+   "장애 등급 산정 및 postmortem 회의 자료 준비 부탁드립니다.",
+   "business:snc-monitoring"
+  ],
+  [
+   "로그 캐시 TTL 정책이 소스마다 다른지 정리해 주세요",
+   "business:snc-log-cache"
+  ],
+  [
+   "가온아 지금 에러율 좀 봐줘",
+   "employee:snc-staff-monitoring"
+  ],
+  [
+   "화학물질 MSDS 최신본으로 갱신해 주세요",
+   "business:snc-esh"
+  ],
+  [
+   "유입 채널별 CAC와 전환 비교 분석해서 예산 재배분안 내줘",
+   "business:snc-analysis"
+  ],
+  [
+   "Run the full regression suite on staging and report pass/fail counts",
+   "business:snc-testing"
+  ],
+  [
+   "민서는 오늘 외근이에요",
+   null
+  ],
+  [
+   "KPI 달성률 추이 분석하고 개선 권고안 작성 요청드립니다",
+   "business:snc-analysis"
+  ],
+  [
+   "설문 응답 결과 분석해서 만족도 개선 포인트 도출해 주세요",
+   "business:snc-analysis"
+  ],
+  [
+   "이 과제를 SNC 방법론 D1부터 D5까지 끝까지 진행해 주세요.",
+   "business:snc-methodology"
+  ],
+  [
+   "회식비 정산은 총무팀에 문의하세요",
+   null
+  ],
+  [
+   "로그 캐시 용량이 커져서 전체 캐시 삭제하려고 합니다. 원본 로그는 보존하는 조건으로 진행해 주세요.",
+   "business:snc-log-cache"
+  ],
+  [
+   "구독 해지 사유별 비중 분석 부탁드립니다",
+   "business:snc-analysis"
+  ],
+  [
+   "프로모션 전후 매출 비교 분석 틀 짜는 것부터 도와 주세요",
+   "business:snc-analysis"
+  ],
+  [
+   "테스트 케이스 중 우선순위 높은 것만 골라서 이번 주 내 실행 바랍니다.",
+   "business:snc-testing"
+  ],
+  [
+   "SAP이 무슨 약자예요?",
+   null
+  ],
+  [
+   "제품 개발 프로젝트에서 독립 검증 대기 건 확인 부탁드립니다",
+   "project:snc-project-product"
+  ],
+  [
+   "캐시 만료 시간 확인 부탁드립니다. 로그 캐시 TTL 설정값이요",
+   "business:snc-log-cache"
+  ],
+  [
+   "커피 한 잔 하실래요?",
+   null
+  ],
+  [
+   "내일 비 온다던데 우산 챙기셨어요",
+   null
+  ],
+  [
+   "nginx 로그 소스별 캐시 키 구성이 어떻게 돼 있는지 확인해 주세요",
+   "business:snc-log-cache"
+  ],
+  [
+   "git merge 후 생긴 충돌 마커 정리해서 컴파일되게 해주세요",
+   "business:snc-code"
+  ],
+  [
+   "크로스 브라우저 테스트(Chrome, Safari, Edge) 진행 부탁드려요",
+   "business:snc-testing"
+  ],
+  [
+   "SAP 마스터 데이터 일괄 변경 건(결제조건) 처리해 주세요",
+   "business:snc-erp"
+  ],
+  [
+   "회사 와이파이 비밀번호 아세요?",
+   null
+  ],
+  [
+   "어제 회의에서 나온 대로 공지사항 게시판 새로 만들어 주세요. 작성/수정/삭제 다 되게",
+   "business:snc-development"
+  ],
+  [
+   "인시던트 발생 중입니다. 헬스체크 실패하는 파드 확인 바랍니다",
+   "business:snc-monitoring"
+  ],
+  [
+   "alert 중복 발송되는 거 정리해서 노이즈 줄여주세요 ㅇㅇ",
+   "business:snc-monitoring"
+  ],
+  [
+   "테스트 데이터 준비하고 시나리오 기반 수동 테스트 수행해 주세요",
+   "business:snc-testing"
+  ],
+  [
+   "설계 대안 검토 후 G3 승인 요청 준비 바랍니다. methodology design 단계입니다.",
+   "business:snc-methodology-design"
+  ],
+  [
+   "테스트 커버리지 리포트 뽑아서 80% 미달 모듈 알려주세요",
+   "business:snc-testing"
+  ],
+  [
+   "소스 api-gateway의 캐시 키 목록 조회해서 알려주세요",
+   "business:snc-log-cache"
+  ],
+  [
+   "A/B 실험 표본 크기가 충분했는지 사후 검토하고 결론 신뢰도 평가해 주세요",
+   "business:snc-analysis"
+  ],
+  [
+   "지역별 매출 편차 원인 분석 진행 바랍니다",
+   "business:snc-analysis"
+  ],
+  [
+   "Post the accrual journal entries for month-end close",
+   "business:snc-erp"
+  ],
+  [
+   "밀폐공간 작업 전 산소농도 측정 및 작업 허가 확인 진행 바랍니다.",
+   "business:snc-esh"
+  ],
+  [
+   "Analyze churn by customer tier and give me recommendations",
+   "business:snc-analysis"
+  ],
+  [
+   "Slack 웹훅으로 일일 리포트 전송하는 연동 기능 개발 ㄱㄱ",
+   "business:snc-development"
+  ],
+  [
+   "전표 대사 결과가 이상한데 시스템 로그에서 오류도 있고 매출 데이터 분석도 필요해요 한 번에 부탁",
+   null
+  ],
+  [
+   "장애 알림 에스컬레이션 정책 점검하고 on-call 호출 안 간 이유 확인해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "application.log 캐시 키 목록 보여줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "Which customer segment drives most of the revenue growth? 데이터 보고 분석해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "로그 캐시 목록 중에서 TTL 지난 항목 몇 개인지 알려주세요",
+   "business:snc-log-cache"
+  ],
+  [
+   "캠페인 효과 측정 분석 설계부터 같이 잡아줘 무엇을 비교할지부터요",
+   "business:snc-analysis"
+  ],
+  [
+   "로그 캐시가 너무 오래된 게 많아서 만료된 항목 정리 부탁드립니다. 원본 로그 파일은 유지해 주세요.",
+   "business:snc-log-cache"
+  ],
+  [
+   "앱 사용 데이터로 기능별 이용률 분석 요청드립니다",
+   "business:snc-analysis"
+  ],
+  [
+   "유진님 이번 달 전표 대사 요청드립니다",
+   "employee:snc-staff-erp"
+  ],
+  [
+   "영업 데이터 기반으로 내년 목표 설정 근거 분석 진행해 주세요",
+   "business:snc-analysis"
+  ],
+  [
+   "이번 스프린트 신규 기능에 대한 테스트 케이스 리뷰 및 보완 부탁드립니다.",
+   "business:snc-testing"
+  ],
+  [
+   "ERP 연계 프로젝트에서 지난주 이슈 목록 보여줘",
+   "project:snc-project-erp"
+  ],
+  [
+   "SNC 방법론의 bugfix 단계로 진행해 주세요. 현재 동작, 기대 동작, 유지해야 할 동작을 먼저 합의하고 수정합니다.",
+   "business:snc-methodology-bugfix"
+  ],
+  [
+   "PWA로 현장 점검 앱 만들고 싶은데 우선 로그인 화면부터 개발해줘",
+   "business:snc-development"
+  ],
+  [
+   "사번이 어떻게 되죠?",
+   null
+  ],
+  [
+   "Prometheus 알람 룰 중 CPU 임계값 조정 부탁드립니다. 새벽에 오탐이 너무 많아요",
+   "business:snc-monitoring"
+  ],
+  [
+   "도윤님 신규 화면 개발 일정 확인 부탁드립니다",
+   "employee:snc-staff-development"
+  ],
+  [
+   "웹 서비스 error rate가 배포 직후 올라갔는데 롤백 여부 판단하게 지표 정리해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "ERP 인터페이스 오류로 누락된 매출 기표 재처리 부탁드려요",
+   "business:snc-erp"
+  ],
+  [
+   "제품 개발·독립 검증 프로젝트에서 이번 릴리스 항목 정리해 주세요",
+   "project:snc-project-product"
+  ],
+  [
+   "오늘 점심은 구내식당인가요",
+   null
+  ],
+  [
+   "주차 등록은 어디서 하나요",
+   null
+  ],
+  [
+   "API 통합 테스트 케이스 설계해 주세요. 경계값 위주로요",
+   "business:snc-testing"
+  ],
+  [
+   "이 분석 결과가 맞는지 독립적으로 검토해 주세요. 표본 편향 가능성이 걱정됩니다.",
+   "business:snc-analysis"
+  ],
+  [
+   "Fix the off-by-one bug in pagination logic, 마지막 페이지가 비어서 나옵니다",
+   "business:snc-code"
+  ],
+  [
+   "이 쿼리 반복문 안에서 호출되는데 N+1 같아요 코드 레벨에서 성능 개선해줘",
+   "business:snc-code"
+  ],
+  [
+   "iOS 앱에 푸시 알림 설정 화면 새로 추가해줘",
+   "business:snc-development"
+  ],
+  [
+   "고객 문의 접수 화면 새로 만들어주세요. 첨부파일 3개까지 올릴 수 있게요.",
+   "business:snc-development"
+  ],
+  [
+   "거래처 조회용 REST API 하나 추가해줘",
+   "business:snc-development"
+  ],
+  [
+   "회원 테이블에 마지막 로그인 일시 컬럼 추가하는 마이그레이션 짜줘",
+   "business:snc-development"
+  ],
+  [
+   "휴가 신청 폼 만들어야 하는데 결재선 선택 기능 포함해서 개발 부탁드립니다.",
+   "business:snc-development"
+  ],
+  [
+   "사내 공지 목록 페이지 구현해줘. 페이징이랑 검색 있고",
+   "business:snc-development"
+  ],
+  [
+   "외부 택배사 송장 조회 API 연동 개발 진행 바랍니다.",
+   "business:snc-development"
+  ],
+  [
+   "모바일 앱에 지문 로그인 기능 붙이자",
+   "business:snc-development"
+  ],
+  [
+   "관리자 대시보드에 사용자 권한 관리 메뉴 신규 개발",
+   "business:snc-development"
+  ],
+  [
+   "주문 테이블 정규화하면서 배송지 테이블 따로 분리하는 스키마 변경안 만들어줘",
+   "business:snc-development"
+  ],
+  [
+   "카카오 알림톡 발송 연동 좀 해줘",
+   "business:snc-development"
+  ],
+  [
+   "엑셀 업로드로 상품 일괄 등록하는 기능 만들어줘요",
+   "business:snc-development"
+  ],
+  [
+   "결제 모듈에 간편결제 하나 더 붙여야 됨. 개발 착수해줘",
+   "business:snc-development"
+  ],
+  [
+   "설문 응답 입력 화면 하나 만들고 저장 API까지 같이 부탁",
+   "business:snc-development"
+  ],
+  [
+   "신규 입사자 온보딩 체크리스트 앱 만들어 주세요",
+   "business:snc-development"
+  ],
+  [
+   "외부 파트너사 웹훅 수신 엔드포인트 신규로 구현하라",
+   "business:snc-development"
+  ],
+  [
+   "견적서 작성 화면에서 품목 추가/삭제 버튼 동작하게 개발해줘",
+   "business:snc-development"
+  ],
+  [
+   "SSO 연동 새로 붙이는 작업 시작합시다",
+   "business:snc-development"
+  ],
+  [
+   "재직증명서 발급 신청 기능 개발 요청드립니다.",
+   "business:snc-development"
+  ],
+  [
+   "게시판에 댓글 기능 추가해줘. 대댓글은 일단 빼고",
+   "business:snc-development"
+  ],
+  [
+   "회의실 예약 캘린더 화면 신규 구현, 드래그로 시간 선택되게",
+   "business:snc-development"
+  ],
+  [
+   "DB에 감사 이력 테이블 새로 만들고 입력 로직 붙여줘",
+   "business:snc-development"
+  ],
+  [
+   "푸시 알림 설정 페이지 개발해야 합니다",
+   "business:snc-development"
+  ],
+  [
+   "인사 시스템이랑 그룹웨어 조직도 동기화 연동 만들어줘",
+   "business:snc-development"
+  ],
+  [
+   "배포 이력 조회 API랑 화면 개발 건입니다. 오늘 중으로 초안 부탁",
+   "business:snc-development"
+  ],
+  [
+   "로그인 화면에 자동 로그인 체크박스 기능을 새로 추가해줘",
+   "business:snc-development"
+  ],
+  [
+   "이 함수 너무 길어서 읽기 힘든데 리팩터링 해줘",
+   "business:snc-code"
+  ],
+  [
+   "PR 올렸습니다. 코드 리뷰 부탁드려요",
+   "business:snc-code"
+  ],
+  [
+   "로그인 후 세션이 가끔 풀리는 버그 원인 찾아서 고쳐줘",
+   "business:snc-code"
+  ],
+  [
+   "이 정규식이 뭘 하는 건지 코드 설명 좀",
+   "business:snc-code"
+  ],
+  [
+   "lodash 취약점 경고 떴음. 의존성 업데이트 해줘",
+   "business:snc-code"
+  ],
+  [
+   "머지하다 conflict 났어요. 해결 좀 도와주세요",
+   "business:snc-code"
+  ],
+  [
+   "eslint 에러 200개 넘게 나오는데 정리해줘",
+   "business:snc-code"
+  ],
+  [
+   "목록 조회 쿼리 N+1 나는 것 같은데 코드 성능 개선 해줘",
+   "business:snc-code"
+  ],
+  [
+   "NullPointerException 스택 트레이스 붙입니다. 어디서 터진 건지 봐주세요",
+   "business:snc-code"
+  ],
+  [
+   "스프링 부트 버전 올리고 deprecated 된 부분 수정해줘",
+   "business:snc-code"
+  ],
+  [
+   "중복 코드 utils로 빼는 정리 작업 부탁합니다",
+   "business:snc-code"
+  ],
+  [
+   "이 클래스 왜 이렇게 짰는지 설명해줘. 인수인계 받은 거라 모르겠음",
+   "business:snc-code"
+  ],
+  [
+   "날짜 계산에서 윤년 때 하루 틀리는 버그 있어요 수정 바람",
+   "business:snc-code"
+  ],
+  [
+   "npm audit 결과 high 3건 조치해야 함",
+   "business:snc-code"
+  ],
+  [
+   "타입 에러 때문에 빌드가 안 돼. 고쳐줘",
+   "business:snc-code"
+  ],
+  [
+   "리뷰 코멘트 달린 부분 반영해서 코드 다듬어줘",
+   "business:snc-code"
+  ],
+  [
+   "반복문 안에서 DB 호출하는 부분 찾아서 최적화해라",
+   "business:snc-code"
+  ],
+  [
+   "레거시 모듈 구조 좀 깔끔하게 바꾸고 싶은데 리팩토링 방향 잡아줘",
+   "business:snc-code"
+  ],
+  [
+   "rebase하다 꼬였음. 충돌 파일 정리해주세요",
+   "business:snc-code"
+  ],
+  [
+   "이 메서드 메모리 누수 있는 것 같아 확인해줘",
+   "business:snc-code"
+  ],
+  [
+   "python 3.12로 올렸더니 라이브러리 호환 깨짐. 패키지 버전 정리 부탁",
+   "business:snc-code"
+  ],
+  [
+   "변경분 diff 한번 봐주세요. 놓친 거 없는지",
+   "business:snc-code"
+  ],
+  [
+   "주문 취소 시 금액이 두 번 차감되는 버그, 코드 따라가서 잡아줘",
+   "business:snc-code"
+  ],
+  [
+   "포맷팅 규칙 안 맞는 파일들 린트로 한번에 정리",
+   "business:snc-code"
+  ],
+  [
+   "이 쿼리 느린 이유가 코드 쪽인지 봐줘. 캐시 쓰는 로직이 이상해 보임",
+   "business:snc-code"
+  ],
+  [
+   "결제 기능 테스트 케이스 만들어줘",
+   "business:snc-testing"
+  ],
+  [
+   "이번 릴리스 전에 회귀 테스트 돌려주세요",
+   "business:snc-testing"
+  ],
+  [
+   "UAT 시나리오 정리해서 현업에 보내기 전에 검토 부탁",
+   "business:snc-testing"
+  ],
+  [
+   "로그인 E2E 자동화 스크립트 짜줘",
+   "business:snc-testing"
+  ],
+  [
+   "단위 테스트 커버리지가 60%밖에 안 나와. 올려보자",
+   "business:snc-testing"
+  ],
+  [
+   "부하 테스트 동시접속 천 명 기준으로 계획 세워주세요",
+   "business:snc-testing"
+  ],
+  [
+   "스크린리더로 접근성 점검 해줘",
+   "business:snc-testing"
+  ],
+  [
+   "주문 API 통합 테스트 작성 요청드립니다",
+   "business:snc-testing"
+  ],
+  [
+   "테스트 계획서 초안 작성 부탁합니다. 범위는 모바일 앱 2.0",
+   "business:snc-testing"
+  ],
+  [
+   "어제 깨진 테스트 다시 돌려보고 결과 알려줘",
+   "business:snc-testing"
+  ],
+  [
+   "QA 환경에서 휴가 신청 플로우 전체 확인해봐",
+   "business:snc-testing"
+  ],
+  [
+   "경계값 테스트 케이스 좀 뽑아줘. 나이 입력 필드",
+   "business:snc-testing"
+  ],
+  [
+   "스모크 테스트 체크리스트 만들어서 배포 직후에 돌릴 수 있게",
+   "business:snc-testing"
+  ],
+  [
+   "jest 테스트 추가해줘. 할인 계산 모듈",
+   "business:snc-testing"
+  ],
+  [
+   "UAT 결함 목록 재검증 진행해주세요",
+   "business:snc-testing"
+  ],
+  [
+   "성능 테스트 시나리오 3종 작성해 주십시오",
+   "business:snc-testing"
+  ],
+  [
+   "신규 가입 화면 테스트 케이스 리뷰하고 빠진 거 보완",
+   "business:snc-testing"
+  ],
+  [
+   "크로스 브라우저 호환성 테스트 해줘. 크롬 엣지 사파리",
+   "business:snc-testing"
+  ],
+  [
+   "테스트 자동화 파이프라인에서 실패한 케이스 분류해줘",
+   "business:snc-testing"
+  ],
+  [
+   "WCAG 기준으로 접근성 테스트 결과 정리 부탁",
+   "business:snc-testing"
+  ],
+  [
+   "회귀 테스트 범위를 이번 변경사항 기준으로 잡아줘",
+   "business:snc-testing"
+  ],
+  [
+   "API 응답 검증하는 테스트 코드 보강 필요함",
+   "business:snc-testing"
+  ],
+  [
+   "테스트 데이터 준비해서 시나리오별로 실행까지 해줘",
+   "business:snc-testing"
+  ],
+  [
+   "스트레스 테스트로 한계 TPS 확인해보자",
+   "business:snc-testing"
+  ],
+  [
+   "인수 테스트 체크리스트 만들었는데 빠진 것 없는지 봐줘",
+   "business:snc-testing"
+  ],
+  [
+   "지금 결제 API 응답 속도가 갑자기 느려졌어요. 확인 부탁",
+   "business:snc-monitoring"
+  ],
+  [
+   "새벽 3시에 알림 울린 건 원인이 뭔지 로그 보고 알려줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "에러율 5% 넘으면 슬랙으로 알림 가게 설정해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "서비스 장애 났음. 복구 진행하고 있어?",
+   "business:snc-monitoring"
+  ],
+  [
+   "온콜 로테이션 이번 주 담당 확인해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "지난 장애 포스트모템 작성해야 합니다",
+   "business:snc-monitoring"
+  ],
+  [
+   "CPU 사용률 대시보드에서 80% 찍고 있는데 트레이스 확인해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "p99 지연시간 추이 보고 싶어요",
+   "business:snc-monitoring"
+  ],
+  [
+   "로그인 서비스 5xx 급증. 지금 바로 봐줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "알림 임계치가 너무 민감해서 새벽마다 울림. 조정해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "메트릭 수집 에이전트가 죽었는지 확인해주세요",
+   "business:snc-monitoring"
+  ],
+  [
+   "어제 밤 서비스 다운 타임 정리해서 사후 보고서 만들어줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "DB 커넥션 풀 고갈 알람 원인 추적 부탁드립니다",
+   "business:snc-monitoring"
+  ],
+  [
+   "헬스체크 실패 반복 중. 장애 대응 시작합니다",
+   "business:snc-monitoring"
+  ],
+  [
+   "분산 트레이스로 어느 구간에서 느린지 찾아줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "로그 에러 패턴 모니터링 룰 추가해주세요",
+   "business:snc-monitoring"
+  ],
+  [
+   "메모리 사용량 계속 올라가는데 서버 상태 확인 바람",
+   "business:snc-monitoring"
+  ],
+  [
+   "장애 등급 판단해서 공지문 초안 써줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "모니터링 대시보드에 큐 적체 패널 추가해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "트래픽 폭증 때문에 타임아웃 많이 나요. 지금 상황 점검 부탁",
+   "business:snc-monitoring"
+  ],
+  [
+   "장애 재발 방지 항목 정리한 포스트모템 리뷰 일정 잡아줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "APM에서 에러율 튀는 서비스 어디인지 봐줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "디스크 90% 경보 떴습니다. 조치해야 함",
+   "business:snc-monitoring"
+  ],
+  [
+   "알림 중복으로 오는 거 정리하고 온콜 에스컬레이션 규칙도 다시 보자",
+   "business:snc-monitoring"
+  ],
+  [
+   "결제 서비스 복구 완료됐는지 지표로 확인해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "이번 달 매입 전표 기표 처리해줘",
+   "business:snc-erp"
+  ],
+  [
+   "SAP 자재 마스터 신규 품목 등록 건 확인 부탁드립니다",
+   "business:snc-erp"
+  ],
+  [
+   "월 결산 마감 전에 미결 전표 목록 뽑아줘",
+   "business:snc-erp"
+  ],
+  [
+   "발주 입고 처리 안 된 건 확인해서 입고 등록 해줘",
+   "business:snc-erp"
+  ],
+  [
+   "채권 대사 안 맞는 거래처 3곳 원인 찾아야 함",
+   "business:snc-erp"
+  ],
+  [
+   "재고 실사 차이 조정 전표 올려야 합니다",
+   "business:snc-erp"
+  ],
+  [
+   "구매 요청에서 발주로 전환하는 프로세스 점검해줘",
+   "business:snc-erp"
+  ],
+  [
+   "ERP 인터페이스 오류 난 매출 전표 재전송해주세요",
+   "business:snc-erp"
+  ],
+  [
+   "거래처 마스터에 사업자번호 수정 반영 부탁",
+   "business:snc-erp"
+  ],
+  [
+   "매출 인식 시점 기준으로 기표 다시 확인해줘",
+   "business:snc-erp"
+  ],
+  [
+   "분기 마감 일정에 맞춰 결산 체크리스트 점검 바랍니다",
+   "business:snc-erp"
+  ],
+  [
+   "입고 수량이랑 송장 수량 안 맞아서 매입 대사 해야 해",
+   "business:snc-erp"
+  ],
+  [
+   "SAP에서 GR/IR 정리 어떻게 하는지 처리 좀 해주세요",
+   "business:snc-erp"
+  ],
+  [
+   "외화 평가 전표 생성 부탁드립니다",
+   "business:snc-erp"
+  ],
+  [
+   "재고 평가 손실 반영 건 기표 진행해줘",
+   "business:snc-erp"
+  ],
+  [
+   "ERP 연계 인터페이스 IDoc 에러 확인해줘",
+   "business:snc-erp"
+  ],
+  [
+   "구매 발주 승인 단계 설정 바꿔야 함. 프로세스 확인",
+   "business:snc-erp"
+  ],
+  [
+   "월말 선급금 정산 전표 처리 요청",
+   "business:snc-erp"
+  ],
+  [
+   "원가 마스터 변경 후 재고 금액 영향 봐줘",
+   "business:snc-erp"
+  ],
+  [
+   "세금계산서 매입 매칭 안 된 것들 대사해주세요",
+   "business:snc-erp"
+  ],
+  [
+   "마감 후 전기간 전표 수정하려는데 기간 열어야 하나? 처리 절차 알려줘",
+   "business:snc-erp"
+  ],
+  [
+   "자산 취득 전표 올리고 감가상각 시작일 확인해줘",
+   "business:snc-erp"
+  ],
+  [
+   "창고 간 재고 이동 전표 누락 건 확인",
+   "business:snc-erp"
+  ],
+  [
+   "발주서 수정 건 SAP에 반영해주세요",
+   "business:snc-erp"
+  ],
+  [
+   "매출 마감 전 미청구 건 정리해서 기표 부탁",
+   "business:snc-erp"
+  ],
+  [
+   "지난 분기 매출 감소 원인을 분석해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "이탈 고객 특징이 뭔지 분석 좀 부탁드립니다",
+   "business:snc-analysis"
+  ],
+  [
+   "전환율이 왜 떨어졌는지 퍼널 단계별로 봐주세요",
+   "business:snc-analysis"
+  ],
+  [
+   "A/B 실험 결과 유의한지 분석해서 결론 내려줘",
+   "business:snc-analysis"
+  ],
+  [
+   "고객 만족도 설문 결과 요약하고 시사점 정리해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "코호트별 재구매율 추이 분석해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "광고비와 신규가입 사이에 상관관계가 있는지 보자",
+   "business:snc-analysis"
+  ],
+  [
+   "다음 분기 매출 예측해서 근거랑 같이 보고해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "세그먼트별로 객단가 차이 분석 부탁",
+   "business:snc-analysis"
+  ],
+  [
+   "KPI 달성률 하락 요인 분석하고 개선안 제안해주세요",
+   "business:snc-analysis"
+  ],
+  [
+   "이 분석 결론이 타당한지 독립적으로 검토해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "신제품 반응 어땠는지 데이터 보고 판단해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "월별 방문자 트렌드 분석해서 계절성 있는지",
+   "business:snc-analysis"
+  ],
+  [
+   "채널별 CAC 비교하고 어디에 예산 늘릴지 의견 줄래?",
+   "business:snc-analysis"
+  ],
+  [
+   "설문 응답 자유서술 항목 경향 분석해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "주간 매출 추세 보고서 쓰기 전에 이상치부터 확인해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "VIP 고객군 정의를 데이터로 잡아보자",
+   "business:snc-analysis"
+  ],
+  [
+   "쿠폰 효과가 있었는지 실험군 대조군 비교 분석해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "요금제 변경 후 해지율 변화 분석 바랍니다",
+   "business:snc-analysis"
+  ],
+  [
+   "우리 이탈 예측 모델 분석 결과 신뢰할 수 있는지 재검토 부탁",
+   "business:snc-analysis"
+  ],
+  [
+   "지역별 판매량 편차 원인 분석",
+   "business:snc-analysis"
+  ],
+  [
+   "이번 캠페인 성과 분석 결과 권고사항까지 정리해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "신규 고객 첫 구매까지 걸리는 시간 분포 보고싶어",
+   "business:snc-analysis"
+  ],
+  [
+   "부서별 설문 점수 차이가 통계적으로 의미 있는지 봐줘",
+   "business:snc-analysis"
+  ],
+  [
+   "재방문율이랑 앱 푸시 횟수 상관 분석 부탁",
+   "business:snc-analysis"
+  ],
+  [
+   "3개년 매출 데이터로 내년 수요 예측 해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "구독 해지 사유 분석해서 핵심 결론 3줄로",
+   "business:snc-analysis"
+  ],
+  [
+   "분석 질문부터 정해보자. 매출 정체의 원인이 가격인지 유입인지",
+   "business:snc-analysis"
+  ],
+  [
+   "전환 퍼널 이탈 구간 파악하고 개선 우선순위 제안",
+   "business:snc-analysis"
+  ],
+  [
+   "신규 UI 실험군이 구매 전환 더 높은지 확인해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "상품 카테고리별 마진 추이 분석해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "분석 결과 보고서 초안 검토하고 결론이 데이터로 뒷받침되는지 평가해주세요",
+   "business:snc-analysis"
+  ],
+  [
+   "고객 연령대별 이탈 패턴 비교",
+   "business:snc-analysis"
+  ],
+  [
+   "프로모션 전후 매출 비교해서 효과 있었는지 정리",
+   "business:snc-analysis"
+  ],
+  [
+   "리텐션 곡선 그려서 30일 유지율 해석해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "요일별 주문량 패턴 분석해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "NPS 하락 원인을 응답 데이터에서 찾아줘",
+   "business:snc-analysis"
+  ],
+  [
+   "판매 데이터로 상관분석 돌려서 의미 있는 변수만 알려줘",
+   "business:snc-analysis"
+  ],
+  [
+   "올해 영업 실적 요약하고 시사점 도출 바랍니다",
+   "business:snc-analysis"
+  ],
+  [
+   "고객 군집 나눠서 세그먼트별 특징 정리해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "해지 위험 고객 상위 몇 %가 매출 얼마 차지하는지 분석해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "고소작업 허가서 이번 주 신청분 검토해줘",
+   "business:snc-esh"
+  ],
+  [
+   "밀폐공간 작업 전 위험성 평가 해야 합니다",
+   "business:snc-esh"
+  ],
+  [
+   "TBM 일지 양식 새로 만들어줘",
+   "business:snc-esh"
+  ],
+  [
+   "지난주 아차사고 3건 원인 분석하고 재발방지 정리",
+   "business:snc-esh"
+  ],
+  [
+   "MSDS 최신본으로 교체해야 하는 화학물질 목록 확인",
+   "business:snc-esh"
+  ],
+  [
+   "보호구 지급 대장 점검 부탁드립니다",
+   "business:snc-esh"
+  ],
+  [
+   "폐기물 처리 업체 인계 서류 챙겨주세요",
+   "business:snc-esh"
+  ],
+  [
+   "중대재해처벌법 관련해서 우리 현장 점검 항목 정리",
+   "business:snc-esh"
+  ],
+  [
+   "화기작업 허가 절차 다시 한번 확인해줘",
+   "business:snc-esh"
+  ],
+  [
+   "산업재해 발생 보고서 작성 도와주세요",
+   "business:snc-esh"
+  ],
+  [
+   "안전보건 교육 이수 현황 점검해줘",
+   "business:snc-esh"
+  ],
+  [
+   "작업장 소음 측정 결과 법적 기준이랑 비교 부탁",
+   "business:snc-esh"
+  ],
+  [
+   "신규 설비 도입 전 위험성 평가서 초안 써줘",
+   "business:snc-esh"
+  ],
+  [
+   "지게차 작업 안전 수칙 TBM 자료 만들어줘",
+   "business:snc-esh"
+  ],
+  [
+   "유해물질 취급 작업장 환기 상태 점검 결과 정리",
+   "business:snc-esh"
+  ],
+  [
+   "폐수 배출 모니터링 기록 보고 준비",
+   "business:snc-esh"
+  ],
+  [
+   "안전 사고 났음. 응급조치랑 신고 절차 확인 부탁",
+   "business:snc-esh"
+  ],
+  [
+   "access.log 캐시 키 목록 보여줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "app-server-03.log 캐시 TTL 1시간으로 바꿔줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "만료된 로그 캐시 항목 정리해줘. 원본 로그는 건드리지 말고",
+   "business:snc-log-cache"
+  ],
+  [
+   "nginx_error.log 소스로 만든 캐시 엔트리 삭제",
+   "business:snc-log-cache"
+  ],
+  [
+   "로그 캐시에서 어제자 캐시만 지워줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "캐시 키가 파일명 기준으로 어떻게 잡히는지 확인해줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "batch.log 캐시 만료 시간 현재 몇 분인지 알려줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "로그 캐시 TTL 기본값 하루로 설정 바랍니다",
+   "business:snc-log-cache"
+  ],
+  [
+   "payment-gateway.log 캐시 비우고 싶어. 원본은 남겨둬야 함",
+   "business:snc-log-cache"
+  ],
+  [
+   "소스별로 캐시 엔트리 몇 개씩 있는지 보여줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "캐시 만료된 건 일괄 제거해주세요",
+   "business:snc-log-cache"
+  ],
+  [
+   "debug.log 캐시만 TTL 10분으로",
+   "business:snc-log-cache"
+  ],
+  [
+   "로그 캐시 키 충돌 나는 파일명 있는지 확인",
+   "business:snc-log-cache"
+  ],
+  [
+   "오래된 캐시 엔트리 삭제해줘. 원본 로그 파일은 그대로",
+   "business:snc-log-cache"
+  ],
+  [
+   "auth.log 캐시 만료시켜줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "로그캐시 키 규칙 파일명+소스 맞는지 점검해줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "cron.log 캐시 TTL 설정 조회",
+   "business:snc-log-cache"
+  ],
+  [
+   "캐시 지우기 전에 어떤 키가 지워질지 미리 보여줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "D1부터 D5까지 이번 건 방법론 따라 처음부터 끝까지 진행해줘",
+   "business:snc-methodology"
+  ],
+  [
+   "이 과업 D1~D5 전 단계 방법론대로 끝까지 가자",
+   "business:snc-methodology"
+  ],
+  [
+   "요구사항 명세서 EARS 형식으로 작성해줘",
+   "business:snc-methodology-spec"
+  ],
+  [
+   "인수 기준 정리하고 G1 통과 준비 부탁드립니다",
+   "business:snc-methodology-spec"
+  ],
+  [
+   "설계 대안 두세 가지 비교해서 G3 올릴 자료 만들어줘",
+   "business:snc-methodology-design"
+  ],
+  [
+   "구조 설계안 A/B/C 트레이드오프 정리 바랍니다",
+   "business:snc-methodology-design"
+  ],
+  [
+   "하네스 먼저 세우고 기능 하나씩 구현해 나가자",
+   "business:snc-methodology-build"
+  ],
+  [
+   "구현한 사람 말고 독립된 시각으로 리뷰해줘",
+   "business:snc-methodology-review"
+  ],
+  [
+   "작성자와 분리해서 이번 변경 독립 검토 진행해주세요",
+   "business:snc-methodology-review"
+  ],
+  [
+   "요구사항별 증거 모아서 추적성 표 만들어줘",
+   "business:snc-methodology-proof"
+  ],
+  [
+   "G6 통과용 증빙 정리 부탁드립니다",
+   "business:snc-methodology-proof"
+  ],
+  [
+   "수정 전에 현재 동작, 기대 동작, 유지할 동작부터 합의하고 고치자",
+   "business:snc-methodology-bugfix"
+  ],
+  [
+   "이 버그는 현재/기대/유지 동작 먼저 정리한 다음에 수정해줘",
+   "business:snc-methodology-bugfix"
+  ],
+  [
+   "이번 과업 회고 진행해줘",
+   "business:snc-methodology-retro"
+  ],
+  [
+   "끝났으니 잘한 점 아쉬운 점 회고 정리 부탁드립니다",
+   "business:snc-methodology-retro"
+  ],
+  [
+   "서윤님, 다음 스프린트 계획 초안 정리해주세요",
+   "employee:snc-staff-planning"
+  ],
+  [
+   "서윤아 이번 달 일정 우선순위 다시 잡아줘",
+   "employee:snc-staff-planning"
+  ],
+  [
+   "서윤 씨 요구사항 범위 정리 좀 부탁드려요",
+   "employee:snc-staff-planning"
+  ],
+  [
+   "도윤님 이 화면 구현 맡아주세요",
+   "employee:snc-staff-development"
+  ],
+  [
+   "도윤아 API 하나만 빨리 만들어줘",
+   "employee:snc-staff-development"
+  ],
+  [
+   "도윤 선임, 이번 건 개발 담당으로 진행 부탁드립니다",
+   "employee:snc-staff-development"
+  ],
+  [
+   "민서님 이번 릴리스 테스트 진행해주세요",
+   "employee:snc-staff-testing"
+  ],
+  [
+   "민서야 회귀 한번 돌려줘",
+   "employee:snc-staff-testing"
+  ],
+  [
+   "민서 씨, 결제 쪽 QA 맡아주실래요?",
+   "employee:snc-staff-testing"
+  ],
+  [
+   "지후님 배포 일정 조율 좀 해주세요",
+   "employee:snc-staff-operations"
+  ],
+  [
+   "지후야 운영 이관 작업 처리해줘",
+   "employee:snc-staff-operations"
+  ],
+  [
+   "지후 과장님, 이번 주 운영 점검 부탁드립니다",
+   "employee:snc-staff-operations"
+  ],
+  [
+   "하린님 이번 달 안전 점검 결과 정리해주세요",
+   "employee:snc-staff-esh"
+  ],
+  [
+   "하린아 위험성 평가서 검토해줘",
+   "employee:snc-staff-esh"
+  ],
+  [
+   "하린 대리, 폐기물 관리 대장 확인 부탁드립니다",
+   "employee:snc-staff-esh"
+  ],
+  [
+   "유진님 이번 마감 전표 확인해주세요",
+   "employee:snc-staff-erp"
+  ],
+  [
+   "유진 씨, 마스터 데이터 수정 건 처리 부탁해요",
+   "employee:snc-staff-erp"
+  ],
+  [
+   "시우님 요구사항별 증빙 모아주세요",
+   "employee:snc-staff-evidence"
+  ],
+  [
+   "시우야 산출물 추적성 정리해줘",
+   "employee:snc-staff-evidence"
+  ],
+  [
+   "시우 씨 검증 증거 패키지 만들어주세요",
+   "employee:snc-staff-evidence"
+  ],
+  [
+   "가온님 오늘 알림 현황 확인해주세요",
+   "employee:snc-staff-monitoring"
+  ],
+  [
+   "가온아 장애 대응 좀 맡아줘",
+   "employee:snc-staff-monitoring"
+  ],
+  [
+   "가온 선임, 지연시간 이상 징후 봐주세요",
+   "employee:snc-staff-monitoring"
+  ],
+  [
+   "하은님 매출 데이터 분석 맡아주세요",
+   "employee:snc-staff-analysis"
+  ],
+  [
+   "하은아 설문 결과 정리 부탁해",
+   "employee:snc-staff-analysis"
+  ],
+  [
+   "하은 씨, 이탈 분석 결과 검토해주세요",
+   "employee:snc-staff-analysis"
+  ],
+  [
+   "도윤님이 해당 건 다시 한번 봐주시면 좋겠습니다",
+   "employee:snc-staff-development"
+  ],
+  [
+   "민서 님 UAT 시나리오 확인 부탁드려요",
+   "employee:snc-staff-testing"
+  ],
+  [
+   "유진님, 매입 대사 오늘 중으로 부탁합니다",
+   "employee:snc-staff-erp"
+  ],
+  [
+   "ERP 연계 과제에서 이번 달 대사 항목 정리해줘",
+   "project:snc-project-erp"
+  ],
+  [
+   "ERP 연계 프로젝트로 인터페이스 변경 건 올려주세요",
+   "project:snc-project-erp"
+  ],
+  [
+   "ERP 연계 과제 쪽 재전송 이슈 확인 바랍니다",
+   "project:snc-project-erp"
+  ],
+  [
+   "ESH 업무 개선 프로젝트에서 위험성 평가 양식 손봐주세요",
+   "project:snc-project-esh"
+  ],
+  [
+   "ESH 업무 개선 과제로 통제 점검 항목 추가해줘",
+   "project:snc-project-esh"
+  ],
+  [
+   "ESH 업무 개선 프로젝트 이번 주 진행 상황 정리 부탁",
+   "project:snc-project-esh"
+  ],
+  [
+   "분석 프로젝트로 이탈 원인 확인해줘",
+   "project:snc-project-analysis"
+  ],
+  [
+   "데이터 분석 프로젝트에서 설문 결과 요약 부탁",
+   "project:snc-project-analysis"
+  ],
+  [
+   "데이터·업무 분석 과제에서 코호트 분석 진행해줘",
+   "project:snc-project-analysis"
+  ],
+  [
+   "서비스 모니터링 프로젝트로 알림 규칙 정리하자",
+   "project:snc-project-monitoring"
+  ],
+  [
+   "서비스 모니터링 과제에서 장애 개선 항목 뽑아줘",
+   "project:snc-project-monitoring"
+  ],
+  [
+   "장애 개선 프로젝트에 지난 포스트모템 액션 반영해주세요",
+   "project:snc-project-monitoring"
+  ],
+  [
+   "SNC 방법론 과제에서 다음 단계 진행해줘",
+   "project:snc-project-methodology"
+  ],
+  [
+   "SNC 방법론 프로젝트로 이번 개발 건 돌려보자",
+   "project:snc-project-methodology"
+  ],
+  [
+   "방법론 개발 과제 일정 정리해주세요",
+   "project:snc-project-methodology"
+  ],
+  [
+   "제품 개발 프로젝트에서 독립 검증 대상 목록 잡아줘",
+   "project:snc-project-product"
+  ],
+  [
+   "제품 개발 과제로 신규 기능 검증 진행해주세요",
+   "project:snc-project-product"
+  ],
+  [
+   "제품 개발·독립 검증 프로젝트 이번 주 현황 보고",
+   "project:snc-project-product"
+  ],
+  [
+   "점심 뭐 먹을까요",
+   null
+  ],
+  [
+   "오늘 회의 3시에서 4시로 옮겼어요",
+   null
+  ],
+  [
+   "회의실 B 예약 좀 풀어주실 분?",
+   null
+  ],
+  [
+   "주말에 비 온대요",
+   null
+  ],
+  [
+   "EARS가 무슨 뜻이야?",
+   null
+  ],
+  [
+   "TTL이 뭐의 약자야",
+   null
+  ],
+  [
+   "대사가 정확히 무슨 의미인지 설명해줘",
+   null
+  ],
+  [
+   "환율이 왜 오르는지 알아?",
+   null
+  ],
+  [
+   "파이썬 만든 사람이 누구지",
+   null
+  ],
+  [
+   "서울에서 부산까지 KTX로 얼마나 걸려?",
+   null
+  ],
+  [
+   "김 부장님 내일 연차라고 하셨어요",
+   null
+  ],
+  [
+   "하은 씨가 만든 보고서 깔끔하더라",
+   null
+  ],
+  [
+   "민서님 오늘 재택이래요",
+   null
+  ],
+  [
+   "고생 많으셨습니다 수고하세요",
+   null
+  ],
+  [
+   "감사합니다!",
+   null
+  ],
+  [
+   "오늘 퇴근 몇 시에 해?",
+   null
+  ],
+  [
+   "프린터 용지 떨어졌어요",
+   null
+  ],
+  [
+   "와이파이 비밀번호 뭐였죠",
+   null
+  ],
+  [
+   "다음 주 회식 장소 투표 받습니다",
+   null
+  ],
+  [
+   "주차 등록 어디서 하나요",
+   null
+  ],
+  [
+   "사내 카페 몇 시까지 해요?",
+   null
+  ],
+  [
+   "G3가 뭐의 약자인지 몰라서요",
+   null
+  ],
+  [
+   "MSDS가 뭔지 간단히 알려줘",
+   null
+  ],
+  [
+   "코호트가 무슨 말이야?",
+   null
+  ],
+  [
+   "지구에서 달까지 거리가 얼마야",
+   null
+  ],
+  [
+   "아 오늘 너무 피곤하다",
+   null
+  ],
+  [
+   "생일 축하해요 ㅎㅎ",
+   null
+  ],
+  [
+   "장애 포스트모템이랑 새 기능 개발 중에 뭐부터 할지 둘 다 똑같이 급해요. 둘 다 해줘",
+   null
+  ],
+  [
+   "로그인 버그 고치고 나서 신규 결제 화면도 같이 만들어줘",
+   null
+  ],
+  [
+   "테스트 케이스 작성하고 동시에 매출 전환율 분석도 해줘",
+   null
+  ],
+  [
+   "도윤이 어제 만든 API 얘기 들었어요?",
+   null
+  ],
+  [
+   "시우 씨는 내일부터 교육이라네요",
+   null
+  ],
+  [
+   "출장비 정산 서류 어디 제출하죠?",
+   null
+  ],
+  [
+   "이 프로젝트 일정 어떻게 돼?",
+   null
+  ],
+  [
+   "이 프로젝트 담당자가 누구야",
+   null
+  ],
+  [
+   "신입 환영회 날짜 정해졌나요?",
+   null
+  ],
+  [
+   "클라우드가 뭐야",
+   null
+  ],
+  [
+   "엘리베이터 고장났대요 계단 이용하세요",
+   null
+  ],
+  [
+   "사내 포털에 휴가 신청 화면 하나 새로 만들어줘",
+   "business:snc-development"
+  ],
+  [
+   "주문 테이블에 납기희망일 컬럼 추가하는 마이그레이션 짜줘",
+   "business:snc-development"
+  ],
+  [
+   "MES에서 작업지시 내려받는 REST API 엔드포인트 하나 만들어야 해",
+   "business:snc-development"
+  ],
+  [
+   "슬랙 알림 연동하는 웹훅 수신 기능 구현 부탁드립니다",
+   "business:snc-development"
+  ],
+  [
+   "모바일 점검 앱에 QR 스캔 입력 화면 추가해줄 수 있어?",
+   "business:snc-development"
+  ],
+  [
+   "관리자 페이지에 사용자 권한 그룹 CRUD 만들어줘",
+   "business:snc-development"
+  ],
+  [
+   "설비 마스터에 제조사 필드 넣고 목록 화면에도 보이게 해줘",
+   "business:snc-development"
+  ],
+  [
+   "엑셀 업로드로 BOM 일괄 등록하는 기능 개발해야 하는데",
+   "business:snc-development"
+  ],
+  [
+   "SSO 로그인 붙이는 작업 시작하자, 사내 Keycloak 연동으로",
+   "business:snc-development"
+  ],
+  [
+   "고객 문의 접수 게시판 신규 개발 건 진행해주세요",
+   "business:snc-development"
+  ],
+  [
+   "FastAPI로 재고조회 서비스 뼈대 하나 잡아줘",
+   "business:snc-development"
+  ],
+  [
+   "대시보드에 실시간 생산량 위젯 추가하는 거 개발 좀 해줘",
+   "business:snc-development"
+  ],
+  [
+   "결재선 설정 팝업 만들어야 되는데 React로 부탁해",
+   "business:snc-development"
+  ],
+  [
+   "users 테이블에 soft delete 위해 deleted_at 컬럼 추가해줘",
+   "business:snc-development"
+  ],
+  [
+   "PLC 게이트웨이랑 MQTT로 붙이는 인터페이스 구현 필요함",
+   "business:snc-development"
+  ],
+  [
+   "알림톡 발송 API 연동 기능 넣어줘",
+   "business:snc-development"
+  ],
+  [
+   "출하 지시서 PDF로 뽑아주는 기능 신규로 개발해줘",
+   "business:snc-development"
+  ],
+  [
+   "다국어 지원하는 설정 화면을 새로 추가했으면 좋겠어",
+   "business:snc-development"
+  ],
+  [
+   "GraphQL 스키마에 설비 이력 조회 쿼리 추가해줘",
+   "business:snc-development"
+  ],
+  [
+   "점검표 입력 폼에 사진 첨부 필드 달아줘",
+   "business:snc-development"
+  ],
+  [
+   "바코드 프린터 연동 모듈 개발 부탁",
+   "business:snc-development"
+  ],
+  [
+   "파트너 포털 회원가입 플로우 구현해줘",
+   "business:snc-development"
+  ],
+  [
+   "테넌트별 설정 저장하는 테이블이랑 API 설계해서 만들어줘",
+   "business:snc-development"
+  ],
+  [
+   "이 PR 리뷰 좀 봐줄 수 있어?",
+   "business:snc-code"
+  ],
+  [
+   "OrderService 클래스 너무 길어서 리팩터링 하고 싶은데",
+   "business:snc-code"
+  ],
+  [
+   "로그인 후 가끔 500 뜨는 버그 원인 찾아서 고쳐줘",
+   "business:snc-code"
+  ],
+  [
+   "이 정규식이 뭘 하는 건지 코드 설명 좀 해줘",
+   "business:snc-code"
+  ],
+  [
+   "log4j 취약 버전 쓰고 있는지 확인하고 의존성 올려줘",
+   "business:snc-code"
+  ],
+  [
+   "머지하다가 충돌 났는데 해결 좀 도와줘",
+   "business:snc-code"
+  ],
+  [
+   "eslint 경고 200개 정리해줘",
+   "business:snc-code"
+  ],
+  [
+   "이중 for문 때문에 느린 것 같은데 코드 성능 개선해줘",
+   "business:snc-code"
+  ],
+  [
+   "NPE 나는 부분 디버깅해줘, 스택트레이스 붙일게",
+   "business:snc-code"
+  ],
+  [
+   "레거시 유틸 함수 중복 제거해서 정리해줘",
+   "business:snc-code"
+  ],
+  [
+   "requirements.txt 패키지 버전 보안 패치 반영해줘",
+   "business:snc-code"
+  ],
+  [
+   "이 함수 사이드이펙트 있는지 읽어보고 설명해줘",
+   "business:snc-code"
+  ],
+  [
+   "커밋 올리기 전에 내 diff 한번 훑어봐줘",
+   "business:snc-code"
+  ],
+  [
+   "날짜 계산에서 윤년 처리가 틀린 것 같아 수정해줘",
+   "business:snc-code"
+  ],
+  [
+   "Python 3.9에서 3.12로 올리면서 깨지는 부분 고쳐줘",
+   "business:snc-code"
+  ],
+  [
+   "메서드 이름이랑 변수명 가독성 좀 개선해줘",
+   "business:snc-code"
+  ],
+  [
+   "deprecated 된 API 호출 걸린 거 걷어내줘",
+   "business:snc-code"
+  ],
+  [
+   "이 쿼리 N+1 같은데 코드 쪽에서 해결해줘",
+   "business:snc-code"
+  ],
+  [
+   "npm audit 높음 등급 취약점 해결해줘",
+   "business:snc-code"
+  ],
+  [
+   "rebase 하다가 꼬였어 정리 도와줘",
+   "business:snc-code"
+  ],
+  [
+   "메모리 누수 나는 것 같은데 코드 어디가 문제인지 찾아줘",
+   "business:snc-code"
+  ],
+  [
+   "타입 에러 나는 곳 전부 고쳐줘 mypy 기준으로",
+   "business:snc-code"
+  ],
+  [
+   "이 모듈 순환참조 풀어줘",
+   "business:snc-code"
+  ],
+  [
+   "PR 코멘트 달린 것 반영해서 수정해줘",
+   "business:snc-code"
+  ],
+  [
+   "결제 모듈 테스트 케이스 좀 뽑아줘",
+   "business:snc-testing"
+  ],
+  [
+   "릴리즈 전에 회귀 테스트 돌려줘",
+   "business:snc-testing"
+  ],
+  [
+   "UAT 시나리오 작성 도와줄래? 현업 3명이 할 거야",
+   "business:snc-testing"
+  ],
+  [
+   "Playwright로 로그인부터 주문까지 E2E 짜줘",
+   "business:snc-testing"
+  ],
+  [
+   "커버리지 지금 얼마인지 확인하고 70% 넘게 올려줘",
+   "business:snc-testing"
+  ],
+  [
+   "스크린리더에서 폼 읽히는지 접근성 점검해줘",
+   "business:snc-testing"
+  ],
+  [
+   "k6로 동시접속 500명 부하테스트 돌려보자",
+   "business:snc-testing"
+  ],
+  [
+   "단위 테스트 없는 util 함수들 테스트 코드 붙여줘",
+   "business:snc-testing"
+  ],
+  [
+   "이번 스프린트 QA 체크리스트 정리해줘",
+   "business:snc-testing"
+  ],
+  [
+   "스모크 테스트 돌려서 배포 가능한지 봐줘",
+   "business:snc-testing"
+  ],
+  [
+   "경계값 케이스 위주로 테스트 설계해줘",
+   "business:snc-testing"
+  ],
+  [
+   "통합테스트 환경에서 API 계약 깨진 거 없는지 확인해줘",
+   "business:snc-testing"
+  ],
+  [
+   "테스트 플랜 초안 써줘, 범위랑 일정 포함해서",
+   "business:snc-testing"
+  ],
+  [
+   "jest 전체 돌리고 실패한 것만 알려줘",
+   "business:snc-testing"
+  ],
+  [
+   "성능테스트 기준 응답시간 2초 이내인지 검증해줘",
+   "business:snc-testing"
+  ],
+  [
+   "모바일 크로스브라우저 테스트 매트릭스 만들어줘",
+   "business:snc-testing"
+  ],
+  [
+   "이번 변경으로 영향받는 기능 위주로 리그레션 범위 잡아줘",
+   "business:snc-testing"
+  ],
+  [
+   "키보드만으로 화면 이동 되는지 a11y 테스트 해줘",
+   "business:snc-testing"
+  ],
+  [
+   "테스트 데이터 시나리오별로 준비해줘",
+   "business:snc-testing"
+  ],
+  [
+   "테스트 케이스 우선순위 P1 P2로 나눠줘",
+   "business:snc-testing"
+  ],
+  [
+   "셀레니움 스크립트 플래키한 거 안정화해줘",
+   "business:snc-testing"
+  ],
+  [
+   "인수 테스트 기준 체크해서 통과 여부 표로 줘",
+   "business:snc-testing"
+  ],
+  [
+   "pytest 돌려서 실패 케이스 재현해줘",
+   "business:snc-testing"
+  ],
+  [
+   "결함 재검증 테스트 항목 정리 부탁",
+   "business:snc-testing"
+  ],
+  [
+   "스트레스 테스트로 한계 TPS 확인해줘",
+   "business:snc-testing"
+  ],
+  [
+   "지금 API 응답이 평소보다 느려지고 있어 확인해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "새벽 3시에 알람 울린 거 뭐였는지 봐줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "5xx 에러율 갑자기 올랐는데 원인 파악 부탁",
+   "business:snc-monitoring"
+  ],
+  [
+   "Grafana 대시보드에서 CPU 튀는 구간 확인해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "온콜 이번 주 인수인계 내용 정리해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "어제 장애 포스트모템 초안 써줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "결제 서비스 다운된 것 같아 지금 상황 봐줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "Datadog 트레이스에서 병목 구간 찾아줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "알림이 너무 시끄러운데 임계치 조정하고 싶어",
+   "business:snc-monitoring"
+  ],
+  [
+   "디스크 사용률 90% 넘었다는 경고 왔어",
+   "business:snc-monitoring"
+  ],
+  [
+   "p99 레이턴시 추이 지난 일주일치 보여줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "장애 복구 절차 따라서 서비스 롤백해야 할 것 같아",
+   "business:snc-monitoring"
+  ],
+  [
+   "Prometheus 알람 룰 새로 추가해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "헬스체크 계속 실패하는 파드 확인해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "로그에서 타임아웃 에러 급증한 시점 찾아줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "SLO 위반 조짐 있는지 점검해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "DB 커넥션 풀 고갈로 장애난 거 같은데 확인 부탁",
+   "business:snc-monitoring"
+  ],
+  [
+   "오늘 오전 서비스 먹통 사건 타임라인 정리해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "큐 적체 알람 떴는데 어디서 막혔는지 봐줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "장애 등급 정하고 상황 전파 문구 써줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "메트릭 수집이 끊긴 것 같아 에이전트 상태 확인해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "메모리 사용량 계속 올라가는 서버 있는지 모니터링 봐줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "오류 급증 알림 원인 RCA 정리해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "인프라 지연이 심해서 사용자 불만 접수됐어 점검해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "배포 직후 에러 버짓 소진 속도 확인해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "구매오더 발주 승인 후 입고 처리 절차 정리해줘",
+   "business:snc-erp"
+  ],
+  [
+   "월말 결산 마감 전에 미결 전표 확인해줘",
+   "business:snc-erp"
+  ],
+  [
+   "거래처 마스터 변경 건 SAP에 반영해줘",
+   "business:snc-erp"
+  ],
+  [
+   "매입 전표 기표 누락된 거 찾아줘",
+   "business:snc-erp"
+  ],
+  [
+   "재고 실사 차이 조정 전표 만들어야 해",
+   "business:snc-erp"
+  ],
+  [
+   "채권 대사 안 맞는 건 원인 좀 봐줘",
+   "business:snc-erp"
+  ],
+  [
+   "MM 모듈 자재 마스터에 신규 코드 등록해줘",
+   "business:snc-erp"
+  ],
+  [
+   "매출 인보이스 포스팅 오류 났는데 확인해줘",
+   "business:snc-erp"
+  ],
+  [
+   "GR/IR 청산 안 된 건 리스트업해줘",
+   "business:snc-erp"
+  ],
+  [
+   "ERP랑 MES 인터페이스 IDoc 실패 건 재처리해줘",
+   "business:snc-erp"
+  ],
+  [
+   "감가상각 돌리고 자산 마감 확인 부탁",
+   "business:snc-erp"
+  ],
+  [
+   "PO 단가 바뀐 거 입고 시 차이전표 어떻게 되는지 봐줘",
+   "business:snc-erp"
+  ],
+  [
+   "이번 달 기간 마감 오픈 닫는 순서 알려줘",
+   "business:snc-erp"
+  ],
+  [
+   "창고간 재고 이동 처리 도와줘",
+   "business:snc-erp"
+  ],
+  [
+   "원가센터 마스터 정리한 거 반영해줘",
+   "business:snc-erp"
+  ],
+  [
+   "법인간 내부거래 대사 돌려줘",
+   "business:snc-erp"
+  ],
+  [
+   "선급금 정산 전표 올려야 하는데",
+   "business:snc-erp"
+  ],
+  [
+   "BOM 변경 후 MRP 다시 돌려줘야 돼",
+   "business:snc-erp"
+  ],
+  [
+   "통화 환산 평가 전표 확인해줘",
+   "business:snc-erp"
+  ],
+  [
+   "거래명세서 기준으로 매입 대사 맞춰줘",
+   "business:snc-erp"
+  ],
+  [
+   "출고 후 매출 인식 전표 자동으로 안 나오는 이유 봐줘",
+   "business:snc-erp"
+  ],
+  [
+   "외주 가공비 발주부터 입고까지 흐름 점검해줘",
+   "business:snc-erp"
+  ],
+  [
+   "코스트 롤업 돌린 뒤 표준원가 확인해줘",
+   "business:snc-erp"
+  ],
+  [
+   "세금계산서 연동 인터페이스 오류 건 확인해줘",
+   "business:snc-erp"
+  ],
+  [
+   "VMI 재고 정산 처리 방법 알려줘",
+   "business:snc-erp"
+  ],
+  [
+   "지난 분기 매출이 왜 떨어졌는지 분석해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "이탈 고객 특징 좀 뽑아줄 수 있어?",
+   "business:snc-analysis"
+  ],
+  [
+   "캠페인 전환율 A/B 결과 유의한지 봐줘",
+   "business:snc-analysis"
+  ],
+  [
+   "NPS 설문 응답 분석해서 핵심 인사이트 정리해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "코호트별 리텐션 곡선 그려서 비교해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "다음 달 수요 예측 모델 만들어줘",
+   "business:snc-analysis"
+  ],
+  [
+   "광고비와 매출 상관관계 있는지 확인해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "고객 세그먼트 나눠서 특성 보여줘",
+   "business:snc-analysis"
+  ],
+  [
+   "불량률 추이 분석해서 개선 방향 제안해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "신규 가입자 퍼널에서 어디서 가장 많이 빠지는지 알고 싶어",
+   "business:snc-analysis"
+  ],
+  [
+   "요금제 변경 실험 결과 해석 도와줘",
+   "business:snc-analysis"
+  ],
+  [
+   "KPI 달성률 추이 정리해서 시사점 알려줘",
+   "business:snc-analysis"
+  ],
+  [
+   "계절성 반영해서 판매량 트렌드 봐줘",
+   "business:snc-analysis"
+  ],
+  [
+   "재구매율 높은 고객군이 누구인지 찾아줘",
+   "business:snc-analysis"
+  ],
+  [
+   "설문조사 자유응답 키워드 분석 부탁",
+   "business:snc-analysis"
+  ],
+  [
+   "이번 프로모션 효과가 있었는지 비교 분석해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "지역별 매출 편차 원인 좀 봐줬으면 좋겠는데",
+   "business:snc-analysis"
+  ],
+  [
+   "리드타임 분포 이상치 확인하고 해석해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "LTV 계산해서 고객군별로 비교해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "분석 요청인데, 앱 DAU 감소 원인 가설 세워줘",
+   "business:snc-analysis"
+  ],
+  [
+   "생산성 지표랑 야근 시간 관계 분석해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "리포트에 쓴 결론 근거가 약한 것 같은데 재검토해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "회귀분석으로 가격 탄력성 추정해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "고객 불만 유형별 비중이랑 변화 추이 봐줘",
+   "business:snc-analysis"
+  ],
+  [
+   "가입 후 7일 내 활성화 여부 예측에 영향 큰 요인이 뭐야",
+   "business:snc-analysis"
+  ],
+  [
+   "채널별 CAC 비교해서 어디에 예산 늘릴지 의견 줘",
+   "business:snc-analysis"
+  ],
+  [
+   "월별 불량 데이터 보고 이상 패턴 있는지 분석",
+   "business:snc-analysis"
+  ],
+  [
+   "실험군 대조군 샘플 크기 충분한지 검토해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "구독 해지 사유 분석 결과 요약해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "매출 구성에서 상위 20% 고객 기여도 계산해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "CS 문의량 예측해서 인력 계획에 쓰고 싶어",
+   "business:snc-analysis"
+  ],
+  [
+   "품질 설문 점수와 재구매 간 연관 분석해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "영업 파이프라인 전환율 병목이 어딘지 알려줘",
+   "business:snc-analysis"
+  ],
+  [
+   "분석 쪽 결과물 두 번째 눈으로 검증 부탁",
+   "business:snc-analysis"
+  ],
+  [
+   "제품별 마진 추세 보고 향후 전망 알려줘",
+   "business:snc-analysis"
+  ],
+  [
+   "이벤트 참여 고객이랑 비참여 고객 행동 차이 분석해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "시장 점유율 변화 원인 가설 몇 개 세워서 검증해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "KPI 대시보드 숫자 해석해서 임원 보고용 결론 써줘",
+   "business:snc-analysis"
+  ],
+  [
+   "고객 만족도 점수 하락 구간 어디부터인지 분석해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "오늘 TBM 안건 정리해줘",
+   "business:snc-esh"
+  ],
+  [
+   "밀폐공간 작업 전 산소농도 체크 절차 알려줘",
+   "business:snc-esh"
+  ],
+  [
+   "아차사고 보고서 양식에 맞춰 써줘",
+   "business:snc-esh"
+  ],
+  [
+   "MSDS에서 이 용제 취급 주의사항 뽑아줘",
+   "business:snc-esh"
+  ],
+  [
+   "위험성평가 이번 분기 갱신 준비해야 해",
+   "business:snc-esh"
+  ],
+  [
+   "보호구 지급 대장 정리해줘",
+   "business:snc-esh"
+  ],
+  [
+   "작업자 추락 사고 조사 보고서 초안 부탁",
+   "business:snc-esh"
+  ],
+  [
+   "폐기물 배출 신고 기한 점검해줘",
+   "business:snc-esh"
+  ],
+  [
+   "대기오염물질 배출량 월간 집계해줘",
+   "business:snc-esh"
+  ],
+  [
+   "중대재해처벌법 관련해서 우리 의무 사항 정리해줘",
+   "business:snc-esh"
+  ],
+  [
+   "지게차 안전 점검표 새로 만들어줘",
+   "business:snc-esh"
+  ],
+  [
+   "정전 작업 LOTO 절차서 검토해줘",
+   "business:snc-esh"
+  ],
+  [
+   "작업환경측정 결과 기준 초과 항목 봐줘",
+   "business:snc-esh"
+  ],
+  [
+   "안전보건 교육 이수 현황 확인해줘",
+   "business:snc-esh"
+  ],
+  [
+   "고소작업 전 안전대 체결 확인 항목 만들어줘",
+   "business:snc-esh"
+  ],
+  [
+   "화학물질 보관 시 혼재금지 규정 확인해줘",
+   "business:snc-esh"
+  ],
+  [
+   "로그 캐시에서 app-2024-11.log 키 만료시간 바꿔줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "캐시 TTL 1시간으로 줄여줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "nginx access 로그 캐시 항목 지워줘, 원본 로그는 남기고",
+   "business:snc-log-cache"
+  ],
+  [
+   "캐시 키가 로그 파일명 기준으로 잡혀 있는지 확인해줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "오래된 로그 캐시 엔트리 정리해줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "소스별로 캐시된 로그 목록 보여줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "batch 서버 로그 캐시만 날려줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "로그 캐시 만료된 것들 일괄 삭제해줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "error.log 캐시 갱신되게 TTL 새로 설정해줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "캐시 지워도 원본 파일은 안 건드리지?",
+   "business:snc-log-cache"
+  ],
+  [
+   "특정 날짜 로그 파일 캐시 무효화해줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "로그 캐시에서 payment 소스 항목 TTL 늘려줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "캐시된 로그 중 만료 임박한 것 알려줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "로그 캐시 키 네이밍 규칙 어떻게 돼 있어?",
+   "business:snc-log-cache"
+  ],
+  [
+   "audit.log 캐시 엔트리만 제거해줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "로그캐시 전체 비워줘, 원본 로그는 그대로 두고",
+   "business:snc-log-cache"
+  ],
+  [
+   "로그 캐시 항목별 남은 유효시간 보여줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "D1부터 D5까지 이번 과제 처음부터 끝까지 방법론대로 진행해줘",
+   "business:snc-methodology"
+  ],
+  [
+   "SNC 방법론 전 과정을 이 기능에 적용해서 돌려보자",
+   "business:snc-methodology"
+  ],
+  [
+   "요구사항 명세 EARS 형식으로 써주고 인수 기준도 같이 정리해줘",
+   "business:snc-methodology-spec"
+  ],
+  [
+   "G1 통과할 수 있게 스펙 문서 다듬어줘",
+   "business:snc-methodology-spec"
+  ],
+  [
+   "설계 대안 두세 개 비교해서 G3 판단 자료 만들어줘",
+   "business:snc-methodology-design"
+  ],
+  [
+   "구조 후보 몇 가지 놓고 장단점 따져보자, 설계 단계야",
+   "business:snc-methodology-design"
+  ],
+  [
+   "하니스 먼저 깔고 기능 하나씩 구현해 나가자",
+   "business:snc-methodology-build"
+  ],
+  [
+   "방금 고친 부분만 빠르게 다시 돌려봐줘, 빌드 단계 재실행",
+   "business:snc-methodology-build"
+  ],
+  [
+   "구현한 사람 말고 다른 눈으로 독립 리뷰 받고 싶어",
+   "business:snc-methodology-review"
+  ],
+  [
+   "작성자와 분리된 검토를 진행해줘, 방법론 리뷰 단계야",
+   "business:snc-methodology-review"
+  ],
+  [
+   "G6 위해 증거랑 추적성 매트릭스 정리해줘",
+   "business:snc-methodology-proof"
+  ],
+  [
+   "현재 동작이랑 기대 동작, 유지할 동작 먼저 합의하고 수정하자",
+   "business:snc-methodology-bugfix"
+  ],
+  [
+   "버그 고치기 전에 지켜야 할 기존 동작부터 정해줘",
+   "business:snc-methodology-bugfix"
+  ],
+  [
+   "이번 사이클 회고 진행하자",
+   "business:snc-methodology-retro"
+  ],
+  [
+   "방법론 회고 정리해줘, 잘한 점이랑 개선점",
+   "business:snc-methodology-retro"
+  ],
+  [
+   "서윤님, 다음 분기 로드맵 초안 정리해주세요",
+   "employee:snc-staff-planning"
+  ],
+  [
+   "서윤 씨 킥오프 아젠다 짜주실 수 있나요",
+   "employee:snc-staff-planning"
+  ],
+  [
+   "도윤님 이 API 구현 좀 맡아주세요",
+   "employee:snc-staff-development"
+  ],
+  [
+   "도윤아 결제 화면 만들어줄 수 있어?",
+   "employee:snc-staff-development"
+  ],
+  [
+   "도윤 씨, 신규 배치 개발 부탁드려요",
+   "employee:snc-staff-development"
+  ],
+  [
+   "민서님 회귀 테스트 돌려주세요",
+   "employee:snc-staff-testing"
+  ],
+  [
+   "민서야 이번 릴리즈 테스트 케이스 확인해줄래?",
+   "employee:snc-staff-testing"
+  ],
+  [
+   "민서 씨 QA 시나리오 점검 좀 부탁해요",
+   "employee:snc-staff-testing"
+  ],
+  [
+   "지후님 이번 주 배포 일정 조율해주세요",
+   "employee:snc-staff-operations"
+  ],
+  [
+   "지후야 서버 점검 공지 올려줄래?",
+   "employee:snc-staff-operations"
+  ],
+  [
+   "지후 씨 운영 인수인계 문서 정리 부탁드려요",
+   "employee:snc-staff-operations"
+  ],
+  [
+   "하린님 이번 달 안전점검 결과 정리해주세요",
+   "employee:snc-staff-esh"
+  ],
+  [
+   "하린아 위험성평가 표 업데이트 좀 해줄래?",
+   "employee:snc-staff-esh"
+  ],
+  [
+   "하린 씨 폐기물 처리 현황 확인 부탁드려요",
+   "employee:snc-staff-esh"
+  ],
+  [
+   "유진님 이번 달 전표 마감 확인해주세요",
+   "employee:snc-staff-erp"
+  ],
+  [
+   "유진아 거래처 마스터 반영해줄래?",
+   "employee:snc-staff-erp"
+  ],
+  [
+   "유진 씨 재고 대사 좀 봐주실 수 있나요",
+   "employee:snc-staff-erp"
+  ],
+  [
+   "시우님 검증 증거 자료 모아주세요",
+   "employee:snc-staff-evidence"
+  ],
+  [
+   "시우야 추적성 매트릭스 정리해줄래?",
+   "employee:snc-staff-evidence"
+  ],
+  [
+   "시우 씨 감사 대응용 근거 문서 확인 부탁드려요",
+   "employee:snc-staff-evidence"
+  ],
+  [
+   "가온님 지금 알람 상황 확인해주세요",
+   "employee:snc-staff-monitoring"
+  ],
+  [
+   "가온아 어제 장애 원인 좀 봐줄래?",
+   "employee:snc-staff-monitoring"
+  ],
+  [
+   "가온 씨 응답시간 추이 확인 부탁드려요",
+   "employee:snc-staff-monitoring"
+  ],
+  [
+   "하은님 이탈률 분석 부탁드립니다",
+   "employee:snc-staff-analysis"
+  ],
+  [
+   "하은아 지난달 매출 추이 봐줄래?",
+   "employee:snc-staff-analysis"
+  ],
+  [
+   "하은 씨 설문 결과 분석 좀 해주세요",
+   "employee:snc-staff-analysis"
+  ],
+  [
+   "유진님은 발주 건 상태 좀 알려주세요",
+   "employee:snc-staff-erp"
+  ],
+  [
+   "가온아 이번 주 온콜 알람 패턴 정리해줘",
+   "employee:snc-staff-monitoring"
+  ],
+  [
+   "도윤님 로그인 폼 검증 로직 추가 부탁해요",
+   "employee:snc-staff-development"
+  ],
+  [
+   "독립 검증 프로젝트에서 이번 릴리즈 검증 항목 정리해줘",
+   "project:snc-project-product"
+  ],
+  [
+   "제품 개발·독립 검증 과제 이번 주 진행 상황 알려줘",
+   "project:snc-project-product"
+  ],
+  [
+   "독립 검증 프로젝트 다음 마일스톤 뭐였지?",
+   "project:snc-project-product"
+  ],
+  [
+   "ERP 연계 변경·대사 프로젝트 이번 달 대사 이슈 올려줘",
+   "project:snc-project-erp"
+  ],
+  [
+   "연계 변경 과제 진행 상황 정리해줘",
+   "project:snc-project-erp"
+  ],
+  [
+   "ERP 연계 변경 프로젝트 일정 확인 부탁",
+   "project:snc-project-erp"
+  ],
+  [
+   "ESH 업무 개선 프로젝트 이번 분기 목표 정리해줘",
+   "project:snc-project-esh"
+  ],
+  [
+   "통제 검증 과제 현황 보고서 만들어줘",
+   "project:snc-project-esh"
+  ],
+  [
+   "ESH 업무 개선·통제 검증 프로젝트 위험 요소 알려줘",
+   "project:snc-project-esh"
+  ],
+  [
+   "데이터·업무 분석 프로젝트 다음 분석 주제 뭐야?",
+   "project:snc-project-analysis"
+  ],
+  [
+   "데이터 업무 분석 과제 산출물 현황 정리해줘",
+   "project:snc-project-analysis"
+  ],
+  [
+   "데이터·업무 분석 프로젝트에 이번 요청 올려줘",
+   "project:snc-project-analysis"
+  ],
+  [
+   "서비스 모니터링·장애 개선 프로젝트 이번 주 개선 항목 정리해줘",
+   "project:snc-project-monitoring"
+  ],
+  [
+   "장애 개선 과제 진행 상황 알려줘",
+   "project:snc-project-monitoring"
+  ],
+  [
+   "서비스 모니터링 장애 개선 프로젝트 회고 일정 잡아줘",
+   "project:snc-project-monitoring"
+  ],
+  [
+   "SNC 방법론 개발 과제 이번 주 할 일 정리해줘",
+   "project:snc-project-methodology"
+  ],
+  [
+   "SNC 방법론 프로젝트 진행 현황 알려줘",
+   "project:snc-project-methodology"
+  ],
+  [
+   "방법론 개발 과제 마일스톤 확인해줘",
+   "project:snc-project-methodology"
+  ],
+  [
+   "오늘 회의 3시로 옮겨졌어요",
+   null
+  ],
+  [
+   "하린님 오늘 연차래요",
+   null
+  ],
+  [
+   "도윤님이 만든 화면 예쁘네요",
+   null
+  ],
+  [
+   "TTL이 뭐의 약자였죠?",
+   null
+  ],
+  [
+   "GR/IR이 뭐였더라 용어 설명만 해줘",
+   null
+  ],
+  [
+   "서울 오늘 날씨 어때요",
+   null
+  ],
+  [
+   "대한민국 수도가 어디지",
+   null
+  ],
+  [
+   "회의실 어디 잡혀 있어요?",
+   null
+  ],
+  [
+   "주말 잘 보내셨어요",
+   null
+  ],
+  [
+   "프린터 용지 없네요 총무팀에 말해주세요",
+   null
+  ],
+  [
+   "금요일 회식 장소 투표해요",
+   null
+  ],
+  [
+   "유진님이 담당하는 업무가 뭐였죠",
+   null
+  ],
+  [
+   "이번 프로젝트 일정 좀 알려줘",
+   null
+  ],
+  [
+   "새로 오신 분 자리 어디예요",
+   null
+  ],
+  [
+   "MSDS가 무슨 약자야?",
+   null
+  ],
+  [
+   "Kubernetes는 누가 만들었어?",
+   null
+  ],
+  [
+   "오늘 주차 자리 있나요",
+   null
+  ],
+  [
+   "코드 리뷰랑 테스트 둘 다 똑같이 급한데 같이 해줘",
+   null
+  ],
+  [
+   "알림 임계치 조정이랑 새 화면 개발 동시에 해줘",
+   null
+  ],
+  [
+   "시우님이 정리한 문서 어제 봤어요",
+   null
+  ],
+  [
+   "민서님 지금 자리에 계세요?",
+   null
+  ],
+  [
+   "반차 쓰고 싶은데 어떻게 신청하나요",
+   null
+  ],
+  [
+   "커피 한잔 하실래요",
+   null
+  ],
+  [
+   "WiFi 비밀번호 뭐였죠",
+   null
+  ],
+  [
+   "환율 오르면 수출 기업에 유리한 건가요?",
+   null
+  ],
+  [
+   "리팩터링이라는 말은 어디서 나온 거야",
+   null
+  ],
+  [
+   "p99가 무슨 뜻이에요",
+   null
+  ],
+  [
+   "내일 비 온다던데 우산 챙기세요",
+   null
+  ],
+  [
+   "서윤님 생일이 언제예요",
+   null
+  ],
+  [
+   "전표가 뭔지 쉽게 설명해줘",
+   null
+  ],
+  [
+   "엘리베이터 점검 중이래요",
+   null
+  ],
+  [
+   "아 오타났다 ㅋㅋ",
+   null
+  ],
+  [
+   "회의록 누가 쓰기로 했죠?",
+   null
+  ],
+  [
+   "세계에서 가장 높은 산이 뭐지",
+   null
+  ],
+  [
+   "버그와 결함의 차이가 뭐예요?",
+   null
+  ],
+  [
+   "이번 주 야근 하는 사람 있나요",
+   null
+  ],
+  [
+   "화상회의 링크 다시 보내주세요",
+   null
+  ]
+ ]
+}
