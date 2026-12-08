@@ -13,8 +13,9 @@ import { readConsoleImages } from "./console-images.mjs";
 const defaultProfile = {
   baseUrl: "", model: "", wire_api: "responses", timeoutSeconds: 90, maxOutputTokens: 32768,
   temperature: null, keyRef: null, maxRequestsPerMinute: 60, maxAttempts: 10, retryDelaySeconds: 120,
-  quality: defaultQualityMode, reviewModel: "",
+  quality: defaultQualityMode, reviewModel: "", reasoningEffort: "",
 };
+export const reasoningEfforts = ["", "minimal", "low", "medium", "high", "xhigh"];
 const validText = (value, max) => typeof value === "string" && value.trim() && value.length <= max && !value.includes("\0");
 const uuid = value => typeof value === "string" && /^[a-f0-9-]{36}$/u.test(value);
 const hash = value => createHash("sha256").update(value).digest("hex");
@@ -200,11 +201,13 @@ function validateProfile(data) {
     typeof data.apiKey === "string" && data.apiKey.length <= 4096 && !/[^\x21-\x7e]/u.test(data.apiKey) &&
     typeof data.clearKey === "boolean" && !(data.apiKey && data.clearKey) &&
     (data.quality === undefined || qualityModes.includes(data.quality)) &&
-    (data.reviewModel === undefined || data.reviewModel === "" || validText(data.reviewModel, 160)), "CONSOLE_INVALID_PROFILE");
+    (data.reviewModel === undefined || data.reviewModel === "" || validText(data.reviewModel, 160)) &&
+    (data.reasoningEffort === undefined || reasoningEfforts.includes(data.reasoningEffort)), "CONSOLE_INVALID_PROFILE");
   return { baseUrl: providerUrl(data.baseUrl.trim()), model: data.model.trim(), wire_api: data.wire_api,
     timeoutSeconds: data.timeoutSeconds, maxOutputTokens: data.maxOutputTokens, temperature: data.temperature,
     maxRequestsPerMinute: data.maxRequestsPerMinute, maxAttempts: data.maxAttempts,
-    retryDelaySeconds: data.retryDelaySeconds, quality: data.quality ?? defaultQualityMode, reviewModel: (data.reviewModel ?? "").trim() };
+    retryDelaySeconds: data.retryDelaySeconds, quality: data.quality ?? defaultQualityMode, reviewModel: (data.reviewModel ?? "").trim(),
+    reasoningEffort: data.reasoningEffort ?? "" };
 }
 
 export function defaultConsoleDirectory(bank) {
@@ -723,7 +726,7 @@ export async function createLocalCommandConsole({ directory, workspace, operatio
       return localProvider
         ? localProvider.request({ messages: list, signal: controller.signal, stream: Boolean(stream) })
         : providerRequest(["ANALYZING_REQUIREMENTS", "REVIEWING"].includes(phase) ? reviewTarget : settings, key,
-          { messages: list, fetcher, signal: controller.signal, ...rate, ...dispatchEvidence, onText });
+          { messages: list, fetcher, signal: controller.signal, ...rate, ...dispatchEvidence, onText, cacheKey: "snc-console-" + current.id });
     };
     const sendRequest = runQualityPipeline({
       messages, mode: qualityMode, call: callModel,
