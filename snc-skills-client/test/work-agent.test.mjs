@@ -508,3 +508,37 @@ test('when the conversation is too long for the model, fewer steps are kept and 
   assert.equal(state.status, 'COMPLETED', state.error);
   assert.ok(seen[11].length < seen[10].length, `${seen[11].length} < ${seen[10].length}`);
 });
+
+test('a script from an answer runs in the work folder: safe lines at once, changes after approval, harmful never', async t => {
+  const {scriptPolicy, scriptRunner} = await import('../work-agent.mjs');
+  assert.deepEqual(scriptPolicy('# list\nls -la\necho done', false), {allowed: true});
+  assert.equal(scriptPolicy('touch a.txt', false).approval, true);
+  // A script that only reads runs at once, also with pipes, $(…), variables and loops, in bash or PowerShell.
+  for (const script of ['find . -name "*.txt" | sort\ncount=$(find . -name "*.txt" | wc -l)\necho "총 $count"', 'for f in *.txt; do wc -l "$f"; done',
+    'Get-ChildItem -Recurse -Filter *.txt | Select-Object FullName\n$count = (Get-ChildItem -Recurse -Filter *.txt | Measure-Object).Count\nWrite-Output "총 $count"'])
+    assert.deepEqual(scriptPolicy(script, false), {allowed: true}, script);
+  // Writing, deleting, installing, downloading or redirecting into a file asks first.
+  for (const script of ['find . -name "*.log" -delete', 'echo hi > a.txt', 'Get-ChildItem *.tmp | Remove-Item', 'npm install lodash', 'ls | xargs rm', 'sed -i s/a/b/ f', '(Remove-Item x)'])
+    assert.equal(scriptPolicy(script, false).approval, true, script);
+  assert.equal(scriptPolicy('ls\nsudo rm -rf /x', true).allowed, false);
+  assert.equal(scriptRunner('powershell', 'win32').run('s.ps1')[0], 'powershell.exe');
+  assert.equal(scriptRunner('cmd', 'linux').error !== undefined, true);
+  assert.equal(scriptRunner('bash', 'linux').run('s.sh')[0], 'bash');
+  if (process.platform === 'win32') return;
+  const root = await folder(t);
+  const agent = createWorkAgent({directory: await folder(t), folderOf: async () => root, browser: async () => ({}), browserAgent: null});
+  const safe = agent.start({sessionId: 'sc1', goal: '스크립트', mode: 'script', script: 'echo 안녕\nls', language: 'bash', connection: async () => null});
+  const done = await finish(agent, safe.id);
+  assert.equal(done.status, 'COMPLETED', done.error);
+  assert.equal(done.result, 'pass');
+  assert.match(done.summary, /안녕/u);
+  const asked = agent.start({sessionId: 'sc2', goal: '스크립트', mode: 'script', script: 'printf hi > made.txt', language: 'sh', connection: async () => null});
+  for (let index = 0; index < 100 && !agent.status({id: asked.id}).pending; index++) await delay(20);
+  assert.equal(agent.status({id: asked.id}).pending.kind, 'script');
+  agent.approve({id: asked.id, decision: 'once'});
+  assert.equal((await finish(agent, asked.id)).result, 'pass');
+  assert.equal(await readFile(path.join(root, 'made.txt'), 'utf8'), 'hi');
+  const failing = agent.start({sessionId: 'sc3', goal: '스크립트', mode: 'script', script: 'ls no-such-dir', language: 'bash', connection: async () => null});
+  assert.equal((await finish(agent, failing.id)).result, 'fail');
+  assert.throws(() => agent.start({sessionId: 'sc4', goal: 'x', mode: 'script', script: 'ls', language: 'python', connection: async () => null}), /스크립트/u);
+});

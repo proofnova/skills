@@ -15,7 +15,7 @@ import {fileURLToPath} from 'node:url';
 import {objects} from './browser-agent.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const limits = {task: {steps: 50, minutes: 40}, goal: {steps: 150, minutes: 120}};
+const limits = {task: {steps: 50, minutes: 40}, goal: {steps: 150, minutes: 120}, script: {steps: 1, minutes: 30}};
 const keep = 8;
 const skipDirs = new Set(['.git','node_modules','.venv','venv','__pycache__','dist','build','.next','.nuxt','coverage','target',
   '.idea','.vscode','.gradle','out','.cache','.turbo','.pytest_cache','.mypy_cache','.svelte-kit','bower_components','test-results',
@@ -458,6 +458,47 @@ export function commandPolicy(command, trusted) {
   return {allowed: false, approval: true};
 }
 
+// A script an answer gave (```bash, ```powershell, ```cmd): how to run it on this computer, or why it cannot run.
+export const scriptShells = /^(?:bash|sh|shell|zsh|powershell|pwsh|ps1|ps|cmd|bat|batch)$/iu;
+export function scriptRunner(language, platform = process.platform) {
+  const kind = /^(?:powershell|pwsh|ps1|ps)$/iu.test(language) ? 'powershell' : /^(?:cmd|bat|batch)$/iu.test(language) ? 'cmd' : 'sh';
+  if (kind === 'powershell') return platform === 'win32'
+    ? {kind, extension: '.ps1', run: file => ['powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file]]}
+    : {kind, extension: '.ps1', run: file => ['pwsh', ['-NoProfile', '-NonInteractive', '-File', file]]};
+  if (kind === 'cmd') return platform === 'win32'
+    ? {kind, extension: '.cmd', run: file => ['cmd.exe', ['/d', '/c', file]]}
+    : {kind, error: 'cmd 스크립트는 Windows에서만 실행합니다.'};
+  // On Windows a shell script runs in Git Bash (bash on PATH) when it is installed.
+  return {kind, extension: '.sh', run: file => ['bash', [file]]};
+}
+// A script line that only reads (listing, searching, counting, printing; pipes, && and $(…) between such commands,
+// variables, loops) in bash or PowerShell. Anything that writes, moves, deletes, installs, downloads or redirects
+// into a file is not.
+const scriptWrites = /(?:^|[\s;|&({])(?:Remove-Item|Set-Content|Add-Content|Out-File|New-Item|Move-Item|Copy-Item|Rename-Item|Clear-Content|Set-Item|Start-Process|Stop-Process|Invoke-\w+|iex|Restart-\w+|rm|rmdir|del|erase|rd|mv|cp|move|copy|ren|rename|mkdir|md|touch|chmod|chown|ln|truncate|tee|curl|wget|scp|ssh|kill|pkill|npm\s+(?:i|install|ci|uninstall|publish)|pnpm\s+(?:add|install)|yarn\s+add|pip3?\s+install|git\s+(?:commit|push|pull|reset|checkout|clean|merge|rebase|stash|rm|mv))(?=\s|$|;|\))|>{1,2}(?!&\d)|`|\bsed\s+-i\b|-delete\b|-exec\b|\bxargs\s+(?!(?:wc|cat|grep|head|tail|ls)\b)/iu;
+const readOnlyStatement = /^(?:if|then|else|elif|fi|for|do|done|while|until|case|esac|in|\{|\}|\(|\)|\[\[?|test|true|false|exit(?:\s+\d+)?|set\s+-[euxo]+|foreach|return|param|break|continue)(?:\s|$|\()/iu;
+const readOnlyTool = /^(?:printf|sort|uniq|wc|head|tail|cut|awk|sed\s+-n|tr|basename|dirname|date|realpath|readlink|find|ls|cat|grep|echo|xargs|du|df|stat|file|tree|pwd|env|printenv|whoami|hostname|uname|node\s+-[ep]\b|python3?\s+-c\b|Get-\w+|Measure-Object|Select-Object|Select-String|Where-Object|Sort-Object|Group-Object|Format-(?:Table|List|Wide)|Test-Path|Write-(?:Output|Host)|Out-String|Out-Host|ConvertTo-Json|ConvertFrom-Json|ForEach-Object|Resolve-Path|Split-Path|Join-Path|Compare-Object|\$[\w:.]+|"|')/iu;
+export function readOnlyLine(line) {
+  if (scriptWrites.test(line)) return false;
+  const inner = [...line.matchAll(/\$\(([^()]*)\)/gu)].map(match => match[1]);
+  const outer = line.replace(/\$\(([^()]*)\)/gu, 'X');
+  return [outer, ...inner].every(part => part.split(/\|\||&&|\||;/u).map(segment => segment.trim()).filter(Boolean).every(segment => {
+    const command = segment.replace(/^(?:[A-Za-z_]\w*=\S*\s*)+/u, '').replace(/^\$[\w:]+\s*[+-]?=\s*/u, '').replace(/^[{(]*\s*/u, '').trim();
+    return !command || command === 'X' || readOnlyStatement.test(command) || safeCommand.test(command) || readOnlyTool.test(command);
+  }));
+}
+/** The script's lines checked like the agent's commands: harmful ones never run; one that only reads runs at once;
+ * anything else asks first. */
+export function scriptPolicy(script, trusted) {
+  const lines = String(script ?? '').split(/\r?\n/u).map(line => line.trim()).filter(line => line && !/^(?:#|::|rem\s|REM\s)/u.test(line));
+  if (!lines.length) return {allowed: false, reason: '실행할 명령이 없습니다.'};
+  for (const line of lines) {
+    const policy = commandPolicy(line.replace(/^\$\s+/u, ''), trusted);
+    if (!policy.allowed && !policy.approval) return policy;
+  }
+  if (trusted) return {allowed: true};
+  return lines.every(line => readOnlyLine(line.replace(/^\$\s+/u, ''))) ? {allowed: true} : {allowed: false, approval: true};
+}
+
 // The whole process group, even when the shell itself already exited (a command left running with &).
 function killTree(child) {
   if (!child.pid) return;
@@ -832,6 +873,54 @@ export function createWorkAgent({directory, account = () => '', browser, browser
     return {met: true, missing: ''};
   }
 
+  // A script from an answer, run as given in the work folder (no model): approval as for the agent's commands, its
+  // output and exit code as the result.
+  async function runScript(run) {
+    const entry = {step: 1, action: 'run', label: `스크립트 실행 · ${run.language}`, started: Date.now()};
+    let scratch;
+    try {
+      const root = await folderOf(run.sessionId);
+      if (!root) throw new Error('먼저 작업 폴더를 선택하세요. (프롬프트의 폴더 버튼)');
+      run.folder = root;
+      const runner = scriptRunner(run.language);
+      if (runner.error) throw new Error(runner.error);
+      const policy = scriptPolicy(run.script, trusted.has(run.sessionId));
+      if (!policy.allowed && !policy.approval) throw new Error(policy.reason);
+      if (!policy.allowed) {
+        const decision = await waitApproval(run, {kind: 'script', command: run.script});
+        if (decision === 'always') trusted.add(run.sessionId);
+        if (decision === 'deny') { run.status = 'COMPLETED'; run.result = 'info'; run.summary = '스크립트를 실행하지 않았습니다 (사용자가 허용하지 않음).'; return; }
+      }
+      if (run.controller.signal.aborted) { run.status = 'STOPPED'; return; }
+      run.phase = 'ACTING';
+      run.steps.push(entry);
+      scratch = await mkdtemp(path.join(os.tmpdir(), 'snc-script-'));
+      const file = path.join(scratch, 'script' + runner.extension);
+      // PowerShell reads a script with a byte order mark as UTF-8 (Korean text stays intact on Windows).
+      await writeFile(file, (runner.kind === 'powershell' ? '\ufeff' : '') + run.script.replace(/\r?\n/gu, runner.kind === 'sh' ? '\n' : '\r\n'));
+      const [program, args] = runner.run(file);
+      const result = await runProcess(program, args, {cwd: root, signal: run.controller.signal, timeout: 15 * 60 * 1000,
+        env: commandEnvironment(), onOutput: text => { run.live = text; }});
+      const missing = result.error && /ENOENT/u.test(result.error) ? ` (${program}을(를) 찾지 못했습니다${runner.kind === 'sh' && process.platform === 'win32' ? '. Git Bash를 설치하거나 PowerShell 스크립트로 요청하세요' : ''})` : '';
+      entry.output = `종료 코드 ${result.code ?? '없음'}${result.timedOut ? ' (시간 초과로 중단)' : ''}${missing} · ${result.seconds}초\n${result.output || '(출력 없음)'}`;
+      entry.ok = result.code === 0;
+      entry.seconds = result.seconds;
+      run.result = result.code === 0 ? 'pass' : 'fail';
+      run.summary = `${result.code === 0 ? '스크립트를 실행했습니다' : '스크립트가 실패했습니다'} (종료 코드 ${result.code ?? '없음'}${missing}).\n\n\`\`\`text\n${clip(result.output || '(출력 없음)', 4000, 2000)}\n\`\`\``;
+      run.status = run.controller.signal.aborted ? 'STOPPED' : 'COMPLETED';
+    } catch (error) {
+      run.status = 'FAILED';
+      run.error = error.message;
+    } finally {
+      if (scratch) await rm(scratch, {recursive: true, force: true}).catch(() => {});
+      run.phase = null;
+      run.pending = null;
+      run.live = '';
+      run.finished = Date.now();
+      await persist(run).catch(() => {});
+    }
+  }
+
   async function loop(run) {
     const trail = [];
     try {
@@ -1018,14 +1107,17 @@ export function createWorkAgent({directory, account = () => '', browser, browser
   const history_ = async sessionId => (await history()).filter(item => item.sessionId === sessionId);
 
   return {
-    start({sessionId, goal, mode = 'task', context = '', connection}) {
+    start({sessionId, goal, mode = 'task', context = '', connection, script, language}) {
       if (typeof sessionId !== 'string' || !/^[A-Za-z0-9-]{1,80}$/u.test(sessionId)) throw new Error('세션을 확인하세요.');
       if (typeof goal !== 'string' || !goal.trim() || goal.length > 8000) throw new Error('작업 내용을 확인하세요.');
+      if (mode === 'script' && (typeof script !== 'string' || !script.trim() || script.length > 20000 || !scriptShells.test(String(language ?? ''))))
+        throw new Error('실행할 스크립트를 확인하세요.');
       if (![...Object.keys(limits)].includes(mode)) throw new Error('작업 방식을 확인하세요.');
       if ([...runs.values()].some(run => run.status === 'RUNNING' && run.sessionId === sessionId)) throw new Error('이 세션에서 다른 작업이 진행 중입니다.');
       for (const [id, run] of runs) if (run.finished && Date.now() - run.finished > 30 * 60 * 1000) runs.delete(id);
       const id = randomUUID();
       const run = {id, sessionId, mode, goal: goal.trim(), context: String(context ?? '').slice(0, 6000), connection, status: 'RUNNING', phase: 'READING',
+        ...(mode === 'script' ? {script, language: String(language).toLowerCase()} : {}),
         steps: [], changes: [], plan: [], notes: [], backups: {}, after: {}, servers: [], services: [], controller: new AbortController(), started: Date.now()};
       // The content a file had before this run first changed it, kept so the run can be undone.
       run.keep = async (name, before) => {
@@ -1038,7 +1130,7 @@ export function createWorkAgent({directory, account = () => '', browser, browser
         }
       };
       runs.set(id, run);
-      void loop(run);
+      void (mode === 'script' ? runScript(run) : loop(run));
       return {id};
     },
     status({id}) {

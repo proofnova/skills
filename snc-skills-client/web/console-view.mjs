@@ -1,0 +1,2262 @@
+import {hasIntegrationReference,integrationCompletion,integrationMentions,integrationReference,normalizeIntegrationName} from './integration-reference.mjs';
+import {isMonitoringCommand,runMonitoringCommand} from "./monitoring-command.mjs";
+import {createFileChangesView} from './file-changes-view.mjs';
+import {createBrowserView} from './browser-view.mjs';
+import {browserStartUrl,describeBrowserCommand,needsBrowserAgent,needsWorkBrowser,parseBrowserCommands} from './browser-command.mjs';
+import {aboutFolder,codeBlocks,fileProposals,isRemoval,keyFiles,mentionedPaths,nameFromLine,parseFileCommand,relativeInstruction,relativePath,writtenPaths} from './file-proposals.mjs';
+import {targetBrief,workRequest} from './work-command.mjs';
+
+const labels = { project: "프로젝트", employee: "직원", business: "업무" };
+const imageTypes = ['image/png', 'image/jpeg', 'image/webp'];
+const maxImageBytes = 2 * 1024 * 1024;
+const imageHelp = "PNG, JPG, WebP 이미지를 최대 4개까지 첨부할 수 있습니다. 이미지당 2MB, 합계 4MB입니다.";
+const states = { RUNNING: "응답을 기다리는 중", INCOMPLETE: "응답 일부 수신",
+  FAILED: "요청 실패", UNKNOWN: "응답 미확인", CANCELLED: "요청 취소" };
+const activityLabels = {
+  READING_FILES: "선택한 작업 폴더의 소스를 읽는 중",
+  FILE_PREFLIGHT: "파일 경로와 원본 해시 확인",
+  FILE_RUNNING: "등록된 파일 스크립트 실행 중",
+  FILE_VERIFYING: "변경된 파일 상태와 해시 확인 중",
+  FILE_VERIFIED: "파일 상태와 해시 확인 완료",
+  ANALYZING_REQUIREMENTS: "요구사항 체크리스트 작성 중",
+  DRAFTING: "답변 작성 중",
+  REVIEWING: "요구사항 대비 자체 검토 중",
+  REVISING: "검토 결과를 반영해 다시 작성 중",
+};
+// Short names for the step trail shown while an answer is being prepared.
+const stepNames = {
+  READING_FILES: "소스 읽기", FILE_PREFLIGHT: "파일 확인", FILE_RUNNING: "스크립트 실행", FILE_VERIFYING: "결과 확인",
+  ANALYZING_REQUIREMENTS: "요구사항 정리", DRAFTING: "답변 작성", REVIEWING: "검토", REVISING: "보완",
+};
+const icons = {
+  new: ["M12 5H7a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5", "M10 14l1-4 7-7 3 3-7 7-4 1z"],
+  plus: ["M12 5v14M5 12h14"],
+  send: ["M12 19V5m-6 6 6-6 6 6"],
+  stop: ["M7 7h10v10H7z"],
+  star: ["m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9L12 3z"],
+  copy: ["M8 8h10a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2V8z", "M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"],
+  done: ["m5 12 4 4L19 6"],
+  folder: ["M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"],
+  file: ["M6 3h8l4 4v14H6z", "M14 3v5h4M9 12h6m-6 4h6"],
+  image: ["M4 5h16v14H4z", "m4 16 5-5 4 4 3-3 4 4M15 9h.01"],
+  integration: ["M10 13.5a4 4 0 0 0 5.7 0l3.1-3.1a4 4 0 0 0-5.7-5.7l-1.7 1.7", "M14 10.5a4 4 0 0 0-5.7 0l-3.1 3.1a4 4 0 1 0 5.7 5.7l1.7-1.7"],
+  skill: ["m12 3 2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z"],
+  business: ["M4 8h16v12H4zM9 8V4h6v4M4 13h16"],
+  employee: ["M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2"],
+  project: ["M3 7 12 3l9 4-9 4zM3 12l9 4 9-4M3 17l9 4 9-4"],
+  save: ["M5 3h12l4 4v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z", "M7 3v6h10V3M7 21v-8h10v8"],
+  close: ["m6 6 12 12M18 6 6 18"],
+  right: ["M4 12h15m-6-6 6 6-6 6"],
+  chevron: ["m9 18 6-6-6-6"],
+  trash: ["M3 6h18M9 6V3h6v3M5 6l1 14h12l1-14M10 10v6m4-6v6"],
+};
+const errors = {
+  CONSOLE_PROVIDER_REQUIRED: "설정에서 AI API 연결을 저장하거나 SNC 관리자에게 서버 모델 연결을 요청하세요.",
+  CONSOLE_API_KEY_UNAVAILABLE: "설정에서 AI API 키를 확인하세요.",
+  CONSOLE_INVALID_URL: "http:// 또는 https://로 시작하는 주소를 입력하세요 (아이디·비밀번호·? 없이).",
+  CONSOLE_INVALID_PROFILE: "모델과 설정 범위를 확인하세요.",
+  CONSOLE_BUSY: "다른 요청이 진행 중입니다. 응답을 기다리거나 기존 요청을 취소하세요.",
+  CONSOLE_PRIVATE_FOLDER: "이 폴더는 작업 폴더로 선택할 수 없습니다.",
+  CONSOLE_INVALID_FOLDER: "존재하는 절대 폴더 경로를 입력하세요.",
+  CONSOLE_INVALID_ATTACHMENT: "UTF-8 텍스트 파일을 첨부하세요. 파일당 최대 24KB입니다.",
+  CONSOLE_INVALID_IMAGE: imageHelp,
+  CONSOLE_INVALID_SKILL: "서로 다른 등록 스킬을 최대 4개까지 선택하세요.",
+  CONSOLE_SKILL_UNAVAILABLE: "현재 사용할 수 없는 스킬입니다. 목록에서 다른 스킬을 선택하세요.",
+  STALE_PIECE_CATALOG: "스킬 원본이 등록본과 달라 사용할 수 없습니다. 조각 스킬 목록을 갱신하세요.",
+  CONSOLE_SOURCE_CONTEXT_EMPTY: "선택한 폴더에서 분석할 소스를 읽지 못했습니다. 소스가 있는 폴더를 선택하거나 파일을 직접 첨부하세요.",
+  CONSOLE_CONTEXT_LIMIT: "요청과 첨부가 너무 큽니다. 첨부를 줄이거나 새 세션에서 보내세요.",
+  CONSOLE_SESSION_LIMIT: "이 세션의 요청 한도에 도달했습니다. 새 세션을 만드세요.",
+  CONSOLE_TARGET_CHANGED: "저장한 대상이 현재 목록과 일치하지 않습니다. 새 세션에서 대상을 선택하세요.",
+  COMMAND_TARGET_NOT_FOUND: "지정한 기준에서 대상을 찾을 수 없습니다. 등록 이름이나 ID를 확인하세요.",
+  COMMAND_TARGET_AMBIGUOUS: "같은 이름의 대상이 여러 개 있습니다. ID로 지정하세요.",
+  CONSOLE_INVALID_INPUT: "입력한 이름, 경로 또는 요청을 확인하세요.",
+  CONSOLE_FILE_PATH_DENIED: "작업 폴더 안의 일반 UTF-8 텍스트 파일만 변경할 수 있습니다.",
+  CONSOLE_FILE_ACTION_CONFLICT: "파일의 현재 상태가 요청과 맞지 않습니다. 추가할 파일은 없어야 하고, 변경·삭제할 파일은 있어야 합니다.",
+  CONSOLE_FILE_APPROVAL_EXPIRED: "파일 작업 확인 시간이 지났습니다. 미리보기를 다시 열어주세요.",
+  CONSOLE_FILE_CHANGED: "미리보기 이후 파일이 바뀌었습니다. 현재 상태를 확인한 후 다시 요청하세요.",
+  CONSOLE_FILE_OUTCOME_UNKNOWN: "스크립트 결과를 확정하지 못했습니다. 파일의 현재 상태를 확인하세요.",
+  CONSOLE_FILE_VERIFICATION_FAILED: "스크립트 결과의 파일 상태나 해시가 일치하지 않습니다.",
+  CONSOLE_FILE_ATTACHMENTS_NOT_ALLOWED: "파일 작업은 명령에 적은 경로와 본문으로 처리합니다. 파일·이미지·스킬 첨부를 해제하세요.",
+  CONSOLE_FILE_ADAPTER_UNAVAILABLE: "현재 업무에 등록된 파일 실행 어댑터를 찾을 수 없습니다.",
+  CONSOLE_FILE_COMMAND_FORMAT: "파일 추가 또는 변경은 '파일 변경 경로: 내용', 삭제는 '파일 삭제 경로'로 입력하세요.",
+  ORIGIN_OR_TOKEN_DENIED: "현재 탭에서 대시보드 요청을 인증할 수 없습니다. 주소를 확인하거나 새로고침하세요.",
+  REVISION_CONFLICT: "대상 구성이 바뀌었습니다. 대시보드를 새로고침하세요.",
+  PROVIDER_TIMEOUT: "설정한 시간 안에 응답을 받지 못했습니다. 제공자에서 요청이 처리됐을 수 있습니다.",
+  PROVIDER_REQUEST_LIMIT: "현재 API의 요청 한도 또는 대기 시간이 적용 중입니다.",
+  PROVIDER_HTTP_400: "LLM 서버가 요청 형식이나 설정을 거부했습니다. (HTTP 400)",
+  PROVIDER_HTTP_429: "API 제공자가 요청을 제한했습니다.",
+  PROVIDER_QUOTA_EXHAUSTED: "API 제공자가 할당량 소진을 알렸습니다.",
+  PROVIDER_TLS_CERTIFICATE_ERROR: "API 서버의 HTTPS 인증서를 확인할 수 없습니다. 주소, 인증서 만료일과 운영체제의 CA 신뢰 설정을 확인하세요.",
+  PROVIDER_CONNECTION_OR_RESPONSE_ERROR: "API에 연결하지 못했거나 응답 형식을 읽을 수 없습니다.",
+  PROVIDER_INVALID_MODELS: "이 주소에서 OpenAI 호환 모델 목록을 받지 못했습니다.",
+  PROVIDER_STREAM_INTERRUPTED: "응답 스트림이 끊겼습니다. 받은 부분을 표시합니다.",
+  PROVIDER_STREAM_ERROR: "제공자가 스트림을 중단했습니다.",
+};
+const explain = code => errors[code] ?? (/^PROVIDER_HTTP_\d+$/u.test(code ?? "") ? "API가 HTTP " + code.slice(14) + " 응답을 반환했습니다." : code);
+
+export function createConsoleView({ document, getSnapshot, get, post, onTargetChange=()=>{} }) {
+  const window = document.defaultView;
+  const make = (tag, text, cls) => {
+    const element = document.createElement(tag);
+    if (text) element.textContent = text;
+    if (cls) element.className = cls;
+    return element;
+  };
+  const field = (title, input) => {
+    const wrapper = make("label", title, "console-field");
+    input.setAttribute("aria-label", title);
+    wrapper.append(input);
+    return wrapper;
+  };
+  const input = (type = "text") => Object.assign(make("input"), { type });
+  const call = (action, data = {}) => post("/api/console/" + action, data);
+  // The session's work folder on this PC: chosen from the prompt or in Git 및 파일 변경점, shown next to the
+  // session title and in the session list, and used by Git, file changes and file saving.
+  let sessionFolder = null, sessionFolders = {};
+  const folderName = folder => folder ? folder.split(/[\\/]/u).filter(Boolean).at(-1) ?? folder : "";
+  const fileChanges = createFileChangesView({document,post,onFolder(folder) {
+    sessionFolder = folder;
+    if (current?.id && folder) sessionFolders = { ...sessionFolders, [current.id]: folder };
+    drawFolder();
+  }});
+  const browserView = createBrowserView({document,post});
+  const button = (title, handler, cls = "button secondary") => {
+    const element = make("button", title, cls);
+    element.type = "button";
+    element.addEventListener("click", handler);
+    return element;
+  };
+  const msg = (element, value) => { element.textContent = value ?? ""; };
+  let disposed = false;
+
+  const panel = make("div", "", "console-panel");
+  const sidebar = make("aside", "", "console-sessions");
+  const main = make("section", "", "console-main");
+  const sessionTitle = input();
+  sessionTitle.setAttribute("aria-label", "세션 이름");
+  sessionTitle.maxLength = 100;
+  const transcript = make("div", "", "console-transcript");
+  transcript.setAttribute("aria-label", "대화 내용");
+  const sessionList = make("div", "", "console-session-list");
+  sessionList.setAttribute("aria-label", "세션 목록");
+  sessionList.tabIndex = 0;
+  const listStatus = make("p", "", "console-note");
+  listStatus.setAttribute("role", "status");
+  const composer = make("form", "", "console-composer");
+  const prompt = make("textarea");
+  prompt.maxLength = 8000;
+  prompt.rows = 1;
+  prompt.placeholder = "무엇을 도와드릴까요?";
+  prompt.setAttribute("aria-label", "작업 지시");
+  const attachmentsLabel = make("div", "", "console-attachments");
+  const integrationChips = make("div", "", "console-integration-chips");
+  const completionPanel = make("div", "", "console-integration-picker");
+  completionPanel.hidden = true;
+  const completionTitle = make("div", "MCP & API 연결", "console-integration-picker-label");
+  const completionList = make("div", "", "console-integration-list");
+  completionList.id = "snc-console-integration-options";
+  completionList.setAttribute("role", "listbox");
+  completionList.setAttribute("aria-label", "MCP 및 API 연결 목록");
+  const completionNote = make("p", "", "console-integration-note");
+  completionNote.setAttribute("role", "status");
+  completionPanel.append(completionTitle, completionList, completionNote);
+  prompt.setAttribute("aria-autocomplete", "list");
+  prompt.setAttribute("aria-controls", completionList.id);
+  const status = make("p", "", "console-note console-compose-status");
+  status.setAttribute("role", "status");
+  const picker = make("dialog", "", "console-picker");
+  picker.setAttribute("aria-label", "스킬 선택");
+  picker.dataset.mode = "skills";
+  const directoryItems = make("div", "", "console-folder-list");
+  const pickerSearch = input("search");
+  const pickerStatus = make("p", "", "console-note");
+  pickerStatus.setAttribute("role", "status");
+
+  let sessions = [], current = null, scope = null, attachments = [], images = [], skillIds = [];
+  let submitting = false, poll = null, sequence = 0, attached = false;
+  let pickerSelection = new Set();
+  let titleSessionId = null, savingTitle = false;
+  let deletingSession = false;
+  let pendingTurn = null, nextCursor = null, pageVersion = 0, loadingPage = false, readingImages = false;
+  let liveView = null;
+  let elapsedTimer = null;
+  const drafts = new Map();
+  let connections = null, connectionsRequest, connectionFetchFailed = false;
+  let completion = null, completionItems = [], completionIndex = 0;
+  const matches = item => !scope || (item.target?.type === scope.type && item.target?.id === scope.id);
+  const liveTurn = () => current?.turns.find(turn => turn.status === "RUNNING");
+  const scopeKey = value => value ? value.type + ":" + value.id : "";
+  function rememberDraft() {
+    if (!current) return;
+    if (prompt.value || attachments.length || images.length || skillIds.length)
+      drafts.set(current.id, { prompt: prompt.value, files: [...attachments], images: [...images], skills: [...skillIds] });
+    else drafts.delete(current.id);
+  }
+
+  function svgIcon(name) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    for (const line of icons[name]) {
+      const shape = document.createElementNS(svg.namespaceURI, "path");
+      shape.setAttribute("d", line);
+      svg.append(shape);
+    }
+    return svg;
+  }
+  function iconButton(name, label, handler, className = "") {
+    const control = button("", handler, "console-icon " + className);
+    control.setAttribute("aria-label", label);
+    control.title = label;
+    control.append(svgIcon(name));
+    return control;
+  }
+  function referenceChip(icon, text, remove) {
+    const chip = remove ? button("", remove, "console-attachment") : make("span", "", "console-attachment");
+    chip.dataset.kind = icon;
+    chip.title = text;
+    chip.append(svgIcon(icon), make("span", text));
+    if (remove) {
+      chip.setAttribute("aria-label", text + (icon === "integration" ? " 연결 제거" : " 첨부 제거"));
+      chip.append(svgIcon("close"));
+    }
+    return chip;
+  }
+  function drawIntegrationChips() {
+    const locked = submitting || Boolean(liveTurn()) || Boolean(current?.archived);
+    const known = new Map((connections ?? []).map(item => [normalizeIntegrationName(item.name), item]));
+    const chips = [];
+    for (const mention of integrationMentions(prompt.value)) {
+      const connection = known.get(normalizeIntegrationName(mention.name));
+      if (!connection?.enabled) continue;
+      const remove = !locked && !mention.incomplete ? () => {
+        const text = prompt.value;
+        const skipSpace = (mention.start === 0 || /\s/u.test(text[mention.start-1])) && text[mention.end] === " ";
+        prompt.setRangeText("", mention.start, mention.end + Number(skipSpace), "start");
+        closeCompletion();
+        prompt.focus({ preventScroll: true });
+        updatePrompt();
+      } : null;
+      chips.push(referenceChip("integration", connection.name, remove));
+    }
+    integrationChips.replaceChildren(...chips);
+    if (chips.length) attachmentsLabel.append(integrationChips);
+    else integrationChips.remove();
+  }
+  function closeCompletion() {
+    completion = null;
+    completionPanel.hidden = true;
+    prompt.removeAttribute("aria-activedescendant");
+  }
+  function completionSelection(index, scroll = false) {
+    completionIndex = index;
+    for (const [i, option] of [...completionList.children].entries())
+      option.setAttribute("aria-selected", String(i === index));
+    const option = completionList.children[index];
+    if (option) {
+      prompt.setAttribute("aria-activedescendant", option.id);
+      if (scroll) option.scrollIntoView({ block: "nearest" });
+    } else prompt.removeAttribute("aria-activedescendant");
+  }
+  function renderCompletion() {
+    if (!completion) return;
+    const query = normalizeIntegrationName(completion.query);
+    completionItems = (connections ?? []).filter(item => item.enabled && normalizeIntegrationName(item.name).includes(query))
+      .sort((a,b) => Number(!normalizeIntegrationName(a.name).startsWith(query)) - Number(!normalizeIntegrationName(b.name).startsWith(query)));
+    completionList.replaceChildren(...completionItems.map((item, index) => {
+      const option = make("div", "", "console-integration-option");
+      option.id = "snc-console-integration-option-" + index;
+      option.setAttribute("role", "option");
+      option.dataset.index = String(index);
+      const label = make("span", "", "console-integration-option-label");
+      label.append(svgIcon("integration"), make("span", item.name));
+      option.append(label, make("span", item.protocol === "mcp" ? "MCP" : item.protocol === "auto" ? "자동 감지" : "HTTP API", "console-integration-protocol"));
+      return option;
+    }));
+    const note = connectionsRequest ? "등록한 연결을 불러오는 중…" : connectionFetchFailed ? "연결 목록을 불러오지 못했습니다." :
+      connections?.some(item => item.enabled) ? "일치하는 연결이 없습니다." : "MCP & API 탭에서 사용할 연결을 등록하세요.";
+    msg(completionNote, completionItems.length ? "" : note);
+    completionList.hidden = !completionItems.length;
+    completionSelection(0);
+  }
+  function loadConnections() {
+    if (connectionsRequest) return;
+    connectionFetchFailed = false;
+    connectionsRequest = get("/api/integrations/list").then(data => {
+      connections = data.connections;
+    }).catch(() => { connections = null; connectionFetchFailed = true; }).finally(() => {
+      connectionsRequest = null;
+      if (disposed || !attached) return;
+      drawIntegrationChips();
+      renderCompletion();
+    });
+  }
+  function updateCompletion() {
+    const next = prompt.selectionStart === prompt.selectionEnd && !submitting && !liveTurn() && !current?.archived
+      ? integrationCompletion(prompt.value, prompt.selectionStart) : null;
+    if (!next) return closeCompletion();
+    if (!completion && (connections === null || connectionFetchFailed)) loadConnections();
+    completion = next;
+    completionPanel.hidden = false;
+    renderCompletion();
+  }
+  function chooseIntegration(index) {
+    const item = completionItems[index];
+    if (!completion || !item) return;
+    const {start,end} = completion;
+    const following = prompt.value[end];
+    const separator = following && /[\s.,:;!?)}\]]/u.test(following) ? "" : " ";
+    const text = integrationReference(item.name) + separator;
+    if (prompt.value.length - (end - start) + text.length > prompt.maxLength) return;
+    prompt.setRangeText(text, start, end, "end");
+    closeCompletion();
+    prompt.focus({ preventScroll: true });
+    updatePrompt();
+  }
+  function updatePrompt() {
+    sizePrompt();
+    updateSend();
+    drawIntegrationChips();
+  }
+  function targetText(target) {
+    const snapshot = getSnapshot();
+    const entities = target.type === "business" ? snapshot?.workflows : target.type === "project" ? snapshot?.projects : snapshot?.employees;
+    const name = entities?.find(item => item.id === target.id)?.name ?? target.name ?? target.id;
+    return labels[target.type] + " · " + name;
+  }
+  const skillName = id => getSnapshot()?.pieces?.find(piece => piece.id === id)?.name ?? id;
+  const create = iconButton("new", "새 세션", () => { newSession(); prompt.focus(); });
+  const saveTitleButton = iconButton("save", "세션 이름 저장", () => void commitTitle(), "console-save-title");
+  const deleteButton = iconButton("trash", "Delete session", () => {
+    if (!current) return;
+    msg(deleteName, current.title);
+    msg(deleteStatus, "");
+    deleteDialog.showModal();
+  }, "console-delete-session");
+  const addContext = make("details", "", "console-context-menu");
+  const addContextToggle = make("summary", "", "console-icon");
+  addContextToggle.setAttribute("aria-label", "파일·이미지·스킬 추가");
+  addContextToggle.title = "파일·이미지·스킬 추가";
+  addContextToggle.append(svgIcon("plus"));
+  const addContextChoices = make("div", "", "console-context-choices");
+  for (const [mode, icon, title] of [["files", "file", "파일 첨부"], ["images", "image", "이미지 첨부"], ["skills", "skill", "스킬 선택"]]) {
+    const choice = button(title, () => {
+      addContext.open = false;
+      if (mode==="files") fileInput.click();
+      else if (mode==="images") {
+        if (getSnapshot()?.commandConsoleImages === true) imageInput.click();
+        else msg(status, "이미지를 첨부하려면 SNC 서버를 업데이트하세요.");
+      }
+      else openSkillPicker();
+    }, "console-context-choice");
+    choice.prepend(svgIcon(icon));
+    addContextChoices.append(choice);
+  }
+  addContext.append(addContextToggle, addContextChoices);
+  addContext.addEventListener("keydown", event => {
+    if (event.key === "Escape" && addContext.open) {
+      addContext.open = false;
+      addContextToggle.focus();
+    }
+  });
+  panel.addEventListener("pointerdown", event => { if (!addContext.contains(event.target)) addContext.open = false; });
+  const send = iconButton("send", "API로 보내기", () => {}, "console-send");
+  send.type = "submit";
+  const cancel = iconButton("stop", "요청 취소", () => void run(async () => {
+    const turn = liveTurn();
+    if (turn) await call("cancel", { sessionId: current.id, turnId: turn.id });
+  }), "console-send");
+
+
+  function sizePrompt() {
+    prompt.style.height = "auto";
+    prompt.style.height = Math.min(prompt.scrollHeight + 2, 192) + "px";
+  }
+  function updateSend() {
+    send.disabled = submitting || readingImages || Boolean(liveTurn()) || Boolean(current?.archived) || !prompt.value.trim();
+  }
+  function updateTitleControls() {
+    sessionTitle.disabled = submitting || deletingSession || Boolean(liveTurn());
+    saveTitleButton.disabled = sessionTitle.disabled || savingTitle || !sessionTitle.value.trim() ||
+      sessionTitle.value.trim() === current?.title;
+    deleteButton.disabled = sessionTitle.disabled || savingTitle;
+  }
+  function drawControls() {
+    const active = current?.target ?? scope;
+    header.hidden = !current;
+    if ((current?.id ?? null) !== titleSessionId) {
+      titleSessionId = current?.id ?? null;
+      sessionTitle.value = current?.title ?? "";
+      saveTitleButton.replaceChildren(svgIcon("save"));
+    }
+    titleEditor.hidden = !current;
+    updateTitleControls();
+    const busy = Boolean(liveTurn());
+    const locked = submitting || busy;
+    const remove = handler => locked ? null : handler;
+    attachmentsLabel.replaceChildren(
+      ...(active ? [referenceChip(active.type, targetText(active),remove(()=>chooseTarget(null)))] : []),
+      ...attachments.map(({name}) => referenceChip("file", name, remove(() => {
+        attachments = attachments.filter(file => file.name !== name);
+        drawControls();
+      }))),
+      ...images.map(image => {
+        const chip = referenceChip("image", image.name, remove(() => {
+          images = images.filter(item => item !== image);
+          drawControls();
+          prompt.focus({ preventScroll: true });
+        }));
+        const preview = make("img", "", "console-image-preview");
+        preview.alt = "";
+        preview.src = `data:${image.mime};base64,${image.base64}`;
+        chip.firstElementChild.replaceWith(preview);
+        return chip;
+      }),
+      ...skillIds.map(id => referenceChip("skill", skillName(id), remove(() => {
+        skillIds = skillIds.filter(skill => skill !== id);
+        drawControls();
+      }))),
+    );
+    drawIntegrationChips();
+    if (locked) closeCompletion();
+    updateSend();
+    send.hidden = busy;
+    cancel.hidden = !busy;
+    addContext.inert = locked;
+    if (locked) addContext.open = false;
+    create.disabled = submitting;
+  }
+
+  function drawSessions() {
+    const top = sessionList.scrollTop;
+    sessionList.replaceChildren();
+    for (const item of sessions) {
+      const row = make("div", "", "console-session-row");
+      const itemButton = button(item.title, () => void run(() => select(item.id)), "console-session");
+      itemButton.title = item.title + (sessionFolders[item.id] ? "\n작업 폴더 · " + sessionFolders[item.id] : "");
+      if (sessionFolders[item.id]) itemButton.append(make("small", "📁 " + folderName(sessionFolders[item.id]), "console-session-folder"));
+      itemButton.disabled = submitting;
+      if (item.id === current?.id) itemButton.setAttribute("aria-current", "true");
+      const star = iconButton("star", item.title + " 즐겨찾기", () => void run(async () => {
+        star.disabled = true;
+        try {
+          const updated = await call("favorite-session", { id: item.id, favorite: !item.favorite });
+          if (current?.id === item.id) current.favorite = updated.favorite;
+          await loadSessions({ reset: true });
+          [...sessionList.querySelectorAll(".console-star")].find(control => control.dataset.sessionId === item.id)?.focus();
+        } finally { star.disabled = false; }
+      }), "console-star");
+      star.dataset.sessionId = item.id;
+      star.setAttribute("aria-pressed", String(item.favorite));
+      row.append(itemButton, star);
+      sessionList.append(row);
+    }
+    if (!sessions.length) sessionList.append(make("p", loadingPage ? "Loading sessions…" : "아직 대화가 없습니다.", "console-note"));
+    if (nextCursor) sessionList.append(button("Load more sessions", () => void run(loadSessions), "console-more"));
+    sessionList.scrollTop = top;
+  }
+  async function loadSessions({ reset = false } = {}) {
+    if (!reset && (loadingPage || !nextCursor)) return;
+    const version = reset ? ++pageVersion : pageVersion;
+    const target = scope;
+    loadingPage = true;
+    msg(listStatus, "");
+    try {
+      const value = await call("sessions", { target, cursor: reset ? null : nextCursor });
+      if (disposed || version !== pageVersion) return;
+      const existing = new Set(sessions.map(item => item.id));
+      sessions = reset ? value.sessions : [...sessions, ...value.sessions.filter(item => !existing.has(item.id))];
+      nextCursor = value.nextCursor;
+      void fileChanges.folders(sessions.map(item => item.id)).then(result => {
+        if (disposed) return;
+        sessionFolders = result.folders ?? {};
+        drawSessions();
+      }, () => {});
+      drawControls();
+    } catch (error) {
+      if (!disposed && version === pageVersion) msg(listStatus, explain(error.code) ?? error.message);
+    } finally {
+      if (!disposed && version === pageVersion) {
+        loadingPage = false;
+        drawSessions();
+      }
+    }
+  }
+  sessionList.addEventListener("scroll", () => {
+    if (attached && sessionList.scrollHeight - sessionList.scrollTop - sessionList.clientHeight < 52) void loadSessions();
+  });
+
+  // Inline Markdown: **bold**, *italic*, ~~strike~~, `code` and [text](link) (shown as text with its address).
+  function inlineText(node, text) {
+    const pattern = /(\*\*[^*\n]+\*\*|__[^_\n]+__|\x60[^\x60\n]+\x60|~~[^~\n]+~~|\[[^\]\n]+\]\([^)\s]+\)|(?<![\w*])\*[^*\n]+\*(?![\w*])|(?<![\w_])_[^_\n]+_(?![\w_]))/u;
+    for (const part of text.split(pattern)) {
+      if (!part) continue;
+      if (/^(\*\*|__).+\1$/u.test(part) && part.length > 4) { const strong = make("strong"); inlineText(strong, part.slice(2, -2)); node.append(strong); }
+      else if (part.charCodeAt(0) === 96 && part.charCodeAt(part.length - 1) === 96 && part.length > 2) node.append(make("code", part.slice(1, -1)));
+      else if (part.startsWith("~~") && part.endsWith("~~") && part.length > 4) node.append(make("del", part.slice(2, -2)));
+      else if (/^\[[^\]]+\]\([^)]+\)$/u.test(part)) {
+        const [, label, address] = /^\[([^\]]+)\]\(([^)]+)\)$/u.exec(part);
+        const link = make("span", label, "console-md-link");
+        link.title = address;
+        node.append(link);
+      } else if (/^([*_]).+\1$/u.test(part) && part.length > 2) node.append(make("em", part.slice(1, -1)));
+      else node.append(part);
+    }
+  }
+  // Markdown tables (| a | b | with a |---| row) become real tables, as in the downloaded .md result.
+  const tableRow = line => /^\s*\|.*\|\s*$/u.test(line);
+  const tableCells = line => line.trim().replace(/^\|/u, "").replace(/\|$/u, "").split(/(?<!\\)\|/u).map(cell => cell.trim().replace(/\\\|/gu, "|"));
+  const tableRule = line => tableRow(line) && tableCells(line).every(cell => /^:?-{3,}:?$/u.test(cell));
+  function markdownTable(rows) {
+    const wrap = make("div", "", "console-table-wrap");
+    const table = make("table");
+    const align = tableCells(rows[1]).map(cell => cell.startsWith(":") && cell.endsWith(":") ? "center" : cell.endsWith(":") ? "right" : "");
+    const head = make("thead"), headRow = make("tr");
+    tableCells(rows[0]).forEach((cell, index) => { const th = make("th"); inlineText(th, cell); if (align[index]) th.style.textAlign = align[index]; headRow.append(th); });
+    head.append(headRow);
+    const bodyRows = make("tbody");
+    for (const row of rows.slice(2)) {
+      const tr = make("tr");
+      tableCells(row).forEach((cell, index) => { const td = make("td"); inlineText(td, cell); if (align[index]) td.style.textAlign = align[index]; tr.append(td); });
+      bodyRows.append(tr);
+    }
+    table.append(head, bodyRows);
+    wrap.append(table);
+    return wrap;
+  }
+  // Code boxes copy in one click; a box that names its file (```js path=src/app.js) also saves it with the
+  // same save icon as the session title.
+  // The Clipboard API refuses when the window is not focused; a selected hidden text area is the fallback.
+  async function copyText(value) {
+    try { await window.navigator.clipboard.writeText(value); return true; } catch {}
+    const area = make("textarea");
+    area.value = value;
+    area.setAttribute("readonly", "");
+    area.style.cssText = "position:fixed;top:-1000px;opacity:0";
+    document.body.append(area);
+    area.select();
+    try { return document.execCommand("copy"); } catch { return false; } finally { area.remove(); }
+  }
+  function copyButton(text, label = "코드 복사") {
+    const control = iconButton("copy", label, () => void copyText(text()).then(copied => {
+      if (!copied) { msg(status, "복사하지 못했습니다. 내용을 선택해 복사하세요."); return; }
+      control.replaceChildren(svgIcon("done"));
+      msg(status, "복사했습니다.");
+      window.setTimeout(() => control.replaceChildren(svgIcon("copy")), 1200);
+    }), "console-code-copy");
+    return control;
+  }
+  function codeBox(info, code, options) {
+    const box = make("div", "", "console-code");
+    const bar = make("div", "", "console-code-bar");
+    const named = /(?:^|\s)(?:path|file|파일)\s*[=:]\s*("[^"]+"|'[^']+'|\S+)/iu.exec(info);
+    const name = named ? relativePath(named[1]) : options.above ? nameFromLine(options.above) : null;
+    bar.append(make("span", name ?? (info.split(/\s+/u)[0] || "코드"), "console-code-label"));
+    // A ```browser block from the model is an instruction for the work browser, run with one click.
+    if (/^browser\b/iu.test(info) && options.onSave) {
+      const play = iconButton("right", "브라우저에서 실행", () => void runBrowserText(code.textContent.trim()), "console-code-run");
+      bar.append(play);
+    }
+    if (!name && options.onSave && !/^browser\b/iu.test(info)) {
+      // Any code can be saved under a name typed here (into the session's work folder).
+      const saveAs = iconButton("save", "다른 이름으로 저장", () => {
+        form.hidden = !form.hidden;
+        if (!form.hidden) { field.value ||= options.suggestName?.(info) ?? ""; field.focus(); field.select(); }
+      }, "console-code-save");
+      const form = make("form", "", "console-code-saveas");
+      form.hidden = true;
+      const field = make("input");
+      field.placeholder = "작업 폴더 안 경로 (예: src/app.js)";
+      field.setAttribute("aria-label", "저장할 경로");
+      const confirm = make("button", "저장", "console-change-button");
+      confirm.type = "submit";
+      form.append(field, confirm);
+      form.addEventListener("submit", event => {
+        event.preventDefault();
+        const target = relativePath(field.value);
+        if (!target) { msg(status, "작업 폴더 안의 상대 경로를 입력하세요."); return; }
+        options.onSave({ name: target, content: code.textContent + "\n" });
+      });
+      bar.append(saveAs);
+      box.append(form);
+    }
+    if (name && options.onSave) {
+      const state = options.saveState?.(name), removal = isRemoval(info);
+      const save = iconButton(state === "saved" ? "done" : removal ? "trash" : "save",
+        state === "saved" ? name + (removal ? " 삭제됨" : " 저장됨") : name + (removal ? " 삭제" : " 저장"),
+        () => options.onSave({ name, content: removal ? null : code.textContent + "\n" }), "console-code-save");
+      save.disabled = state === "saving" || state === "saved";
+      bar.append(save);
+    }
+    bar.append(copyButton(() => code.textContent));
+    const pre = make("pre");
+    pre.append(code);
+    box.prepend(bar);
+    box.append(pre);
+    return box;
+  }
+  // A text that is entirely JSON (or one ```json block) is shown by its structure: objects as fields, lists of
+  // records as tables, plain lists as bullets. The original stays one click away.
+  function wholeJson(text) {
+    const trimmed = String(text ?? "").trim().replace(/^\x60{3,}\s*json\s*\n([\s\S]*?)\n\x60{3,}$/iu, "$1").trim();
+    if (!/^[[{]/u.test(trimmed)) return undefined;
+    try { const value = JSON.parse(trimmed); return value && typeof value === "object" ? value : undefined; } catch { return undefined; }
+  }
+  const scalar = value => value === null ? "—" : typeof value === "object" ? JSON.stringify(value) : String(value);
+  function jsonView(value, depth = 0) {
+    if (Array.isArray(value)) {
+      if (!value.length) return make("p", "(비어 있음)", "console-note");
+      const records = value.every(item => item && typeof item === "object" && !Array.isArray(item));
+      const keys = records ? [...new Set(value.flatMap(Object.keys))] : [];
+      if (records && keys.length <= 8 && value.every(item => Object.values(item).every(field => field === null || typeof field !== "object" ||
+          (Array.isArray(field) && field.every(entry => typeof entry !== "object"))))) {
+        const wrap = make("div", "", "console-table-wrap"), table = make("table"), head = make("tr"), rows = make("tbody");
+        for (const key of keys) head.append(make("th", key));
+        for (const item of value) {
+          const row = make("tr");
+          for (const key of keys) { const cell = make("td"); inlineText(cell, Array.isArray(item[key]) ? item[key].join(", ") : scalar(item[key] ?? "")); row.append(cell); }
+          rows.append(row);
+        }
+        const thead = make("thead");
+        thead.append(head);
+        table.append(thead, rows);
+        wrap.append(table);
+        return wrap;
+      }
+      const list = make(records ? "ol" : "ul");
+      for (const item of value) {
+        const entry = make("li");
+        if (item && typeof item === "object") entry.append(jsonView(item, depth + 1)); else inlineText(entry, scalar(item));
+        list.append(entry);
+      }
+      return list;
+    }
+    const fields = make("dl", "", "console-json-fields");
+    for (const [key, field] of Object.entries(value)) {
+      const term = make("dt", key), detail = make("dd");
+      if (field && typeof field === "object") detail.append(jsonView(field, depth + 1)); else inlineText(detail, scalar(field));
+      fields.append(term, detail);
+    }
+    return fields;
+  }
+  function responseBody(text, options = {}) {
+    const json = wholeJson(text);
+    if (json !== undefined) {
+      const body = make("div", "", "console-response-text console-json");
+      body.append(jsonView(json));
+      const raw = make("details", "", "console-json-raw");
+      const code = make("code");
+      code.textContent = JSON.stringify(json, null, 2);
+      raw.append(make("summary", "원본 JSON"), codeBox("json", code, {}));
+      body.append(raw);
+      return body;
+    }
+    const body = make("div", "", "console-response-text");
+    let paragraph = null, list = null, fence = null, above = "";
+    const lines = text.split(/\r?\n/u);
+    for (let index = 0; index < lines.length; index++) {
+      const line = lines[index];
+      const marker = line.match(/^\s{0,3}(\x60{3,}|~{3,})(.*)$/u);
+      if (fence) {
+        if (marker && marker[1][0] === fence.marker[0] && marker[1].length >= fence.marker.length && !marker[2].trim()) fence = null;
+        else fence.code.append((fence.lines++ ? "\n" : "") + line);
+        continue;
+      }
+      if (!marker && line.trim()) above = line;
+      if (tableRow(line) && tableRule(lines[index + 1] ?? "")) {
+        let end = index + 2;
+        while (end < lines.length && tableRow(lines[end])) end++;
+        body.append(markdownTable(lines.slice(index, end)));
+        paragraph = list = null;
+        index = end - 1;
+        continue;
+      }
+      const heading = line.match(/^(#{1,6})\s+(.+)$/u);
+      const rule = /^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/u.test(line);
+      const quote = line.match(/^\s{0,3}>\s?(.*)$/u);
+      const bullet = !rule && line.match(/^\s*(?:([-*+])|(\d+)[.)])\s+(.+)$/u);
+      if (marker || heading || bullet || rule || quote || !line.trim()) paragraph = null;
+      if (!bullet) list = null;
+      if (rule) { body.append(make("hr")); continue; }
+      if (quote) {
+        // Consecutive quoted lines form one block, rendered with the same rules.
+        let end = index;
+        while (end + 1 < lines.length && /^\s{0,3}>/u.test(lines[end + 1])) end++;
+        const inner = lines.slice(index, end + 1).map(item => item.replace(/^\s{0,3}>\s?/u, "")).join("\n");
+        const block = make("blockquote");
+        block.append(...responseBody(inner, options).childNodes);
+        body.append(block);
+        index = end;
+        continue;
+      }
+      if (marker) {
+        const code = make("code");
+        // A block closed on the same line (```delete path=old.txt```) has no body and opens nothing.
+        const closed = /^(.*?)\s*\x60{2,}\s*$/u.exec(marker[2]);
+        if (!closed) fence = { marker: marker[1], code, lines: 0 };
+        let info = (closed ? closed[1] : marker[2]).trim();
+        // A one-line browser step (```browser 네이버에 날씨 검색```): the words after "browser" are its body.
+        const step = closed && /^browser\s+(\S.*)$/iu.exec(info);
+        if (step) { info = "browser"; code.append(step[1]); }
+        body.append(codeBox(info, code, { ...options, above }));
+      } else if (heading) {
+        const element = make("h" + Math.min(heading[1].length + 2, 6));
+        inlineText(element, heading[2]);
+        body.append(element);
+      } else if (bullet) {
+        const tag = bullet[2] ? "ol" : "ul";
+        if (list?.localName !== tag) {
+          list = make(tag);
+          if (bullet[2]) list.start = Number(bullet[2]);
+          body.append(list);
+        }
+        const li = make("li");
+        const task = /^\[([ xX])\]\s+(.*)$/u.exec(bullet[3]);
+        if (task) { li.className = "console-md-task"; li.append(make("span", task[1].trim() ? "☑" : "☐", "console-md-check")); }
+        inlineText(li, task ? task[2] : bullet[3]);
+        list.append(li);
+      } else if (line.trim()) {
+        if (!paragraph) {
+          paragraph = make("p");
+          body.append(paragraph);
+        } else paragraph.append("\n");
+        inlineText(paragraph, line);
+      }
+    }
+    return body;
+  }
+  let monitoringTurns = [];
+  // Work-agent runs (work-agent.mjs), kept per session; finished ones are also stored by the app.
+  let workTurns = [];
+  function drawTranscript(forceBottom = false) {
+    const turns = [...(current?.turns ?? []), ...monitoringTurns.filter(turn => turn.sessionId === (current?.id ?? null)),
+      ...workTurns.filter(turn => turn.sessionId === (current?.id ?? null))]
+      .sort((left, right) => left.started - right.started);
+    const keepBottom = forceBottom || transcript.scrollHeight - transcript.clientHeight - transcript.scrollTop < 56;
+    const top = transcript.scrollTop;
+    window.clearInterval(elapsedTimer);
+    elapsedTimer = null;
+    liveView = null;
+    transcript.replaceChildren();
+    if (!turns.length) {
+      const welcome = make("div", "", "console-welcome");
+      const icon = make("span", "›_", "console-welcome-icon");
+      icon.setAttribute("aria-hidden", "true");
+      welcome.append(icon, make("h2", "어떤 작업을 할까요?"), make("p", "+ 버튼에서 파일·이미지·스킬을 첨부하고, @로 연결을 찾을 수 있습니다."));
+      transcript.append(welcome);
+    }
+    for (const turn of turns) {
+      const item = make("article", "", "console-turn");
+      const request = make("div", "", "console-user-message");
+      request.append(make("div", turn.request, "console-user-text"));
+      const target = turn.monitoring ? null : current?.target ?? turn.route?.target;
+      const refs = make("div", "", "console-attachments console-message-files");
+      if (target) refs.append(referenceChip(target.type, targetText(target)));
+      for (const file of turn.attachments) refs.append(referenceChip("file", file));
+      for (const image of turn.contextEvidence?.images ?? turn.images ?? []) refs.append(referenceChip("image", image.name));
+      for (const id of turn.skills ?? []) refs.append(referenceChip("skill", skillName(id)));
+      for (const entry of turn.contextEvidence?.integrations ?? [])
+        refs.append(referenceChip("integration", entry.name));
+      if (refs.childElementCount) request.append(refs);
+      item.append(request);
+      if (turn.agent) {
+        item.append(agentResult(turn, turn === turns.at(-1)));
+        transcript.append(item);
+        continue;
+      }
+      if (turn.work) {
+        item.classList.add("console-work-turn");
+        item.append(workResult(turn));
+        transcript.append(item);
+        continue;
+      }
+      if (turn.files) {
+        const result = make("div", "", "console-result");
+        result.append(filePlanView(turn.key, turn.files));
+        item.append(result);
+        transcript.append(item);
+        continue;
+      }
+      if(turn.contextEvidence?.messagesSha256){
+        const e=turn.contextEvidence,proof=make('details','','console-route console-context-evidence');
+        const delivered=e.transport==='HTTP_RESPONSE'?`API 응답 확인 · HTTP ${e.httpStatus}`:e.transport==='DISPATCH_ATTEMPT'?'API 요청 시도':'API 전송 준비';
+        proof.append(make('summary',`${delivered} · 전달 경로·첨부·스킬 확인`));
+        proof.append(make('p',`대상 · ${e.target?labels[e.target.type]+' '+e.target.name:'일반 대화'} · 공통 소유자 ${e.commonOwner}`));
+        proof.append(make('p','업무 단계 실행: 미실행 · 아래는 모델에 전달한 단계 순서와 스킬·파일 원문 근거입니다.'));
+        for(const pipeline of e.pipelines||[]){const block=make('details');block.append(make('summary',pipeline.name+' · '+pipeline.stages.length+'단계'));const list=make('ol');for(const stage of pipeline.stages)list.append(make('li',stage.name+' · '+stage.skills.join(', ')));block.append(list);proof.append(block);}
+        const imageRefs = e.images?.length ? [['첨부 이미지', e.images]] : [];
+        for(const [title,entries] of [['선택 파일',e.files||[]],...imageRefs,['직접 선택 스킬',e.selectedSkills||[]],['파이프라인 스킬 원문',e.pipelineSkills||[]]]){const block=make('details');block.append(make('summary',title+' · '+entries.length+'개'));const list=make('ul');for(const ref of entries)list.append(make('li',(ref.path||ref.name||ref.id)+' · SHA-256 '+ref.sha256));block.append(list);proof.append(block);}
+        proof.append(make('p','전송 본문 SHA-256 · '+(e.payloadSha256||e.messagesSha256)));item.append(proof);
+      }
+      if(['enhanced','maximum'].includes(turn.contextEvidence?.quality?.mode)&&turn.contextEvidence.quality.requirements?.length){
+        const q=turn.contextEvidence.quality,last=q.rounds?.filter(round=>round.review).at(-1)?.review;
+        const statusText={met:'충족',partial:'부분',missing:'누락',wrong:'오류',na:'해당 없음'};
+        const verdict={PASSED:'모든 항목 충족',UNRESOLVED:'남은 항목 있음',TIME_LIMITED:'시간 한도로 검토 후 전달',REVIEW_UNAVAILABLE:'자체 검토 미완료',CANCELLED:'취소됨',DRAFT_FAILED:'초안 실패'}[q.status]??q.status;
+        const met=last?last.results.filter(item=>item.status==='met'||item.status==='na').length:0;
+        const check=make('details','','console-route console-quality');
+        check.append(make('summary',`요구사항 점검 · ${last?met+'/'+q.requirements.length+' 충족':verdict} · 모델 호출 ${q.calls}회`));
+        check.append(make('p',`${verdict} · ${q.requirementSource==='FALLBACK'?'규칙 기반 체크리스트':'모델 추출 체크리스트'} · 수정 ${q.rounds?.filter(round=>round.revision==='APPLIED').length??0}회 · ${q.reviewModel?'검토 모델 '+q.reviewModel+'의 판단이며':'모델 자체 검토이며'} 실행 검증이 아닙니다.`));
+        const list=make('ul');
+        for(const requirement of q.requirements){const result=last?.results.find(item=>item.id===requirement.id);list.append(make('li',`${requirement.id} ${result?statusText[result.status]:'미검토'} · ${requirement.text}${result?.fix?' → '+result.fix:''}`));}
+        check.append(list);
+        if(last?.issues?.length)check.append(make('p','남은 지적 · '+last.issues.join(' / ')));
+        if(q.unknowns?.length)check.append(make('p','확인할 수 없는 정보 · '+q.unknowns.join(' / ')));
+        if(q.checks?.length){const failed=q.checks.filter(entry=>!entry.ok);
+          check.append(make('p',`자동 검사 ${q.checks.length-failed.length}/${q.checks.length} 통과 · 코드·JSON 구문, 표·JSON 형식, 응답 언어, 미완성 표시를 실제로 검사했습니다.`+(failed.length?' 실패 · '+failed.map(entry=>entry.detail).join(' / '):'')));}
+        if(q.candidates?.length)check.append(make('p',`독립 초안 ${q.candidates.length}개 비교 · 선택 점수 ${q.candidates.map(entry=>entry.score+(entry.chosen?'(선택)':'')).join(', ')}${q.synthesis?' · 통합 '+({APPLIED:'반영',FAILED:'실패',REJECTED_PLACEHOLDER:'축약으로 거부',REJECTED_SHORTER:'짧아져 거부',REJECTED_REGRESSION:'자동 검사 악화로 거부'}[q.synthesis]??q.synthesis):''}`));
+        item.append(check);
+      }
+      const integrations=turn.contextEvidence?.integrations??[];
+      if(integrations.length){
+        const details=make('details','','console-route console-integration-evidence');
+        details.open=true;
+        details.append(make('summary','연결 호출 '+integrations.length+'건'));
+        const list=make('ul');
+        for(const result of integrations)list.append(make('li',
+          result.name+' · '+(result.protocol==='mcp'?'MCP':'HTTP API')+' · '+(result.operation?result.operation+' · ':'')+(result.ok?'성공':'실패')+
+          (result.status?' · HTTP '+result.status:'')+(result.truncated?' · 일부 응답':'')));
+        details.append(list);item.append(details);
+      }
+      if (turn.source_files?.length) {
+        const sourceDetails = make("details", "", "console-route");
+        sourceDetails.open = true;
+        const list = make("ul");
+        for (const file of turn.source_files) list.append(make("li", file));
+        sourceDetails.append(make("summary", "읽은 소스 · " + turn.source_files.length + "개"), list);
+        item.append(sourceDetails);
+      }
+      if (turn.route) {
+        const details = make("details", "", "console-route");
+        const routeLabel = labels[turn.route.target.type] + " · " + turn.route.target.name;
+        details.append(make("summary", (turn.route.selectedBy === "AUTOMATIC" ? "자동 선택 · " : "") + routeLabel));
+        if (turn.route.execution === "HANDOFF_ONLY") {
+          details.append(make("p", "등록된 파이프라인 · 실행 소유자 연결 대기", "console-note"));
+        }
+        if (turn.route.execution === "LOCAL_FILE_SCRIPT")
+          details.append(make("p", "로컬 실행 어댑터 · 파일 상태 대조", "console-note"));
+        for (const assignment of turn.route.assignments) {
+          const row = make("div", "", "console-assignment");
+          row.append(make("strong", assignment.employee || turn.route.target.name), make("p", assignment.instruction),
+            make("p", "산출물 · " + assignment.expectedOutput), make("p", "완료 기준 · " + assignment.acceptance),
+            make("small", assignment.businesses.join(" · ")));
+          details.append(row);
+        }
+        for (const pipeline of turn.route.pipelines ?? []) {
+          const pipelineDetails = make("details");
+          pipelineDetails.append(make("summary", pipeline.name + " · " + pipeline.skills.length + "개 스킬"),
+            make("p", pipeline.skills.join(" · "), "console-note"));
+          details.append(pipelineDetails);
+        }
+        item.append(details);
+      }
+      const result = make("div", "", "console-result");
+      if (turn.route?.activity?.length) {
+        const steps = make("ol", "", "console-activity-trace");
+        for (const phase of turn.route.activity) steps.append(make("li", activityLabels[phase]?.replace(/ 중$/u, "")));
+        result.append(steps);
+      }
+      if (turn.output) {
+        result.append(turn.monitoring ? make("pre", turn.output, "console-monitoring-output") : responseBody(turn.output,
+          turn.status === "COMPLETED" ? { onSave: proposal => void saveProposal(turn.id, proposal),
+            saveState: name => fileSaves.get(turn.id)?.get(name)?.state,
+            suggestName: info => mentionedPaths(turn.request ?? "")[0] ?? "" } : {}));
+        for (const capture of turn.captures ?? (turn.capture ? [turn.capture] : [])) {
+          const shot = make("img", "", "console-browser-capture");
+          shot.src = capture;
+          shot.alt = "브라우저 화면 캡처";
+          // The capture gets its height only once decoded; the newest one is then scrolled into view.
+          if (turn === turns.at(-1)) shot.addEventListener("load", () => { transcript.scrollTop = transcript.scrollHeight; }, { once: true });
+          result.append(shot);
+        }
+        if (!turn.monitoring && turn.status === "COMPLETED") {
+          const proposals = turnProposals(turn);
+          if (proposals.length) result.append(filePlanView(turn.id, proposals));
+        }
+        if (workLogs.get(turn.id)?.plan.length) result.append(stepListView(modelSteps(turn.id), workLogs.get(turn.id).openSteps));
+        const copy = iconButton("copy", "응답 복사", () => void run(async () => {
+          await window.navigator.clipboard.writeText(turn.output);
+          copy.replaceChildren(svgIcon("done"));
+          msg(status, "응답을 복사했습니다.");
+          window.setTimeout(() => copy.replaceChildren(svgIcon("copy")), 1200);
+        }));
+        result.append(copy);
+      }
+      if (turn.status !== "COMPLETED") {
+        const waiting = turn.status === "RUNNING";
+        const label = waiting && turn.retryAt ? "재요청 대기" : states[turn.status] ?? turn.status;
+        const feedback = make("p", turn.error ? explain(turn.error) : label, waiting ? "console-note console-waiting" : "console-note");
+        feedback.setAttribute("role", "status");
+        if (waiting) {
+          const liveText = make("div", "", "console-stream-text");
+          const activity = make("div", "", "console-live-activity");
+          const elapsed = make("time", "", "console-elapsed");
+          elapsed.setAttribute("aria-hidden", "true");
+          activity.append(feedback, elapsed);
+          // While the answer is prepared: the whole plan at once, top to bottom. The step in progress shimmers, and
+          // every step folds open to the text it produced. The answer itself appears when done.
+          const steps = make("div", "", "console-step-slot");
+          result.append(activity, steps, liveText);
+          liveView = { id: turn.id, activity, feedback, steps, liveText, targetText: "", frame: null, failures: 0 };
+          const started = turn.started || Date.now();
+          const updateElapsed = () => {
+            const seconds = Math.max(0, Math.floor((Date.now() - started) / 1000));
+            const minutes = Math.floor(seconds / 60);
+            msg(elapsed, minutes ? minutes + "분 " + seconds % 60 + "초" : seconds + "초");
+          };
+          updateElapsed();
+          elapsedTimer = window.setInterval(updateElapsed, 500);
+          updateLiveView(turn.progress, turn.retryAt);
+        } else result.append(feedback);
+        if (turn.retryAt) result.append(make("p", "다음 요청 가능 시간 " + new Date(turn.retryAt).toLocaleTimeString("ko-KR"), "console-note"));
+      }
+      item.append(result);
+      transcript.append(item);
+    }
+    transcript.scrollTop = keepBottom ? transcript.scrollHeight : top;
+    drawGoals();
+  }
+  function revealText(view, text, whenDone) {
+    view.targetText = text;
+    if (whenDone) view.whenDone = whenDone;
+    if (view.frame !== null) return;
+    const immediate = window.matchMedia("(prefers-reduced-motion: reduce)").matches || document.hidden;
+    function reveal() {
+      if (liveView !== view) return;
+      view.frame = null;
+      const previous = view.liveText.textContent;
+      const remaining = view.targetText.length - previous.length;
+      const keepBottom = transcript.scrollHeight - transcript.clientHeight - transcript.scrollTop < 56;
+      if (immediate || !view.targetText.startsWith(previous)) msg(view.liveText, view.targetText);
+      else if (remaining > 0) {
+        const portion = Math.max(1, Math.ceil(remaining / (view.whenDone ? 18 : 11)));
+        let end = previous.length + portion;
+        const last = view.targetText.charCodeAt(end - 1);
+        if (last >= 0xd800 && last <= 0xdbff) end++;
+        msg(view.liveText, view.targetText.slice(0, end));
+      }
+      if (keepBottom) transcript.scrollTop = transcript.scrollHeight;
+      if (view.liveText.textContent !== view.targetText) view.frame = window.requestAnimationFrame(reveal);
+      else {
+        const finished = view.whenDone;
+        view.whenDone = null;
+        finished?.();
+      }
+    }
+    if (immediate) reveal();
+    else view.frame = window.requestAnimationFrame(reveal);
+  }
+
+  // Per turn: the planned steps (all shown at once) and the text each step produced, kept for this window.
+  const workLogs = new Map();
+  let qualityMode = null;
+  const loadQualityMode = () => get("/api/local-model/profile").then(profile => { qualityMode = profile?.quality ?? null; }, () => {});
+  function plannedSteps(mode) {
+    const step = (phase, label, optional = false) => ({ phase, label, optional, state: "pending" });
+    if (mode === "standard") return [step("DRAFTING", "답변 작성")];
+    if (mode === "maximum") return [step("ANALYZING_REQUIREMENTS", "요구사항 정리"), step("DRAFTING", "답변 후보 작성"),
+      step("REVIEWING", "후보 비교 검토"), step("REVISING", "후보 종합", true), step("REVIEWING", "재검토", true), step("REVISING", "보완", true)];
+    if (mode === "enhanced") return [step("ANALYZING_REQUIREMENTS", "요구사항 정리"), step("DRAFTING", "답변 작성"), step("REVIEWING", "검토"),
+      step("REVISING", "보완", true), step("REVIEWING", "재검토", true), step("REVISING", "보완 2차", true), step("REVIEWING", "재검토 2차", true)];
+    return [];
+  }
+  function workLog(id) {
+    if (!workLogs.has(id)) workLogs.set(id, { plan: plannedSteps(qualityMode), current: -1, entries: [], openSteps: new Set() });
+    return workLogs.get(id);
+  }
+  function enterPhase(log, phase, output = "") {
+    // Text already on screen when a step starts belongs to the earlier step (steps that do not stream keep it).
+    log.baseline = output;
+    let next = log.plan.findIndex((step, index) => index > log.current && step.phase === phase);
+    if (next < 0) { log.plan.push({ phase, label: stepNames[phase], optional: false, state: "pending" }); next = log.plan.length - 1; }
+    for (let index = Math.max(0, log.current); index < next; index++)
+      if (log.plan[index].state !== "done") log.plan[index].state = index === log.current || !log.plan[index].optional ? "done" : "skipped";
+    log.plan[next].state = "current";
+    log.current = next;
+    log.entries.push({ index: next, text: "" });
+  }
+  function finishLog(id) {
+    const log = workLogs.get(id);
+    if (!log) return;
+    for (const step of log.plan) if (step.state !== "done") step.state = step.state === "current" ? "done" : step.optional || step.state === "pending" ? "skipped" : step.state;
+  }
+  // One list for a plan: done, current (shimmering like the title), pending and skipped steps. A step that ran
+  // folds open to what it produced; which steps are open is kept across redraws.
+  // Where each step box was scrolled, per list (keyed by its set of open steps), so a redraw does not jump.
+  const stepScrolls = new WeakMap();
+  function stepListView(items, openSteps = new Set()) {
+    const scrolls = stepScrolls.get(openSteps) ?? new Map();
+    stepScrolls.set(openSteps, scrolls);
+    const list = make("ol", "", "console-live-steps console-step-list");
+    list.setAttribute("aria-label", "진행 단계");
+    for (const item of items) {
+      const row = make("li");
+      row.dataset.state = item.state;
+      const label = make("span", item.label, "console-step-label" + (item.state === "current" ? " console-note console-waiting" : ""));
+      if (item.body) {
+        const fold = make("details");
+        fold.open = openSteps.has(item.key);
+        fold.addEventListener("toggle", () => { if (fold.open) openSteps.add(item.key); else openSteps.delete(item.key); });
+        const summary = make("summary");
+        summary.append(label);
+        const body = make("div", "", "console-step-body");
+        body.append(...item.body);
+        body.addEventListener("scroll", () => scrolls.set(item.key, { top: body.scrollTop,
+          atBottom: body.scrollHeight - body.clientHeight - body.scrollTop < 8 }), { passive: true });
+        const saved = scrolls.get(item.key) ?? (item.state === "current" ? { atBottom: true } : null);
+        if (saved) window.requestAnimationFrame(() => { body.scrollTop = saved.atBottom ? body.scrollHeight : saved.top; });
+        fold.append(summary, body);
+        row.append(fold);
+      } else row.append(label);
+      list.append(row);
+    }
+    return list;
+  }
+  function modelSteps(id) {
+    const log = workLog(id);
+    return log.plan.map((step, index) => {
+      const text = log.entries.filter(entry => entry.index === index && entry.text).map(entry => entry.text).join("\n\n");
+      const ran = step.state === "done" || step.state === "current";
+      return { key: index, state: step.state,
+        label: step.label + (step.optional && !ran ? " (필요 시)" : "") + (step.state === "current" ? " 중" : ""),
+        body: !ran ? null : text ? [responseBody(text)] :
+          [make("p", step.state === "current" ? "내용을 기다리는 중입니다." : "이 단계는 내부 점검용이라 화면에 내용을 보내지 않습니다.", "console-note")] };
+    });
+  }
+  // This PC's system, so answers give scripts that run here (PowerShell on Windows).
+  const clientOs = /Win/iu.test(window.navigator.userAgentData?.platform ?? window.navigator.platform ?? "") ? "Windows"
+    : /Mac/iu.test(window.navigator.userAgentData?.platform ?? window.navigator.platform ?? "") ? "macOS" : "Linux";
+  // The files an answer gives to save: blocks with path=…, or the one file the request named.
+  function turnProposals(turn) {
+    let proposals = fileProposals(turn.output);
+    const named = mentionedPaths(turn.request ?? "");
+    if (!proposals.length && named.length === 1 && /(저장|만들|생성|작성|수정|고쳐|변경|추가|업데이트)/u.test(turn.request ?? "")) {
+      const code = codeBlocks(turn.output).filter(block => !/^(?:browser|bash|sh|shell|console|powershell|cmd)\b/iu.test(block.info));
+      if (code.length) proposals = [{ name: named[0], content: code.at(-1).content }];
+    }
+    return proposals;
+  }
+  // An instruction to make, change or delete files is carried out as soon as the answer arrives: the user already
+  // asked for it, so its files are saved (or deleted) in the work folder without a further click. A question
+  // ("어떻게 고쳐?") only shows them.
+  const instructsFiles = /(저장|만들|생성|작성|수정|고쳐|변경|추가|업데이트|삭제|지워|제거|없애|바꿔|반영)/u;
+  const asksOnly = /(\?|어떻게|방법|알려|설명|예시|보여\s*줘|추천)/u;
+  async function applyProposals(key, proposals) {
+    for (const proposal of proposals) {
+      if (disposed) return;
+      const state = fileSaves.get(key)?.get(proposal.name)?.state;
+      if (state !== "saved" && state !== "saving") await saveProposal(key, proposal);
+    }
+  }
+  // Browser steps (```browser blocks) the answer gives for an instruction run at once, one after another, in the
+  // browser of their site; only a plain question leaves them as buttons.
+  const instructsBrowser = /(브라우저|검색|열어|접속|들어가|사이트|페이지|화면|클릭|눌러|로그인|확인|테스트|찾아|e2e|https?:\/\/|www\.)/iu;
+  const ranBrowserSteps = new Set();
+  async function runBrowserSteps(turn) {
+    const steps = codeBlocks(turn.output).filter(block => /^browser\b/iu.test(block.info)).map(block => block.content.trim()).filter(Boolean);
+    for (const step of steps.slice(0, 5)) { if (disposed) return; await runBrowserText(step); }
+  }
+  // "검색해서 알려줘" asks for browsing; only how-to questions ("검색하는 방법 알려줘") keep the steps as buttons.
+  const asksHowTo = /(어떻게|방법|예시|추천|\?\s*$)/u;
+  // A script the answer gives (```bash, ```powershell, ```cmd) runs in the work folder right away, as the agent runs
+  // commands: plainly safe commands at once, anything else after the user allows it, harmful ones never.
+  const scriptLanguage = /^(?:bash|sh|shell|zsh|powershell|pwsh|ps1|ps|cmd|bat|batch)$/iu;
+  const ranScripts = new Set();
+  async function runScripts(turn) {
+    // A shell script given as a file (```bash path=tools/count.sh) is saved there too, then run.
+    const shellFile = name => /\.(?:sh|bash|ps1|cmd|bat)$/iu.test(name ?? "");
+    const blocks = codeBlocks(turn.output).filter(block => !block.remove && block.content.trim() &&
+      (scriptLanguage.test(block.info.split(/\s+/u)[0] ?? "") && (!block.name || shellFile(block.name)) || shellFile(block.name)))
+      .map(block => scriptLanguage.test(block.info.split(/\s+/u)[0] ?? "") ? block
+        : { ...block, info: /\.ps1$/iu.test(block.name) ? "powershell" : /\.(?:cmd|bat)$/iu.test(block.name) ? "cmd" : "bash" });
+    if (!blocks.length || ranScripts.has(turn.id)) return;
+    ranScripts.add(turn.id);
+    const language = blocks[0].info.split(/\s+/u)[0].toLowerCase();
+    const family = name => /^(?:powershell|pwsh|ps1|ps)$/iu.test(name) ? "ps" : /^(?:cmd|bat|batch)$/iu.test(name) ? "cmd" : "sh";
+    const script = blocks.filter(block => family(block.info.split(/\s+/u)[0]) === family(language)).map(block => block.content.trim()).join("\n");
+    if (!sessionFolder) {
+      msg(status, "스크립트를 실행할 작업 폴더를 선택하세요.");
+      await fileChanges.choose();
+      if (!sessionFolder) { msg(status, "작업 폴더를 선택해야 스크립트를 실행할 수 있습니다."); return; }
+    }
+    if (!current?.id || runningWork()) return;
+    const files = blocks.filter(block => block.name).map(block => ({ name: block.name, content: block.content }));
+    if (files.length) await applyProposals(turn.id, files);
+    msg(status, "");
+    await startWork(current.id, "스크립트 실행 · " + language, { mode: "script", goal: "답변의 스크립트 실행", script, language }, "");
+  }
+  function applyInstructed(turn) {
+    if (turn?.status !== "COMPLETED" || turn.monitoring) return;
+    if (!asksHowTo.test(turn.request ?? "")) void runScripts(turn).catch(error => msg(status, error.message));
+    if (instructsBrowser.test(turn.request ?? "") && !asksHowTo.test(turn.request ?? "") && !ranBrowserSteps.has(turn.id)) {
+      ranBrowserSteps.add(turn.id);
+      void runBrowserSteps(turn);
+    }
+    if (asksOnly.test(turn.request ?? "")) return;
+    if (instructsFiles.test(turn.request ?? "")) {
+      const proposals = turnProposals(turn);
+      if (proposals.length) void applyProposals(turn.id, proposals);
+    }
+  }
+  // Saving files into the session's work folder on this PC (Git 및 파일 변경점). Each file is saved only when
+  // the reader presses 저장; a file changed since it was read is not overwritten.
+  const fileSaves = new Map();
+  const fileKinds = { create: "추가", replace: "변경", remove: "삭제" };
+  async function saveProposal(key, proposal) {
+    const saves = fileSaves.get(key) ?? new Map();
+    fileSaves.set(key, saves);
+    saves.set(proposal.name, { state: "saving" });
+    drawTranscript();
+    const id = current?.id ?? null;
+    try {
+      let before = await post("/api/local-changes/read", { id, name: proposal.name }).catch(async error => {
+        // No work folder yet: choose one now and continue.
+        if (!/작업 폴더를 선택/u.test(error.message)) throw error;
+        await fileChanges.choose();
+        return post("/api/local-changes/read", { id, name: proposal.name });
+      });
+      const saved = await post("/api/local-changes/write", { id, name: proposal.name, content: proposal.content, expected: before.hash });
+      saves.set(proposal.name, { state: "saved", message: fileKinds[saved.kind] + " 완료" });
+      void fileChanges.setSession(id);
+    } catch (error) {
+      saves.set(proposal.name, { state: "error", message: error.message });
+    }
+    if (!disposed) drawTranscript();
+  }
+  function filePlanView(key, proposals) {
+    const saves = fileSaves.get(key) ?? new Map();
+    const box = make("section", "", "console-file-plan");
+    const head = make("div", "", "console-file-plan-head");
+    const done = proposals.every(item => saves.get(item.name)?.state === "saved");
+    head.append(make("strong", (done ? "작업 폴더에 반영한 파일 · " : "작업 폴더에 반영할 파일 · ") + proposals.length + "개"));
+    const pending = proposals.filter(item => !["saved", "saving"].includes(saves.get(item.name)?.state));
+    if (pending.length > 1) {
+      const all = make("button", "", "console-change-button console-save-all");
+      all.append(svgIcon("save"), "모두 저장");
+      all.type = "button";
+      all.addEventListener("click", () => void (async () => { for (const item of pending) await saveProposal(key, item); })());
+      head.append(all);
+    }
+    box.append(head);
+    const list = make("ul");
+    for (const proposal of proposals) {
+      const entry = saves.get(proposal.name);
+      const row = make("li");
+      const lines = proposal.content === null ? "삭제" : proposal.content.replace(/\n$/u, "").split("\n").length + "줄";
+      row.append(make("code", proposal.name), make("span", lines, "console-note"));
+      if (entry?.state === "saved") row.append(make("span", "✓ " + entry.message, "console-file-saved"));
+      else {
+        if (entry?.state === "error") row.append(make("span", entry.message, "console-file-error"));
+        const save = iconButton(proposal.content === null ? "trash" : "save",
+          (entry?.state === "saving" ? "저장 중 · " : proposal.content === null ? "삭제 · " : "저장 · ") + proposal.name,
+          () => void saveProposal(key, proposal), "console-file-save");
+        save.disabled = entry?.state === "saving";
+        // Deleting is confirmed with a labelled button, so it is not missed next to the file name.
+        if (proposal.content === null) { save.classList.add("console-file-delete"); save.append("삭제 실행"); }
+        row.append(save);
+      }
+      list.append(row);
+    }
+    box.append(list);
+    return box;
+  }
+  const agentPhases = { READING: "페이지를 읽는 중", THINKING: "다음 동작을 정하는 중", ACTING: "브라우저에서 동작하는 중" };
+  // A browser task in the transcript: while running, the shimmering step title, the steps so far and a stop
+  // button; when done, the outcome, a capture of the page and the collapsible list of steps.
+  function agentResult(turn, newest) {
+    const result = make("div", "", "console-result");
+    const state = turn.agent, steps = state.steps ?? [];
+    if (turn.status === "RUNNING") {
+      const activity = make("div", "", "console-live-activity");
+      const title = make("p", (agentPhases[state.phase] ?? "브라우저 작업 준비 중") + (steps.length ? " · " + steps.length + "단계 진행" : ""),
+        "console-note console-waiting");
+      title.setAttribute("role", "status");
+      const seconds = Math.max(0, Math.floor((Date.now() - turn.started) / 1000));
+      const elapsed = make("time", seconds >= 60 ? Math.floor(seconds / 60) + "분 " + seconds % 60 + "초" : seconds + "초", "console-elapsed");
+      const stop = make("button", "중지", "console-change-button");
+      stop.type = "button";
+      stop.disabled = !state.id || Boolean(state.stopping);
+      stop.addEventListener("click", () => {
+        state.stopping = stop.disabled = true;
+        void post("/api/browser-agent/stop", { id: state.id }).catch(() => {});
+      });
+      activity.append(title, elapsed, stop);
+      result.append(activity, stepListView([...agentSteps(steps), { key: "next", state: "current",
+        label: agentPhases[state.phase] ?? "브라우저 작업 준비 중", body: null }], state.openSteps ??= new Set()));
+    } else {
+      result.append(responseBody(turn.output ?? ""));
+      if (turn.capture) {
+        const shot = make("img", "", "console-browser-capture");
+        shot.src = turn.capture;
+        shot.alt = "브라우저 화면 캡처";
+        if (newest) shot.addEventListener("load", () => { transcript.scrollTop = transcript.scrollHeight; }, { once: true });
+        result.append(shot);
+      }
+    }
+    if (turn.status !== "RUNNING" && steps.length) result.append(stepListView(agentSteps(steps), state.openSteps ??= new Set()));
+    return result;
+  }
+  function agentSteps(steps) {
+    return steps.map(step => ({ key: step.step, state: "done", label: step.step + ". " + step.label,
+      body: [...(step.thought ? [make("p", step.thought)] : []),
+        make("p", [step.title || step.url, step.outcome].filter(Boolean).join(" · "), "console-note")] }));
+  }
+  // ── The work agent ──
+  const workPhases = { READING: "작업 폴더를 살피는 중", PLANNING: "성공 기준을 정리하는 중", THINKING: "다음 작업을 정하는 중", ACTING: "실행하는 중",
+    APPROVAL: "명령 실행 승인을 기다리는 중", REVIEWING: "목표 달성 여부를 검토하는 중" };
+  const changeKinds = { added: "추가", modified: "수정", deleted: "삭제" };
+  function workVerdict(run) {
+    if (run.status === "FAILED") return "❌ 진행 실패";
+    if (run.status === "STOPPED") return "■ 중지했습니다";
+    if (run.result === "question") return "❓ 확인이 필요합니다";
+    if (run.result === "fail") return "❌ 완료하지 못했습니다";
+    if (run.result === "pass") return run.mode === "goal" ? "🎯 목표 달성" : "✅ 완료";
+    return "ℹ️ 완료";
+  }
+  function workSteps(run) {
+    return (run.steps ?? []).map((step, index) => ({ key: "w" + index, state: step.ok === false ? "failed" : "done",
+      label: (step.step ? step.step + ". " : "") + step.label + (step.seconds >= 2 ? " · " + step.seconds + "초" : ""),
+      body: step.thought || step.output ? [...(step.thought ? [make("p", step.thought, "console-note")] : []),
+        ...(step.output ? [make("pre", step.output)] : [])] : null }));
+  }
+  // While the model writes its next action, the readable part of the JSON (the report, the file, the command or
+  // the reason) is shown instead of the raw JSON; command and test output is shown as it is.
+  function liveText(text) {
+    const body = String(text).replace(/<think>[\s\S]*?(<\/think>|$)/giu, "");
+    if (!/^\s*[{`]/u.test(body)) return body || "생각하는 중…";
+    const field = ["summary", "content", "new", "command", "question", "task", "thought"]
+      .map(key => new RegExp('"' + key + '"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)', "u").exec(body)).find(Boolean);
+    const fenced = /\n\s*`{3,}[^\n]*\n([\s\S]*)$/u.exec(body);
+    if (fenced) return fenced[1];
+    if (!field) return "작성 중…";
+    return field[1].replace(/\\n/gu, "\n").replace(/\\t/gu, "  ").replace(/\\"/gu, '"').replace(/\\\\/gu, "\\");
+  }
+  function workResult(turn) {
+    const run = turn.work;
+    const running = run.status === "RUNNING" || !run.status;
+    const result = make("div", "", "console-result console-work");
+    result.dataset.run = run.id ?? "";
+    if (run.mode === "goal") {
+      const banner = make("div", "", "console-goal");
+      banner.dataset.state = running ? "running" : run.status === "COMPLETED" && run.result === "pass" ? "met" : "open";
+      banner.append(make("strong", "🎯 목표"), make("span", run.goal ?? turn.request, "console-goal-text"),
+        make("span", running ? "진행 중" : banner.dataset.state === "met" ? "달성" : "미달성", "console-goal-state"));
+      result.append(banner);
+    }
+    // A goal shows its success criteria and, under them, the agent's own work plan.
+    for (const [items, name] of [[run.plan, run.criteria ? "성공 기준" : "작업 계획"], [run.todo, "작업 계획"]]) {
+      if (!items?.length) continue;
+      if (run.criteria) result.append(make("p", name, "console-work-plan-title"));
+      const plan = make("ul", "", "console-work-plan");
+      plan.setAttribute("aria-label", name);
+      for (const step of items) {
+        const entry = make("li", step.title);
+        entry.dataset.done = String(Boolean(step.done));
+        plan.append(entry);
+      }
+      result.append(plan);
+    }
+    if (running) {
+      const activity = make("div", "", "console-live-activity");
+      const title = make("p", (workPhases[run.phase] ?? "작업을 준비하는 중") + (run.steps?.length ? " · " + run.steps.length + "단계" : ""),
+        "console-note console-waiting");
+      title.setAttribute("role", "status");
+      const seconds = Math.max(0, Math.floor((Date.now() - turn.started) / 1000));
+      const elapsed = make("time", seconds >= 60 ? Math.floor(seconds / 60) + "분 " + seconds % 60 + "초" : seconds + "초", "console-elapsed");
+      const stop = make("button", "중지", "console-change-button");
+      stop.type = "button";
+      stop.disabled = !run.id || Boolean(turn.stopping);
+      stop.addEventListener("click", () => {
+        turn.stopping = stop.disabled = true;
+        void post("/api/work-agent/stop", { id: run.id }).catch(() => {});
+      });
+      activity.append(title, elapsed, stop);
+      result.append(activity);
+      if (run.pending) {
+        const card = make("div", "", "console-approval");
+        card.append(make("strong", "명령 실행 승인"), make("code", run.pending.command),
+          make("p", "작업 폴더에서 이 명령을 실행할까요? 읽기·빌드·테스트 외의 명령은 승인 후 실행합니다.", "console-note"));
+        const row = make("div", "", "console-approval-actions");
+        for (const [decision, label] of [["once", "실행"], ["always", "이 세션에서 모두 허용"], ["deny", "거부"]]) {
+          const choice = make("button", label, "console-change-button" + (decision === "once" ? " console-primary" : ""));
+          choice.type = "button";
+          choice.addEventListener("click", () => {
+            for (const other of row.querySelectorAll("button")) other.disabled = true;
+            void post("/api/work-agent/approve", { id: run.id, decision }).catch(error => msg(status, error.message));
+          });
+          row.append(choice);
+        }
+        card.append(row);
+        result.append(card);
+      }
+      const now = { key: "now", state: "current", label: workPhases[run.phase] ?? "작업을 준비하는 중",
+        body: run.live ? [make("pre", liveText(run.live))] : null };
+      result.append(stepListView([...workSteps(run), now], turn.openSteps ??= new Set(["now"])));
+      return result;
+    }
+    result.append(responseBody(workVerdict(run) + "\n\n" + ((run.status === "FAILED" ? run.error : run.summary) || "")));
+    if (run.changes?.length) {
+      const box = make("section", "", "console-file-plan console-work-changes");
+      const head = make("div", "", "console-file-plan-head");
+      head.append(make("strong", "바뀐 파일 · " + run.changes.length + "개"));
+      const show = make("button", "Git 변경점 보기", "console-change-button");
+      show.type = "button";
+      show.addEventListener("click", () => {
+        void fileChanges.setSession(current?.id ?? null);
+        fileChanges.element.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+      head.append(show);
+      // 되돌리기: the files go back to their content before this run (files changed since are left alone).
+      if (Object.keys(run.backups ?? {}).length && !run.reverted) {
+        const undo = make("button", turn.confirmRevert ? "정말 되돌릴까요? 확인" : "이 작업 되돌리기", "console-change-button console-revert");
+        undo.type = "button";
+        undo.addEventListener("click", () => {
+          if (!turn.confirmRevert) { turn.confirmRevert = true; drawTranscript(); return; }
+          undo.disabled = true;
+          void post("/api/work-agent/revert", { id: run.id }).then(result => {
+            run.reverted = result;
+            turn.confirmRevert = false;
+            void fileChanges.setSession(current?.id ?? null);
+            drawTranscript();
+          }).catch(error => { turn.confirmRevert = false; msg(status, error.message); drawTranscript(); });
+        });
+        head.append(undo);
+      }
+      const list = make("ul");
+      for (const change of run.changes) {
+        const row = make("li");
+        const kind = make("span", changeKinds[change.kind] ?? change.kind, "console-change-kind");
+        kind.dataset.kind = change.kind;
+        row.append(kind, make("code", change.path));
+        list.append(row);
+      }
+      box.append(head, list);
+      if (run.reverted) box.append(make("p", "↩ 되돌렸습니다 · 복원 " + run.reverted.restored.length + "개" +
+        (run.reverted.skipped.length ? " · 이후에 바뀌어 건너뜀: " + run.reverted.skipped.join(", ") : ""), "console-note"));
+      else if (run.steps?.some(step => step.action === "run")) box.append(make("p",
+        "명령 실행으로 바뀐 파일은 목록에 없을 수 있습니다. Git 변경점에서 함께 확인하세요.", "console-note"));
+      result.append(box);
+    }
+    if (run.steps?.length) {
+      const fold = make("details", "", "console-work-steps");
+      fold.open = Boolean(turn.stepsOpen);
+      fold.addEventListener("toggle", () => { turn.stepsOpen = fold.open; });
+      const seconds = Math.round(((run.finished ?? Date.now()) - run.started) / 1000);
+      fold.append(make("summary", "작업 과정 · " + run.steps.length + "단계 · " +
+        (seconds >= 60 ? Math.floor(seconds / 60) + "분 " + seconds % 60 + "초" : seconds + "초")),
+        stepListView(workSteps(run), turn.openSteps ??= new Set()));
+      result.append(fold);
+    }
+    return result;
+  }
+  // The session's target (업무·직원·프로젝트) and its last answers go along, so the agent works for that target.
+  function workContext() {
+    const parts = [];
+    const brief = targetBrief(getSnapshot(), current?.target ?? scope);
+    if (brief) parts.push(brief);
+    const answered = (current?.turns ?? []).filter(turn => turn.status === "COMPLETED" && turn.output).slice(-2);
+    for (const turn of answered) parts.push("이전 요청: " + String(turn.request).slice(0, 300) + "\n이전 답변: " + String(turn.output).slice(0, 1200));
+    return parts.join("\n\n");
+  }
+  // Goals the user registered with "/목표 …" (several per session). They show above the prompt until achieved
+  // (closed automatically) or closed with ✕; one runs at a time in a session and the rest wait their turn.
+  const goalTray = make("div", "", "console-goals");
+  goalTray.setAttribute("aria-label", "목표");
+  const stored = (key, fallback) => { try { return JSON.parse(window.localStorage.getItem(key) ?? "null") ?? fallback; } catch { return fallback; } };
+  const store = (key, value) => { try { window.localStorage.setItem(key, JSON.stringify(value)); } catch {} };
+  let goalQueue = stored("snc-goal-queue", []).filter(item => item && item.key && item.sessionId && item.goal);
+  const closedGoals = new Set(stored("snc-closed-goals", []));
+  const saveGoals = () => { store("snc-goal-queue", goalQueue); store("snc-closed-goals", [...closedGoals].slice(-300)); };
+  const closingGoals = new Map();
+  function closeGoal(id) { closedGoals.add(id); closingGoals.delete(id); saveGoals(); drawGoals(); }
+  function drawGoals() {
+    const sessionId = current?.id ?? null;
+    const items = [];
+    for (const turn of workTurns) {
+      const run = turn.work;
+      if (turn.sessionId !== sessionId || run.mode !== "goal" || !run.id || closedGoals.has(run.id)) continue;
+      const state = run.status === "RUNNING" || !run.status ? (run.pending ? "approval" : "running")
+        : run.status === "COMPLETED" && run.result === "pass" ? "met" : "open";
+      if (state === "met") {
+        // An achieved goal closes by itself shortly after; one achieved while the app was closed just closes.
+        if (!turn.seenRunning) { closedGoals.add(run.id); saveGoals(); continue; }
+        if (!closingGoals.has(run.id)) closingGoals.set(run.id, window.setTimeout(() => closeGoal(run.id), 5000));
+      }
+      items.push({ id: run.id, goal: run.goal ?? turn.request, state, started: turn.started });
+    }
+    for (const item of goalQueue) if (item.sessionId === sessionId) items.push({ key: item.key, goal: item.goal, state: "waiting", started: item.added });
+    goalTray.replaceChildren();
+    goalTray.hidden = !items.length;
+    for (const item of items.sort((left, right) => left.started - right.started)) {
+      const chip = make("div", "", "console-goal-chip");
+      chip.dataset.state = item.state;
+      // The state is a small icon; its name is the tooltip and the accessible label.
+      const label = { running: "진행 중", approval: "승인 필요", met: "달성", open: "미달성", waiting: "대기" }[item.state];
+      const icon = make("span", { running: "🚀", approval: "🔔", met: "🎉", open: "🌧️", waiting: "💤" }[item.state], "console-goal-badge");
+      icon.title = label;
+      icon.setAttribute("role", "img");
+      icon.setAttribute("aria-label", label);
+      chip.append(make("span", "🎯", "console-goal-icon"), make("span", item.goal, "console-goal-chip-text"), icon);
+      chip.title = item.goal + " · " + label;
+      const close = button("✕", () => void endGoal(item), "console-goal-close");
+      const live = item.state === "running" || item.state === "approval";
+      close.setAttribute("aria-label", live ? "목표 중지하고 닫기" : "목표 닫기");
+      close.title = live ? "중지하고 닫기" : "닫기";
+      chip.append(close);
+      goalTray.append(chip);
+    }
+  }
+  async function endGoal(item) {
+    if (item.key) { goalQueue = goalQueue.filter(entry => entry.key !== item.key); saveGoals(); drawGoals(); return; }
+    if (item.state === "running" || item.state === "approval") await post("/api/work-agent/stop", { id: item.id }).catch(error => msg(status, error.message));
+    closeGoal(item.id);
+  }
+  // The next waiting goal of a session starts once nothing runs there.
+  async function startNextGoal(sessionId) {
+    if (workTurns.some(turn => turn.sessionId === sessionId && turn.work.status === "RUNNING")) return;
+    const next = goalQueue.find(item => item.sessionId === sessionId);
+    if (!next) return;
+    goalQueue = goalQueue.filter(item => item !== next);
+    saveGoals();
+    try { await startWork(sessionId, next.request, { mode: "goal", goal: next.goal }, next.context); }
+    catch (error) { if (current?.id === sessionId) msg(status, "목표를 시작하지 못했습니다: " + error.message); drawGoals(); }
+  }
+  function workSignature(run) {
+    return JSON.stringify([run.status, run.phase, run.steps?.length, run.live?.length, run.pending?.command, run.plan, run.todo, run.changes?.length]);
+  }
+  async function followWork(turn) {
+    if (turn.following) return;
+    turn.following = true;
+    let failures = 0;
+    try {
+      while (!disposed) {
+        await new Promise(resolve => window.setTimeout(resolve, 800));
+        let state;
+        try { state = await post("/api/work-agent/status", { id: turn.work.id }); failures = 0; }
+        catch (error) {
+          if (++failures < 8) continue;
+          Object.assign(turn.work, { status: "FAILED", error: error.message });
+          break;
+        }
+        const before = workSignature(turn.work);
+        if (state.status === "RUNNING") turn.seenRunning = true;
+        Object.assign(turn.work, state);
+        turn.status = state.status;
+        if (state.status !== "RUNNING") break;
+        if (current?.id !== turn.sessionId) continue;
+        if (workSignature(turn.work) !== before) drawTranscript();
+        else {
+          // Only the clock moved.
+          const clock = [...transcript.querySelectorAll(".console-work")].find(node => node.dataset.run === turn.work.id)?.querySelector(".console-elapsed");
+          const seconds = Math.max(0, Math.floor((Date.now() - turn.started) / 1000));
+          if (clock) clock.textContent = seconds >= 60 ? Math.floor(seconds / 60) + "분 " + seconds % 60 + "초" : seconds + "초";
+        }
+      }
+    } finally { turn.following = false; }
+    if (disposed) return;
+    if (current?.id === turn.sessionId) {
+      drawTranscript(true);
+      if (turn.work.changes?.length) void fileChanges.setSession(current.id);
+    }
+    void startNextGoal(turn.sessionId);
+  }
+  // Runs stored for a session are shown when it is opened; one still running is followed again.
+  async function loadWorkRuns(sessionId) {
+    if (!sessionId) return;
+    const { runs } = await post("/api/work-agent/list", { sessionId }).catch(() => ({ runs: [] }));
+    if (disposed) return;
+    let added = false;
+    for (const run of runs ?? []) {
+      const known = workTurns.find(turn => turn.work.id === run.id);
+      if (known) { if (!known.following && run.status !== "RUNNING") Object.assign(known.work, run); continue; }
+      const turn = { sessionId, request: run.goal, attachments: [], status: run.status, monitoring: true, started: run.started, work: { ...run } };
+      workTurns.push(turn);
+      added = true;
+      if (run.status === "RUNNING") void followWork(turn);
+    }
+    if (added && current?.id === sessionId) drawTranscript(true);
+    void startNextGoal(sessionId);
+  }
+  const runningWork = () => workTurns.find(turn => turn.sessionId === (current?.id ?? null) && turn.work.status === "RUNNING");
+  async function runWorkAgent(requested, work, marker) {
+    if (!work.goal) { msg(status, work.mode === "goal" ? "달성할 목표를 입력하세요. 예: /목표 로그인 E2E 테스트가 모두 통과하게 만들기" : "할 일을 입력하세요."); return; }
+    if (!current && !(await createSession(requested.trim().replace(/\s+/gu, " ").slice(0, 60), marker))) return;
+    if (!sessionFolder) {
+      msg(status, "에이전트가 작업할 폴더를 선택하세요.");
+      await fileChanges.choose();
+      if (!sessionFolder) { msg(status, "작업 폴더를 선택해야 에이전트가 파일과 명령을 다룰 수 있습니다."); return; }
+    }
+    const sessionId = current.id;
+    if (prompt.value === requested) prompt.value = "";
+    sizePrompt();
+    if (work.mode === "goal" && (runningWork() || goalQueue.some(item => item.sessionId === sessionId))) {
+      // Another goal or task is working here: this goal waits its turn.
+      goalQueue.push({ key: window.crypto.randomUUID(), sessionId, goal: work.goal, request: requested, context: workContext(), added: Date.now() });
+      saveGoals();
+      msg(status, "목표를 등록했습니다. 진행 중인 작업이 끝나면 이어서 시작합니다.");
+      drawGoals();
+      return;
+    }
+    msg(status, "");
+    await startWork(sessionId, requested, work, workContext());
+  }
+  async function startWork(sessionId, requested, work, context) {
+    const { id } = await post("/api/work-agent/start", { sessionId, goal: work.goal, mode: work.mode, context,
+      ...(work.script ? { script: work.script, language: work.language } : {}) });
+    const turn = { sessionId, request: requested, attachments: [], status: "RUNNING", monitoring: true, started: Date.now(), seenRunning: true,
+      work: { id, mode: work.mode, goal: work.goal, status: "RUNNING", phase: "READING", steps: [], plan: [], changes: [], started: Date.now() } };
+    workTurns.push(turn);
+    if (current?.id === sessionId) drawTranscript(true);
+    void followWork(turn);
+  }
+  // Each site in turn, each in its own browser when there are several; every page is captured.
+  async function runBrowsing(requested, commands, marker = sequence) {
+    const outputs = [], captures = [];
+    for (const command of commands) {
+      try {
+        const opened = await browserView.open(command.url);
+        outputs.push(describeBrowserCommand(command, opened.endpoint));
+        if (opened.capture) captures.push(opened.capture);
+      } catch (error) { outputs.push(command.site + "에서 열지 못했습니다: " + error.message + (command.url ? "\n" + command.url : "")); }
+      if (disposed || marker !== sequence) return;
+    }
+    monitoringTurns = [...monitoringTurns, {sessionId:current?.id ?? null, request:requested, output:outputs.join("\n\n"), captures,
+      attachments:[], status:"COMPLETED", monitoring:true, started:Date.now()}].slice(-8);
+    msg(status, "");
+    drawTranscript(true);
+  }
+  // A ```browser block from an answer: an open/search instruction, or a browser task for the agent.
+  async function runBrowserText(text) {
+    if (submitting) return;
+    // A bare address is opened (in the browser of its site).
+    let address = null;
+    if (/^https?:\/\/\S+$/iu.test(text)) { try { address = new URL(text); } catch {} }
+    const commands = address ? [{ url: address.href, site: address.hostname }] : parseBrowserCommands(text);
+    if (commands) await runBrowsing(text, commands);
+    else if (text) await runBrowserAgent(text, sequence);
+  }
+  async function runBrowserAgent(requested, marker) {
+    const turn = { sessionId: current?.id ?? null, request: requested, attachments: [], status: "RUNNING", monitoring: true,
+      started: Date.now(), agent: { phase: null, steps: [], open: false } };
+    monitoringTurns = [...monitoringTurns, turn].slice(-8);
+    if (prompt.value === requested) prompt.value = "";
+    msg(status, "");
+    sizePrompt();
+    drawTranscript(true);
+    try {
+      // A task on the page in view stays in the selected browser; one on a site without a known address starts in an
+      // empty browser, so a browser showing another site is not taken over.
+      const start = browserStartUrl(requested);
+      const here = /(?:이|현재|지금|열린|보이는)\s*(?:페이지|화면|사이트|탭|브라우저)|여기서/u.test(requested);
+      const opened = await browserView.open(start, { fresh: !start && !here });
+      const { id } = await post("/api/browser-agent/start", { browserId: opened.browserId, goal: requested });
+      turn.agent.id = id;
+      for (;;) {
+        await new Promise(resolve => window.setTimeout(resolve, 800));
+        if (disposed) return;
+        const state = await post("/api/browser-agent/status", { id });
+        Object.assign(turn.agent, state, { openSteps: turn.agent.openSteps, stopping: turn.agent.stopping });
+        if (state.status !== "RUNNING") break;
+        drawTranscript();
+      }
+      const state = turn.agent;
+      const verdict = state.status === "FAILED" ? "❌ 진행 실패" : state.status === "STOPPED" ? "■ 중지했습니다" :
+        state.result === "pass" ? "✅ 통과" : state.result === "fail" ? "❌ 실패" : "ℹ️ 완료";
+      turn.output = verdict + "\n\n" + ((state.status === "FAILED" ? state.error : state.summary) || "");
+      turn.capture = state.capture;
+    } catch (error) {
+      turn.output = "브라우저 작업을 시작하지 못했습니다: " + error.message;
+    }
+    turn.status = "COMPLETED";
+    if (!disposed) drawTranscript(true);
+  }
+  function updateLiveView(progress, retryAt) {
+    if (!liveView) return;
+    const output = progress?.output ?? "";
+    liveView.activity.dataset.state = retryAt ? "rate-wait" : output ? "writing" : "waiting";
+    liveView.failures = 0;
+    msg(liveView.feedback, retryAt ? "재요청 대기" :
+      activityLabels[progress?.phase] ?? (output ? "응답 작성 중" : states.RUNNING));
+    const keepBottom = transcript.scrollHeight - transcript.clientHeight - transcript.scrollTop < 56;
+    const log = workLog(liveView.id);
+    // A simple request is answered in one fast pass (the server says so): one step instead of the review loop.
+    if (progress?.speed === "QUICK" && !log.quick && log.current < 0) {
+      log.quick = true;
+      log.plan = [{ phase: "DRAFTING", label: "빠른 답변", optional: false, state: "pending" }];
+    }
+    const phase = progress?.phase;
+    if (stepNames[phase] && log.plan[log.current]?.phase !== phase) enterPhase(log, phase, output);
+    if (output && output !== log.baseline) {
+      log.baseline = null;
+      if (log.current < 0) enterPhase(log, "DRAFTING");
+      const entry = log.entries.at(-1);
+      // A new pass in the same step (another candidate, a continuation) is added under it.
+      if (entry.text && !output.startsWith(entry.text.slice(0, 40))) log.entries.push({ index: entry.index, text: output });
+      else entry.text = output;
+    }
+    const signature = JSON.stringify([log.plan.map(step => step.state), log.entries.map(entry => entry.text.length)]);
+    if (liveView.signature !== signature) {
+      liveView.signature = signature;
+      liveView.steps.replaceChildren(stepListView(modelSteps(liveView.id), log.openSteps));
+    }
+    if (keepBottom) transcript.scrollTop = transcript.scrollHeight;
+  }
+  function observeProgress(sessionId, turnId, observe) {
+    let timer, stopped = false;
+    async function read() {
+      if (stopped || disposed) return;
+      try {
+        const state = await call("turn-progress", { sessionId, turnId });
+        if (!stopped && !disposed && state.progress) observe(state.progress);
+      } catch { /* The main operation still returns the authoritative outcome. */ }
+      if (!stopped && !disposed) timer = window.setTimeout(read, 150);
+    }
+    timer = window.setTimeout(read, 120);
+    return () => { stopped = true; window.clearTimeout(timer); };
+  }
+
+  function stopPoll() { window.clearTimeout(poll); poll = null; }
+  function pollSession(delay = 140) {
+    stopPoll();
+    if (disposed || !attached || !liveTurn()) return;
+    const id = current.id, turnId = liveTurn().id;
+    poll = window.setTimeout(async () => {
+      try {
+        const live = await call("turn-progress", { sessionId: id, turnId });
+        if (disposed || !attached || current?.id !== id || liveTurn()?.id !== turnId) return;
+        if (live.status === "RUNNING" || live.status === "PREPARING") {
+          if (liveView?.id === turnId) updateLiveView(live.progress, live.retryAt);
+          pollSession();
+          return;
+        }
+        const next = await call("session", { id });
+        if (disposed || !attached || current?.id !== id || liveTurn()?.id !== turnId) return;
+        const finish = () => {
+          if (disposed || !attached || current?.id !== id || liveTurn()?.id !== turnId) return;
+          current = next;
+          drawTranscript();
+          drawControls();
+          void fileChanges.setSession(id);
+          applyInstructed(completed);
+        };
+        const completed = next.turns.find(turn => turn.id === turnId);
+        if (liveView?.id === turnId && completed?.output && completed.provider !== "local-script") {
+          msg(liveView.feedback, "응답 작성 중");
+          finishLog(turnId);
+          revealText(liveView, completed.output, finish);
+        } else { finishLog(turnId); finish(); }
+      } catch (error) {
+        if (disposed || !attached || current?.id !== id || liveTurn()?.id !== turnId) return;
+        if (liveView?.id === turnId) {
+          liveView.failures++;
+          liveView.activity.dataset.state = "reconnecting";
+          msg(liveView.feedback, "상태 확인 연결이 끊겼습니다. 다시 확인 중");
+        }
+        pollSession(Math.min(4000, 250 * 2 ** Math.min(liveView?.failures ?? 1, 4)));
+      }
+    }, delay);
+  }
+  async function run(action) {
+    try { await action(); }
+    catch (error) { if (!disposed) msg(status, explain(error.code) ?? error.message); }
+  }
+  async function select(id) {
+    if (submitting || current?.id === id) return;
+    const marker = ++sequence;
+    const next = await call("session", { id });
+    if (disposed || marker !== sequence || !matches(next)) return;
+    closeCompletion();
+    rememberDraft();
+    current = next;
+    const draft = drafts.get(id);
+    prompt.value = draft?.prompt ?? "";
+    attachments = draft?.files ?? [];
+    images = draft?.images ?? [];
+    skillIds = draft?.skills ?? [];
+    sizePrompt();
+    pendingTurn = null;
+    msg(status, "");
+    drawSessions(); drawTranscript(true); drawControls(); pollSession();
+    void fileChanges.setSession(id);
+    void loadWorkRuns(id);
+    prompt.focus({ preventScroll: true });
+  }
+  function newSession() {
+    closeCompletion();
+    monitoringTurns = [];
+    rememberDraft();
+    sequence++;
+    stopPoll();
+    current = null;
+    attachments = [];
+    images = [];
+    skillIds = [];
+    pendingTurn = null;
+    prompt.value = "";
+    sizePrompt();
+    msg(status, "");
+    drawSessions(); drawTranscript(true); drawControls();
+    void fileChanges.setSession(null);
+  }
+  async function saveSession(changes) {
+    if (!current) return;
+    const marker = sequence;
+    const updated = await call("edit-session", { id: current.id, title: current.title,
+      archived: current.archived, ...changes });
+    if (disposed || marker !== sequence || current?.id !== updated.id) return false;
+    current = updated;
+    drawControls();
+    await loadSessions({ reset: true });
+    return !disposed && marker === sequence && current?.id === updated.id;
+  }
+  async function commitTitle() {
+    if (!current || saveTitleButton.disabled) return;
+    const original = sessionTitle.value;
+    const marker = sequence;
+    savingTitle = true;
+    drawControls();
+    try {
+      if (await saveSession({ title: original.trim() })) {
+        if (sessionTitle.value === original) {
+          sessionTitle.value = current.title;
+          saveTitleButton.replaceChildren(svgIcon("done"));
+        }
+        msg(status, "Title saved.");
+      }
+    } catch (error) {
+      if (!disposed && marker === sequence) msg(status, explain(error.code) ?? error.message);
+    } finally {
+      savingTitle = false;
+      if (!disposed) drawControls();
+    }
+  }
+  sessionTitle.addEventListener("input", () => {
+    saveTitleButton.replaceChildren(svgIcon("save"));
+    updateTitleControls();
+  });
+  sessionTitle.addEventListener("keydown", event => {
+    if (event.key !== "Enter" || event.isComposing || event.keyCode === 229 || event.repeat) return;
+    event.preventDefault();
+    void commitTitle();
+  });
+  async function createSession(name, marker) {
+    const created = await call("create-session", { title: name, target: scope,
+      expectedRevision: getSnapshot().revision });
+    if (marker !== sequence || disposed) return false;
+    current = created;
+    await fileChanges.setSession(created.id,true);
+    return marker === sequence && !disposed;
+  }
+  function chooseTarget(target){
+    if(submitting||liveTurn())return;
+    if(scopeKey(target)===scopeKey(current?.target??scope))return;
+    const draft={text:prompt.value,files:attachments,images,skills:skillIds};
+    scope=target;newSession();prompt.value=draft.text;attachments=draft.files;images=draft.images;skillIds=draft.skills;
+    sizePrompt();drawControls();void loadSessions({reset:true});onTargetChange(target);
+  }
+  function selectionRow(title, value, detail) {
+    const checkbox = input("checkbox");
+    checkbox.value = value;
+    checkbox.checked = pickerSelection.has(value);
+    checkbox.addEventListener("change", () => {
+      if (checkbox.checked) pickerSelection.add(value);
+      else pickerSelection.delete(value);
+    });
+    const row = make("label", "", "console-picker-choice");
+    const description = make("span", "", "console-picker-choice-text");
+    description.append(make("strong", title));
+    if (detail && detail !== title) description.append(make("small", detail, "console-picker-reference-id"));
+    checkbox.setAttribute("aria-label", title);
+    row.append(checkbox, description);
+    return row;
+  }
+  function renderPickerItems() {
+    const query = pickerSearch.value.trim().toLocaleLowerCase();
+    directoryItems.replaceChildren();
+    const found = (getSnapshot()?.pieces ?? []).filter(piece => piece.availability === "AVAILABLE" &&
+      [piece.name, piece.id, piece.descriptionKo].some(value => value?.toLocaleLowerCase().includes(query)));
+    for (const piece of found.slice(0, 80)) directoryItems.append(selectionRow(piece.name, piece.id, piece.id));
+    msg(pickerStatus, found.length > 80 ? "처음 80개를 표시합니다. 이름이나 ID로 검색하세요." : "최대 4개 · 다음 요청에 스킬 지침이 포함됩니다.");
+    if (!directoryItems.children.length)directoryItems.append(make("p","일치하는 항목이 없습니다.","console-picker-empty"));
+    directoryItems.scrollTop=0;
+  }
+  function openSkillPicker() {
+    pickerSelection = new Set(skillIds);
+    pickerSearch.value = "";
+    picker.showModal();
+    renderPickerItems();
+    pickerSearch.focus();
+  }
+  const pickerConfirm=button("스킬 적용",()=>{
+    if (pickerSelection.size > 4) {msg(pickerStatus,errors.CONSOLE_INVALID_SKILL);return;}
+    skillIds = [...pickerSelection];
+    picker.close();
+    drawControls();
+    prompt.focus();
+  },"button primary");
+  const pickerHeader = make("header", "", "console-picker-header");
+  const pickerHeading = make("h2", "스킬 선택");
+  const pickerClose = iconButton("close", "닫기", () => picker.close());
+  pickerHeader.append(svgIcon("skill"), pickerHeading, pickerClose);
+  const pickerSearchField=field("이름으로 검색",pickerSearch);
+  pickerSearchField.classList.add("console-picker-search");
+  pickerSearch.placeholder = "스킬 이름 또는 ID";
+  pickerSearch.addEventListener("input",renderPickerItems);
+  const pickerBody=make("div","","console-picker-body");
+  pickerBody.append(pickerSearchField,directoryItems,pickerStatus);
+  const pickerActions = make("footer", "", "console-picker-actions");
+  const pickerDismiss = button("취소", () => picker.close(), "button quiet");
+  pickerActions.append(pickerDismiss, pickerConfirm);
+  picker.append(pickerHeader, pickerBody, pickerActions);
+  const deleteDialog = make("dialog", "", "console-picker console-delete-dialog");
+  deleteDialog.setAttribute("aria-label", "Delete session");
+  const deleteHeader = make("header", "", "console-picker-header");
+  deleteHeader.append(svgIcon("trash"), make("h2", "Delete session"));
+  const deleteBody = make("div", "", "console-delete-body");
+  const deleteName = make("strong");
+  const deleteStatus = make("p", "", "console-note");
+  deleteStatus.setAttribute("role", "status");
+  deleteBody.append(deleteName, make("p", "This permanently deletes the conversation."), deleteStatus);
+  const deleteActions = make("footer", "", "console-picker-actions");
+  const deleteCancel = button("Cancel", () => deleteDialog.close(), "button quiet");
+  deleteCancel.autofocus = true;
+  const deleteConfirm = button("Delete", () => void deleteCurrentSession(), "button danger");
+  deleteActions.append(deleteCancel, deleteConfirm);
+  deleteDialog.append(deleteHeader, deleteBody, deleteActions);
+  deleteDialog.addEventListener("cancel", event => { if (deletingSession) event.preventDefault(); });
+  async function deleteCurrentSession() {
+    if (!current || deletingSession) return;
+    const id = current.id;
+    deletingSession = deleteConfirm.disabled = deleteCancel.disabled = true;
+    try {
+      await call("delete-session", { id });
+      void fileChanges.remove(id);
+      // Its waiting goals go with it.
+      goalQueue = goalQueue.filter(item => item.sessionId !== id);
+      saveGoals();
+      deleteDialog.close();
+      if (disposed) return;
+      drafts.delete(id);
+      if (current?.id === id) {
+        current = null;
+        newSession();
+        prompt.focus({ preventScroll: true });
+      }
+      await loadSessions({ reset: true });
+    } catch (error) {
+      if (!disposed) msg(deleteStatus, explain(error.code) ?? error.message);
+    } finally {
+      deletingSession = deleteConfirm.disabled = deleteCancel.disabled = false;
+      if (!disposed) drawControls();
+    }
+  }
+
+  const sidebarHeader = make("div", "", "console-sidebar-header");
+  sidebarHeader.append(make("h2", "대화 세션"), create);
+  sidebar.append(sidebarHeader, sessionList, listStatus);
+  const header = make("header", "", "console-header");
+  const titleEditor = make("div", "", "console-title-editor");
+  titleEditor.append(sessionTitle, saveTitleButton, deleteButton);
+  const folderChip = button("", () => void chooseFolder(), "console-folder-chip");
+  header.append(titleEditor, folderChip);
+  const actions = make("div", "", "console-compose-actions");
+  const fileInput=input("file");
+  fileInput.multiple=true;
+  fileInput.hidden=true;
+  fileInput.setAttribute("aria-label","내 PC 파일 첨부");
+  fileInput.accept=".txt,.md,.json,.csv,.js,.mjs,.ts,.tsx,.jsx,.css,.html,.py,.java,.go,.rs,.sql,.xml,.yaml,.yml,.toml,.ini,.sh,.ps1";
+  fileInput.addEventListener("change",()=>void run(async()=>{
+    const selected=[...fileInput.files], marker=sequence;
+    fileInput.value="";
+    if(selected.length>4 || selected.some(file=>file.size>24000)){
+      msg(status,"파일은 4개까지, 파일당 24KB까지 첨부할 수 있습니다.");
+      return;
+    }
+    const uploads=await Promise.all(selected.map(async file=>({
+      name:file.name,text:new TextDecoder("utf-8",{fatal:true}).decode(await file.arrayBuffer()),
+    })));
+    if(marker!==sequence)return;
+    const merged=new Map(attachments.map(file=>[file.name.toLowerCase(),file]));
+    for(const file of uploads)merged.set(file.name.toLowerCase(),file);
+    if(merged.size>4){msg(status,"파일을 최대 4개 선택하세요.");return;}
+    attachments=[...merged.values()];
+    msg(status,"첨부할 파일을 선택했습니다.");
+    drawControls();
+  }));
+  const imageInput = input("file");
+  imageInput.multiple = true;
+  imageInput.hidden = true;
+  imageInput.accept = imageTypes.join(',');
+  imageInput.setAttribute('aria-label', '내 PC 이미지 첨부');
+  function readImage(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new window.FileReader();
+      reader.addEventListener('load', async () => {
+        const preview = new window.Image();
+        preview.src = reader.result;
+        try {
+          await preview.decode();
+          resolve({ name: file.name, mime: file.type, base64: reader.result.split(',')[1], bytes: file.size });
+        } catch { reject(new Error('이미지를 열 수 없습니다. 파일이 손상됐는지 확인하세요.')); }
+      });
+      reader.addEventListener('error', () => reject(new Error('이미지 파일을 읽을 수 없습니다.')));
+      reader.readAsDataURL(file);
+    });
+  }
+  async function attachImages(files) {
+    if (!files.length || submitting || liveTurn() || readingImages) return;
+    if (getSnapshot()?.commandConsoleImages !== true) {
+      msg(status, '이미지를 첨부하려면 SNC 서버를 업데이트하세요.');
+      return;
+    }
+    const total = images.reduce((bytes, image) => bytes + image.bytes, 0) + files.reduce((bytes, file) => bytes + file.size, 0);
+    if (images.length + files.length > 4 || total > 2 * maxImageBytes ||
+        files.some(file => !imageTypes.includes(file.type) || !file.size || file.size > maxImageBytes || file.name.length > 140)) {
+      msg(status, imageHelp);
+      return;
+    }
+    const marker = sequence;
+    readingImages = true;
+    updateSend();
+    try {
+      const selected = await Promise.all(files.map(readImage));
+      if (disposed || marker !== sequence) return;
+      images = [...images, ...selected];
+      msg(status, `${images.length}개 이미지를 첨부했습니다.`);
+      drawControls();
+    } catch (error) {
+      if (!disposed && marker === sequence) msg(status, error.message);
+    } finally {
+      readingImages = false;
+      if (!disposed) updateSend();
+    }
+  }
+  imageInput.addEventListener('change', () => {
+    const files = [...imageInput.files];
+    imageInput.value = '';
+    void attachImages(files);
+  });
+  prompt.addEventListener('paste', event => {
+    const files = [...(event.clipboardData?.files ?? [])].filter(file => file.type.startsWith('image/'));
+    if (!files.length) return;
+    event.preventDefault();
+    void attachImages(files);
+  });
+  const folderButton = button("", () => void chooseFolder(), "console-folder-control");
+  folderButton.append(svgIcon("folder"), make("span", "", "console-folder-name"));
+  // Work on the folder goes to the agent by itself; "/목표 …" registers a goal, "/대화 …" asks for a written answer.
+  let forceChat = false;
+  prompt.placeholder = "무엇을 도와드릴까요? 목표는 /목표 … 로 등록합니다";
+  actions.append(addContext, folderButton, fileInput, imageInput, send, cancel);
+  async function chooseFolder() {
+    if (submitting) return;
+    await fileChanges.choose();
+    prompt.focus();
+  }
+  function drawFolder() {
+    const name = folderName(sessionFolder);
+    folderButton.title = sessionFolder ? "작업 폴더 · " + sessionFolder + " (눌러서 변경)" : "작업 폴더 선택 (이 PC)";
+    folderButton.setAttribute("aria-label", folderButton.title);
+    msg(folderButton.querySelector(".console-folder-name"), name || "폴더 선택");
+    folderChip.hidden = !sessionFolder;
+    msg(folderChip, sessionFolder ? "📁 " + name : "");
+    folderChip.title = sessionFolder ? "작업 폴더 · " + sessionFolder + " (눌러서 변경)" : "";
+  }
+  drawFolder();
+  const composeBox = make("div", "", "console-compose-box");
+  composeBox.append(completionPanel, attachmentsLabel, prompt, actions);
+  composer.append(goalTray, composeBox, status);
+  prompt.addEventListener("input", event => {
+    updatePrompt();
+    if (!event.isComposing) updateCompletion();
+  });
+  prompt.addEventListener("compositionend", updateCompletion);
+  prompt.addEventListener("click", updateCompletion);
+  prompt.addEventListener("blur", closeCompletion);
+  prompt.addEventListener("keyup", event => {
+    if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) updateCompletion();
+  });
+  completionList.addEventListener("mousedown", event => event.preventDefault());
+  completionList.addEventListener("click", event => {
+    const option = event.target.closest("[data-index]");
+    if (option) chooseIntegration(Number(option.dataset.index));
+  });
+  prompt.addEventListener("keydown", event => {
+    if (event.isComposing || event.keyCode === 229) return;
+    if (completion) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeCompletion();
+        return;
+      }
+      if (completionItems.length && ["ArrowDown","ArrowUp"].includes(event.key)) {
+        event.preventDefault();
+        const delta = event.key === "ArrowDown" ? 1 : -1;
+        completionSelection((completionIndex + delta + completionItems.length) % completionItems.length, true);
+        return;
+      }
+      if (!event.shiftKey && (event.key === "Enter" || (event.key === "Tab" && completionItems.length))) {
+        event.preventDefault();
+        if (!event.repeat) chooseIntegration(completionIndex);
+        return;
+      }
+    }
+    if (event.key !== "Enter" || event.shiftKey || event.repeat) return;
+    event.preventDefault();
+    if (!send.disabled) composer.requestSubmit();
+  });
+  // Absolute paths in an instruction (Windows C:\…): the session works in the folder they name, and the
+  // instruction goes on with paths relative to it, so file commands, the agent and attached files all find them.
+  let pathsResolved = false;
+  composer.addEventListener("submit", event => {
+    event.preventDefault();
+    if (send.disabled) return;
+    const written = pathsResolved ? [] : writtenPaths(prompt.value);
+    if (written.length) {
+      const original = prompt.value, marker = sequence;
+      send.disabled = true;
+      void (async () => {
+        try {
+          const result = await post("/api/local-changes/use-paths", { id: current?.id ?? null, paths: written });
+          if (marker !== sequence || disposed || prompt.value !== original) return;
+          if (result.folder) {
+            await fileChanges.setSession(current?.id ?? null);
+            prompt.value = relativeInstruction(original, result.paths);
+          }
+        } catch (error) { msg(status, error.message); return; }
+        finally { send.disabled = false; }
+        pathsResolved = true;
+        try { composer.requestSubmit(); } finally { pathsResolved = false; }
+      })();
+      return;
+    }
+    const requested = prompt.value;
+    const hasIntegration = hasIntegrationReference(requested);
+    const monitoring = !hasIntegration && isMonitoringCommand(requested);
+    const plain = !hasIntegration && !monitoring && !attachments.length && !images.length && !skillIds.length;
+    // One or more open/search instructions ("네이버는 test1, 다음은 test2 검색해줘").
+    const browsing = plain && parseBrowserCommands(requested);
+    // Browser tasks and tests: the model drives the work browser one action at a time (browser-agent.mjs).
+    const fileCommand = plain && !browsing && parseFileCommand(requested);
+    // Work on the folder (implement, fix, run, test, E2E) and goals go to the work agent (work-agent.mjs).
+    const work = !hasIntegration && !monitoring && !browsing && !fileCommand && !forceChat
+      ? workRequest(requested, Boolean(sessionFolder)) : { mode: "chat" };
+    forceChat = false;
+    const working = work.mode === "task" || work.mode === "goal";
+    // "/대화 …": the same instruction without the prefix, as a written answer.
+    // Submitted again after this event: a form ignores a submit requested while its own submit event runs.
+    if (work.mode === "chat" && work.text !== undefined && work.text !== requested) { prompt.value = work.text; forceChat = true; window.setTimeout(() => composer.requestSubmit()); return; }
+    const agentTask = plain && !browsing && !fileCommand && !working && needsBrowserAgent(requested);
+    if (!browsing && !agentTask && !working) void loadQualityMode();
+    const uploads = [...attachments];
+    const files = uploads.map(file=>file.name);
+    // Files of the work folder the instruction names ("a.txt 수정해줘") go along, so the model edits their
+    // current content.
+    const mentionedFiles = plain && !browsing && !fileCommand && !agentTask && !working
+      ? mentionedPaths(requested).filter(name => !uploads.some(file => file.name === name)) : [];
+    const imageUploads = images.map(({name,mime,base64}) => ({ name, mime, base64 }));
+    const skills = [...skillIds];
+    if (!monitoring && (skills.length || files.some(file => file.includes("/"))) && getSnapshot().commandConsoleReferences !== true) {
+      msg(status, "선택한 스킬과 하위 폴더 파일을 보내려면 대시보드를 재시작한 뒤 새로고침하세요.");
+      return;
+    }
+    const revision = getSnapshot().revision;
+    if (!monitoring && imageUploads.length && getSnapshot().commandConsoleImages !== true) {
+      msg(status, "이미지를 보내려면 SNC 서버를 업데이트하세요.");
+      return;
+    }
+    const marker = sequence;
+    submitting = true;
+    drawControls(); drawSessions();
+    status.classList.add("console-waiting");
+    msg(status, hasIntegration ? "등록된 연결을 호출하는 중" : monitoring ? "모니터링 조회 중" :
+      browsing ? browsing.map(item => item.site).join("·") + (browsing.some(item => item.query) ? "에서 검색하는 중" : " 여는 중") :
+      agentTask ? "브라우저 작업을 시작하는 중" : working ? (work.mode === "goal" ? "목표 작업을 시작하는 중" : "에이전트 작업을 시작하는 중") : "요청을 준비하는 중");
+    void run(async () => {
+      if (working || (plain && !browsing && !fileCommand && runningWork())) {
+        const going = work.mode === "goal" ? null : runningWork();
+        if (going) {
+          // The agent is working in this session: the message joins its work from the next step.
+          await post("/api/work-agent/note", { id: going.work.id, text: work.goal ?? work.text ?? requested });
+          if (prompt.value === requested) prompt.value = "";
+          msg(status, "작업 중인 에이전트에게 전달했습니다.");
+          sizePrompt();
+          return;
+        }
+        await runWorkAgent(requested, work, marker);
+        return;
+      }
+      if (fileCommand) {
+        // "a.txt 삭제해줘", "파일 추가 a.txt: …": done right away in the work folder (asking for it first if none).
+        const key = window.crypto.randomUUID();
+        monitoringTurns = [...monitoringTurns, { sessionId: current?.id ?? null, request: requested, attachments: [], status: "COMPLETED",
+          monitoring: true, started: Date.now(), key, files: [fileCommand] }].slice(-8);
+        if (prompt.value === requested) prompt.value = "";
+        msg(status, "");
+        sizePrompt();
+        drawTranscript(true);
+        await applyProposals(key, [fileCommand]);
+        return;
+      }
+      if (agentTask) {
+        // Followed in the background, so other sessions can be used meanwhile.
+        void runBrowserAgent(requested, marker);
+        return;
+      }
+      if (browsing) {
+        if (prompt.value === requested) prompt.value = "";
+        sizePrompt();
+        await runBrowsing(requested, browsing, marker);
+        return;
+      }
+      if (monitoring) {
+        const output = await runMonitoringCommand(requested, {get,post});
+        if (disposed || marker !== sequence) return;
+        monitoringTurns = [...monitoringTurns, {sessionId:current?.id ?? null, request:requested, output,
+          attachments:[], status:"COMPLETED", monitoring:true, started:Date.now()}].slice(-8);
+        if (prompt.value === requested) prompt.value = "";
+        msg(status, "");
+        sizePrompt();
+        drawTranscript(true);
+        return;
+      }
+      // E2E and browser test instructions open the work browser so the test run connects to it.
+      if (needsWorkBrowser(requested)) void browserView.ensure().catch(() => {});
+      const sentAlong = [];
+      for (const name of mentionedFiles) {
+        if (uploads.length >= 4) break;
+        const file = await post("/api/local-changes/read", { id: current?.id ?? null, name }).catch(() => null);
+        if (!file?.exists || new TextEncoder().encode(file.content).length > 24000) continue;
+        uploads.push({ name, text: file.content });
+        files.push(name);
+        sentAlong.push(name);
+      }
+      // The session's work folder goes along with every answer: its path and file list, and for a question about the
+      // folder itself its main files, so the answer is about the folder the user chose.
+      let folderContext = null;
+      if (sessionFolder && plain) {
+        const view = await post("/api/local-changes/overview", { id: current?.id ?? null }).catch(() => null);
+        if (view?.folder) {
+          folderContext = { path: view.folder, files: view.files, total: view.total };
+          if (!sentAlong.length && aboutFolder(requested)) for (const name of keyFiles(view.files)) {
+            if (uploads.length >= 4) break;
+            const file = await post("/api/local-changes/read", { id: current?.id ?? null, name }).catch(() => null);
+            if (!file?.exists || new TextEncoder().encode(file.content).length > 24000) continue;
+            uploads.push({ name, text: file.content });
+            files.push(name);
+            sentAlong.push(name);
+          }
+        }
+      }
+      if (sentAlong.length) msg(status, "작업 폴더의 " + sentAlong.join(", ") + " 내용을 함께 보냅니다.");
+      if (!current && !(await createSession(requested.trim().replace(/\s+/gu, " ").slice(0, 60), marker))) return;
+      const id = current.id;
+      const fingerprint = JSON.stringify([id, requested, uploads, skills, imageUploads]);
+      if (pendingTurn?.fingerprint !== fingerprint) pendingTurn = { fingerprint, id: window.crypto.randomUUID() };
+      const turnId = pendingTurn.id;
+      const stop = observeProgress(id, turnId, progress => {
+        if (marker === sequence && progress.phase === "READING_FILES") msg(status, activityLabels.READING_FILES);
+      });
+      let sent;
+      try { sent = await call("send", { sessionId: id, turnId, prompt: requested, files, uploads, skills, expectedRevision: revision,
+        ...(folderContext ? { folder: folderContext } : {}), os: clientOs,
+        ...(imageUploads.length ? { images: imageUploads } : {}) }); }
+      finally { stop(); }
+      if (disposed || marker !== sequence || current?.id !== id) return;
+      attachments = [];
+      images = [];
+      drafts.delete(id);
+      skillIds = [];
+      pendingTurn = null;
+      // The instruction now shows in the transcript; the box is cleared unless the reader already typed more.
+      if (prompt.value === requested) prompt.value = "";
+      if (!current.turns.some(turn => turn.id === turnId)) {
+        current.turns.push({ id: turnId, request: requested, attachments: files, skills, images: imageUploads.map(({name}) => ({name})), source_files: sent.source_files,
+          route: sent.route, status: "RUNNING", started: Date.now() });
+      }
+      msg(status, "");
+      sizePrompt();
+      drawTranscript(true);
+      drawControls();
+      pollSession();
+      await loadSessions({ reset: true });
+    }).finally(() => {
+      status.classList.remove("console-waiting");
+      submitting = false;
+      if (!disposed) { drawControls(); drawSessions(); }
+    });
+  });
+
+  main.append(header, transcript, composer);
+  const tools = make("section", "", "console-tools");
+  tools.setAttribute("aria-label", "브라우저 및 Git 작업 도구");
+  tools.append(browserView.element, fileChanges.element);
+  panel.append(sidebar, main, picker, deleteDialog);
+  drawTranscript();
+  return {
+    insertIntegrationReference(reference) {
+      if (submitting || liveTurn()) return;
+      const value=prompt.value.trimEnd();
+      if (value.length + reference.length + 2 > prompt.maxLength) return;
+      prompt.value=(value?value+'\n':'')+reference+' ';
+      prompt.focus();
+      prompt.setSelectionRange(prompt.value.length,prompt.value.length);
+      sizePrompt();drawControls();
+    },
+    addSkill(id) {
+      if (!attached || submitting || liveTurn() || current?.archived) return;
+      if (!getSnapshot()?.pieces?.some(piece => piece.id === id && piece.availability === "AVAILABLE")) {
+        msg(status, errors.CONSOLE_SKILL_UNAVAILABLE);
+      } else if (!skillIds.includes(id)) {
+        if (skillIds.length >= 4) msg(status, errors.CONSOLE_INVALID_SKILL);
+        else {
+          skillIds = [...skillIds, id];
+          msg(status, "");
+          drawControls();
+        }
+      }
+      prompt.focus();
+    },
+    attach(container, selected = null) {
+      const changed = scopeKey(scope) !== scopeKey(selected);
+      const refresh = !attached || changed;
+      const moved = panel.parentNode !== container;
+      attached = true;
+      if (moved) container.append(panel);
+      container.append(tools);
+      browserView.setActive(true);
+      scope = selected;
+      if (changed) {
+        sessions = [];
+        nextCursor = null;
+        if (current ? !matches(current) : true) newSession();
+        sessionList.scrollTop = 0;
+      }
+      drawControls();
+      sizePrompt();
+      if (!scope && (refresh || moved)) prompt.focus({ preventScroll: true });
+      if (refresh) {
+        loadConnections();
+        void loadSessions({ reset: true });
+        if (!changed) void fileChanges.setSession(current?.id ?? null);
+        if (current && matches(current) && !submitting) {
+          void run(async () => {
+            const next = await call("session", { id: current.id });
+            if (attached && current?.id === next.id) {
+              current = next;
+              drawTranscript(); drawControls(); pollSession();
+              void loadWorkRuns(next.id);
+            }
+          });
+        }
+      }
+    },
+    detach() { attached = false; closeCompletion(); browserView.setActive(false); stopPoll(); window.clearInterval(elapsedTimer); elapsedTimer = null; },
+    dispose() {
+      disposed = true; stopPoll(); window.clearInterval(elapsedTimer);
+      browserView.dispose();
+      if (picker.open) picker.close();
+      if (deleteDialog.open) deleteDialog.close();
+      panel.remove();
+    },
+  };
+}

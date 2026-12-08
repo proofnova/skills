@@ -4,10 +4,9 @@
 
 | 반영점 | 파일 |
 |---|---|
-| AI API 연결을 Codex provider 방식으로: 서버 과부하(5xx·408)·끊긴 연결·답변 전에 끊긴 스트림은 점점 길게 기다리며 다시 요청(Retry-After 우선), 거절된 요청(400·401·403·404)은 다시 보내지 않음. 문맥 한도 초과는 따로 알림. 서버가 받지 않는 선택 항목·temperature·max_tokens는 빼거나 바꿔 다시 보내고 기억. `<think>` 생각은 답변에서 제외 | `snc-skills-client/model-provider.mjs`, `snc-skills-server/scripts/local-provider.mjs` |
-| 설정에 추론 강도(minimal~xhigh) 추가, 에이전트·대화마다 프롬프트 캐시 키 | `snc-skills-client/web/model-provider-view.mjs`, `snc-skills-client/client-records.mjs`, `snc-skills-server/web/console-view.mjs`, `snc-skills-server/scripts/local-command-console.mjs` |
-| 작업 에이전트: Codex 패치 형식(여러 파일 추가·수정·이동·삭제를 한 번에, 하나라도 안 맞으면 변경 없음), 한 파일 여러 곳 수정, 수정 결과에 바뀐 줄 번호 표시, 문맥 한도를 넘으면 앞 단계를 줄여 이어 감 | `snc-skills-client/work-agent.mjs` |
+| 답변의 스크립트는 바로 실행: `bash`·`powershell`·`cmd` 블록과 파일로 준 스크립트(저장 후)를 답변이 끝나면 작업 폴더에서 실행하고 출력·종료 코드를 대화에 표시. 읽기만 하는 스크립트는 바로, 파일을 쓰거나 지우거나 설치·다운로드하는 스크립트는 실행·이 세션에서 모두 허용·거부 버튼으로 허용 후, 시스템 명령은 실행하지 않음 | `snc-skills-client/work-agent.mjs`, `snc-skills-client/web/console-view.mjs` |
+| 앱이 이 PC의 운영체제를 알려 Windows에서는 PowerShell 스크립트로 답하고 PowerShell로 실행 | `snc-skills-client/web/console-view.mjs`, `snc-skills-server/scripts/local-command-console.mjs` |
 | 문서 | `snc-skills-client/README.md` |
-| 테스트 | `snc-skills-client/test/`, `snc-skills-server/test/provider-resilience.test.mjs` |
+| 테스트 | `snc-skills-client/test/work-agent.test.mjs`, `snc-skills-server/test/client-quality.test.mjs` |
 
-원본 커밋: snc-skills-client 5f52321..93f754e · snc-skills-server fc7ba0b..cb109ce
+원본 커밋: snc-skills-client 93f754e..38a0d53 · snc-skills-server cb109ce..2b43065
