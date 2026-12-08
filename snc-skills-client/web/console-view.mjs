@@ -694,7 +694,11 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
         // A block closed on the same line (```delete path=old.txt```) has no body and opens nothing.
         const closed = /^(.*?)\s*\x60{2,}\s*$/u.exec(marker[2]);
         if (!closed) fence = { marker: marker[1], code, lines: 0 };
-        body.append(codeBox((closed ? closed[1] : marker[2]).trim(), code, { ...options, above }));
+        let info = (closed ? closed[1] : marker[2]).trim();
+        // A one-line browser step (```browser 네이버에 날씨 검색```): the words after "browser" are its body.
+        const step = closed && /^browser\s+(\S.*)$/iu.exec(info);
+        if (step) { info = "browser"; code.append(step[1]); }
+        body.append(codeBox(info, code, { ...options, above }));
       } else if (heading) {
         const element = make("h" + Math.min(heading[1].length + 2, 6));
         inlineText(element, heading[2]);
@@ -1040,10 +1044,27 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       if (state !== "saved" && state !== "saving") await saveProposal(key, proposal);
     }
   }
+  // Browser steps (```browser blocks) the answer gives for an instruction run at once, one after another, in the
+  // browser of their site; only a plain question leaves them as buttons.
+  const instructsBrowser = /(브라우저|검색|열어|접속|들어가|사이트|페이지|화면|클릭|눌러|로그인|확인|테스트|찾아|e2e|https?:\/\/|www\.)/iu;
+  const ranBrowserSteps = new Set();
+  async function runBrowserSteps(turn) {
+    const steps = codeBlocks(turn.output).filter(block => /^browser\b/iu.test(block.info)).map(block => block.content.trim()).filter(Boolean);
+    for (const step of steps.slice(0, 5)) { if (disposed) return; await runBrowserText(step); }
+  }
+  // "검색해서 알려줘" asks for browsing; only how-to questions ("검색하는 방법 알려줘") keep the steps as buttons.
+  const asksHowTo = /(어떻게|방법|예시|추천|\?\s*$)/u;
   function applyInstructed(turn) {
-    if (turn?.status !== "COMPLETED" || turn.monitoring || !instructsFiles.test(turn.request ?? "") || asksOnly.test(turn.request ?? "")) return;
-    const proposals = turnProposals(turn);
-    if (proposals.length) void applyProposals(turn.id, proposals);
+    if (turn?.status !== "COMPLETED" || turn.monitoring) return;
+    if (instructsBrowser.test(turn.request ?? "") && !asksHowTo.test(turn.request ?? "") && !ranBrowserSteps.has(turn.id)) {
+      ranBrowserSteps.add(turn.id);
+      void runBrowserSteps(turn);
+    }
+    if (asksOnly.test(turn.request ?? "")) return;
+    if (instructsFiles.test(turn.request ?? "")) {
+      const proposals = turnProposals(turn);
+      if (proposals.length) void applyProposals(turn.id, proposals);
+    }
   }
   // Saving files into the session's work folder on this PC (Git 및 파일 변경점). Each file is saved only when
   // the reader presses 저장; a file changed since it was read is not overwritten.
@@ -1474,7 +1495,10 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   // A ```browser block from an answer: an open/search instruction, or a browser task for the agent.
   async function runBrowserText(text) {
     if (submitting) return;
-    const commands = parseBrowserCommands(text);
+    // A bare address is opened (in the browser of its site).
+    let address = null;
+    if (/^https?:\/\/\S+$/iu.test(text)) { try { address = new URL(text); } catch {} }
+    const commands = address ? [{ url: address.href, site: address.hostname }] : parseBrowserCommands(text);
     if (commands) await runBrowsing(text, commands);
     else if (text) await runBrowserAgent(text, sequence);
   }
@@ -1487,7 +1511,11 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     sizePrompt();
     drawTranscript(true);
     try {
-      const opened = await browserView.open(browserStartUrl(requested));
+      // A task on the page in view stays in the selected browser; one on a site without a known address starts in an
+      // empty browser, so a browser showing another site is not taken over.
+      const start = browserStartUrl(requested);
+      const here = /(?:이|현재|지금|열린|보이는)\s*(?:페이지|화면|사이트|탭|브라우저)|여기서/u.test(requested);
+      const opened = await browserView.open(start, { fresh: !start && !here });
       const { id } = await post("/api/browser-agent/start", { browserId: opened.browserId, goal: requested });
       turn.agent.id = id;
       for (;;) {

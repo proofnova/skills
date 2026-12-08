@@ -591,7 +591,9 @@ export function createBrowserView({document,post}) {
     // site: a browser already showing that site (in any of its tabs) is used again; otherwise an empty browser,
     // otherwise a new one, so a browser on another site is never taken over and three sites get three browsers.
     // Without a URL it only makes sure a browser is open (the selected one).
-    async open(url) {
+    // fresh: without a URL, an empty browser (or a new one) instead of the selected one, for a task on a site the
+    // instruction names but the app has no address for.
+    async open(url, {fresh = false} = {}) {
       element.open = true;
       // The browsers as they are now (also those an agent opened, or after a reload), with each one's tabs.
       try { render(await call('status')); } catch {}
@@ -601,7 +603,8 @@ export function createBrowserView({document,post}) {
       if (url) {
         target = (site && browsers.find(state=>opening.get(state.id) === site || pages(state).some(tab=>siteOf(tab.url) === site))?.id) ||
           browsers.find(state=>!pages(state).length && !opening.has(state.id))?.id;
-      } else target = cards.has(selected) ? selected : browsers.at(-1)?.id;
+      } else if (fresh) target = browsers.find(state=>!pages(state).length && !opening.has(state.id))?.id;
+      else target = cards.has(selected) ? selected : browsers.at(-1)?.id;
       if (!target) { await add('start'); target = cards.has(selected) ? selected : undefined; }
       if (target) selected = target;
       const record = cards.get(selected);
