@@ -64,6 +64,12 @@ if [[ "${SNC_OFFLINE:-1}" != 0 && -f "$offline/parts.txt" ]]; then
   model="$offline/model/bge-small-zh-v1.5-f16.gguf"
   if [[ -f "$model" && -z "${SNC_MIRROR_MODEL:-}" ]]; then export SNC_MIRROR_MODEL="$model"; fi
 fi
+# Both start paths: Node's fetch uses HTTP(S)_PROXY only when asked to; curl, git, npm and pip read them already.
+if [[ -n "${HTTPS_PROXY:-${https_proxy:-${HTTP_PROXY:-${http_proxy:-}}}}" ]]; then
+  export NODE_USE_ENV_PROXY=1
+  # This computer's own addresses (server, app, work browser) never go through the proxy.
+  NO_PROXY="${no_proxy:-${NO_PROXY:-}}"; NO_PROXY="${NO_PROXY:+$NO_PROXY,}127.0.0.1,localhost,::1"; export NO_PROXY no_proxy="$NO_PROXY"
+fi
 if [[ -n "$runtime_sum" ]]; then
   export PATH="$runtime/node/bin:$PATH" SNC_PYTHON="$runtime/python/bin/python3" SNC_ELECTRON="$runtime/electron/electron"
   export SNC_OV_PYTHON="$SNC_PYTHON" SNC_CLIENT_OV_PYTHON="$SNC_PYTHON"
@@ -177,10 +183,4 @@ fi
   printf 'conda Python 3.10 이상을 확인하지 못했습니다: %s\n' "$python" >&2; exit 1; }
 
 export SNC_PYTHON="$python"
-# Node's fetch uses HTTP(S)_PROXY only when asked to; curl, git, npm and pip read them already.
-if [[ -n "${HTTPS_PROXY:-${https_proxy:-${HTTP_PROXY:-${http_proxy:-}}}}" ]]; then
-  export NODE_USE_ENV_PROXY=1
-  # This computer's own addresses (server, app, work browser) never go through the proxy.
-  NO_PROXY="${no_proxy:-${NO_PROXY:-}}"; NO_PROXY="${NO_PROXY:+$NO_PROXY,}127.0.0.1,localhost,::1"; export NO_PROXY no_proxy="$NO_PROXY"
-fi
 exec node "$server/setup-local.mjs" "$@"

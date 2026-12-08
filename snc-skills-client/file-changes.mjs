@@ -1,6 +1,6 @@
 import {execFile} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
-import {lstat,mkdir,open,readFile,readdir,realpath,rename,unlink,writeFile} from 'node:fs/promises';
+import {lstat,mkdir,open,readFile,readdir,realpath,rename,stat,unlink,writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {changeBlocks,compareLines} from './web/file-changes-view.mjs';
@@ -12,6 +12,37 @@ const maxEntries = 10000;
 const decoder = new TextDecoder('utf-8', {fatal:true, ignoreBOM:true});
 const excluded = /^(?:\.git|\.svn|\.hg|node_modules|\.venv|venv|__pycache__|\.pytest_cache|\.cache|\.next|\.gradle|dist|build|target|\.local|\.ssh|\.aws|\.codex-attachments|\.env(?:\..*)?|connection\.json|credentials(?:\..*)?|.*\.(?:pem|p12|pfx|key))$/iu;
 const sessionId = /^[a-z0-9_-]{1,128}$/iu;
+// Words written right after a path in Korean ("C:\work\app에서", "a.txt를") that are not part of it.
+const particle = /(?:에서는|에서|에는|에게|으로|부터|까지|이랑|하고|에|의|을|를|은|는|이|가|로|도|만|안|랑|와|과|폴더|파일)$/u;
+
+/** This computer's absolute path for a path written in a request (C:\…, C:/…, \\server\share\… on Windows), or null. */
+export function absoluteOf(value, platform = process.platform) {
+  const text = String(value ?? '').trim().replace(/^["'`]+|["'`]+$/gu,'');
+  if (!text || text.length > 1000 || text.includes('\0')) return null;
+  const paths = platform === 'win32' ? path.win32 : path.posix;
+  if (platform === 'win32' ? !/^(?:[a-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+)/iu.test(text) : !text.startsWith('/')) return null;
+  return paths.normalize(text);
+}
+
+/** The existing file or folder a written path names, trying it without trailing Korean particles too. */
+async function existing(written, platform = process.platform, allowNew = true) {
+  const first = absoluteOf(written, platform);
+  let candidate = first;
+  for (let tries = 0; candidate && tries < 4; tries++) {
+    const info = await stat(candidate).catch(() => null);
+    if (info) return {path: await realpath(candidate), directory: info.isDirectory(), rest: first.slice(candidate.length).trimStart()};
+    const trimmed = candidate.replace(particle, '').trimEnd();
+    if (trimmed === candidate) break;
+    candidate = trimmed;
+  }
+  // A file still to be made ("C:\work\new.txt 만들어줘"): its folder exists and it has a file extension, so a folder
+  // name cut at a space ("C:\Users\me\바탕") does not count.
+  if (!allowNew || !candidate || !/\.[A-Za-z0-9]{1,10}$/u.test(candidate)) return null;
+  const parent = await stat(path.dirname(candidate)).catch(() => null);
+  return parent?.isDirectory() ? {path: path.join(await realpath(path.dirname(candidate)), path.basename(candidate)), directory: false, missing: true,
+    rest: first.slice(candidate.length)} : null;
+}
+const inside = (folder, target) => { const relative = path.relative(folder, target); return !relative.startsWith('..') && !path.isAbsolute(relative); };
 const oidPattern = /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/u;
 
 function text(buffer) {
@@ -349,6 +380,29 @@ async function walk(root) {
     limited = true;
   });
   return {names,limited};
+}
+
+// What the work folder holds, for an answer about it: relative file paths (build output, dependencies and Git
+// internals left out), at most 400, folders first by depth.
+const skippedFolders = new Set(['.git','node_modules','dist','build','out','target','.next','.nuxt','coverage','.venv','venv',
+  '__pycache__','.pytest_cache','.idea','.vscode','.gradle','bin','obj','.cache','playwright-report','test-results']);
+async function overview(root) {
+  const files = [];
+  let total = 0;
+  const queue = [''];
+  while (queue.length && total < maxEntries) {
+    const relative = queue.shift();
+    const entries = await readdir(path.join(root,relative),{withFileTypes:true}).catch(()=>[]);
+    entries.sort((a,b)=>a.name.localeCompare(b.name));
+    for (const entry of entries) {
+      const name = relative ? `${relative}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) { if (!skippedFolders.has(entry.name) && safeName(name)) queue.push(name); continue; }
+      if (!entry.isFile() || !safeName(name)) continue;
+      total++;
+      if (files.length < 400) files.push(name);
+    }
+  }
+  return {files,total};
 }
 
 async function snapshot(root) {
@@ -710,6 +764,48 @@ export function createFileChanges(store, pickFolder, {account = () => ''} = {}) 
       return saved;
     }
     // The work folder of one session, for the work agent.
+    // Absolute paths written in a request (Windows C:\…): the session works in the folder they name. A folder
+    // already chosen that holds them all stays; otherwise their folder (or the parent of a file) becomes it.
+    if (action === 'use-paths') {
+      // Each item is a path, or alternatives longest first (an unquoted path that may contain spaces).
+      const written = Array.isArray(input.paths) ? input.paths.slice(0, 8).map(item => typeof item === 'string' ? [item]
+        : Array.isArray(item) ? item.filter(option => typeof option === 'string').slice(0, 4) : []).filter(item => item.length) : [];
+      const found = [];
+      for (const options of written) {
+        for (const [index, item] of options.entries()) {
+          const target = await existing(item, process.platform, index === options.length - 1);
+          if (target) { found.push({written: item, ...target}); break; }
+        }
+      }
+      if (!found.length) return {folder: null, paths: []};
+      const current = (await load(id))?.folder ?? (id ? null : selectedFolder) ?? null;
+      let folder = current && found.every(item => inside(current, item.path)) ? current : null;
+      if (!folder) {
+        const bases = found.map(item => item.directory ? item.path : path.dirname(item.path));
+        folder = bases.reduce((common, base) => {
+          while (!inside(common, base)) {
+            if (path.dirname(common) === common) throw new Error('서로 다른 드라이브의 경로는 한 작업 폴더로 다룰 수 없습니다. 한 폴더 안의 경로만 적어 주세요.');
+            common = path.dirname(common);
+          }
+          return common;
+        });
+        if (path.dirname(folder) === folder) throw new Error('드라이브 최상위 폴더는 작업 폴더로 쓸 수 없습니다. 그 안의 폴더 경로를 적어 주세요: ' + folder);
+        if (id) await save(id, folder);
+        selectedFolder = folder;
+        selectedRepository = await gitRoot(folder);
+        await remember(folder);
+        if (latest?.id === id) latest = null;
+      }
+      return {folder, changed: folder !== current, paths: found.map(item => ({written: item.written, rest: item.rest,
+        relative: path.relative(folder, item.path).split(path.sep).join('/') || '.', directory: item.directory}))};
+    }
+    if (action === 'overview') {
+      const state = await load(id) ?? (selectedFolder ? {folder:selectedFolder} : null);
+      if (!state?.folder) return {folder:null,files:[],total:0};
+      const root = await realpath(state.folder).catch(()=>null);
+      if (root !== state.folder) return {folder:null,files:[],total:0};
+      return {folder:root,...await overview(root)};
+    }
     if (action === 'folder') {
       const state = await load(id);
       if (!state?.folder) return {folder:null};
@@ -738,7 +834,7 @@ export function createFileChanges(store, pickFolder, {account = () => ''} = {}) 
   }
 
   return (action,input) => {
-    if (!['list','choose','start','file','undo','remove','search','read','write','folders','folder','commit','branches','commits','stashes',...gitOperations,...integrationOperations,...stashOperations].includes(action)) throw new Error('파일 변경 요청을 확인하세요.');
+    if (!['list','choose','start','file','undo','remove','search','read','write','folders','folder','use-paths','overview','commit','branches','commits','stashes',...gitOperations,...integrationOperations,...stashOperations].includes(action)) throw new Error('파일 변경 요청을 확인하세요.');
     const owner = account();
     const result = pending.then(async()=>{
       if (owner !== account()) throw new Error('SNC 서버에 다시 연결하세요.');

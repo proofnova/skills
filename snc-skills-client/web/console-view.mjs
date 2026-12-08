@@ -3,7 +3,7 @@ import {isMonitoringCommand,runMonitoringCommand} from "./monitoring-command.mjs
 import {createFileChangesView} from './file-changes-view.mjs';
 import {createBrowserView} from './browser-view.mjs';
 import {browserStartUrl,describeBrowserCommand,needsBrowserAgent,needsWorkBrowser,parseBrowserCommands} from './browser-command.mjs';
-import {codeBlocks,fileProposals,isRemoval,mentionedPaths,nameFromLine,parseFileCommand,relativePath} from './file-proposals.mjs';
+import {aboutFolder,codeBlocks,fileProposals,isRemoval,keyFiles,mentionedPaths,nameFromLine,parseFileCommand,relativeInstruction,relativePath,writtenPaths} from './file-proposals.mjs';
 import {targetBrief,workRequest} from './work-command.mjs';
 
 const labels = { project: "프로젝트", employee: "직원", business: "업무" };
@@ -1920,9 +1920,31 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     event.preventDefault();
     if (!send.disabled) composer.requestSubmit();
   });
+  // Absolute paths in an instruction (Windows C:\…): the session works in the folder they name, and the
+  // instruction goes on with paths relative to it, so file commands, the agent and attached files all find them.
+  let pathsResolved = false;
   composer.addEventListener("submit", event => {
     event.preventDefault();
     if (send.disabled) return;
+    const written = pathsResolved ? [] : writtenPaths(prompt.value);
+    if (written.length) {
+      const original = prompt.value, marker = sequence;
+      send.disabled = true;
+      void (async () => {
+        try {
+          const result = await post("/api/local-changes/use-paths", { id: current?.id ?? null, paths: written });
+          if (marker !== sequence || disposed || prompt.value !== original) return;
+          if (result.folder) {
+            await fileChanges.setSession(current?.id ?? null);
+            prompt.value = relativeInstruction(original, result.paths);
+          }
+        } catch (error) { msg(status, error.message); return; }
+        finally { send.disabled = false; }
+        pathsResolved = true;
+        try { composer.requestSubmit(); } finally { pathsResolved = false; }
+      })();
+      return;
+    }
     const requested = prompt.value;
     const hasIntegration = hasIntegrationReference(requested);
     const monitoring = !hasIntegration && isMonitoringCommand(requested);
@@ -2020,6 +2042,23 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
         files.push(name);
         sentAlong.push(name);
       }
+      // The session's work folder goes along with every answer: its path and file list, and for a question about the
+      // folder itself its main files, so the answer is about the folder the user chose.
+      let folderContext = null;
+      if (sessionFolder && plain) {
+        const view = await post("/api/local-changes/overview", { id: current?.id ?? null }).catch(() => null);
+        if (view?.folder) {
+          folderContext = { path: view.folder, files: view.files, total: view.total };
+          if (!sentAlong.length && aboutFolder(requested)) for (const name of keyFiles(view.files)) {
+            if (uploads.length >= 4) break;
+            const file = await post("/api/local-changes/read", { id: current?.id ?? null, name }).catch(() => null);
+            if (!file?.exists || new TextEncoder().encode(file.content).length > 24000) continue;
+            uploads.push({ name, text: file.content });
+            files.push(name);
+            sentAlong.push(name);
+          }
+        }
+      }
       if (sentAlong.length) msg(status, "작업 폴더의 " + sentAlong.join(", ") + " 내용을 함께 보냅니다.");
       if (!current && !(await createSession(requested.trim().replace(/\s+/gu, " ").slice(0, 60), marker))) return;
       const id = current.id;
@@ -2031,6 +2070,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       });
       let sent;
       try { sent = await call("send", { sessionId: id, turnId, prompt: requested, files, uploads, skills, expectedRevision: revision,
+        ...(folderContext ? { folder: folderContext } : {}),
         ...(imageUploads.length ? { images: imageUploads } : {}) }); }
       finally { stop(); }
       if (disposed || marker !== sequence || current?.id !== id) return;

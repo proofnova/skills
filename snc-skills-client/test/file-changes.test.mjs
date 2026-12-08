@@ -322,3 +322,75 @@ test('a new session starts in the last chosen work folder, also after the app re
     await rm(folder, {recursive: true, force: true});
   }
 });
+
+test('absolute paths written in a request choose the work folder (Windows C:\\… and others)', async () => {
+  const {mkdtemp, rm, writeFile, realpath, mkdir: makeDir} = await import('node:fs/promises');
+  const {absoluteOf} = await import('../file-changes.mjs');
+  assert.equal(absoluteOf('C:\\SNC\\test\\a.txt', 'win32'), 'C:\\SNC\\test\\a.txt');
+  assert.equal(absoluteOf('c:/work/app', 'win32'), 'c:\\work\\app');
+  assert.equal(absoluteOf('"C:\\My Docs\\a.txt"', 'win32'), 'C:\\My Docs\\a.txt');
+  assert.equal(absoluteOf('\\\\server\\share\\x.txt', 'win32'), '\\\\server\\share\\x.txt');
+  assert.equal(absoluteOf('/api/users', 'win32'), null);
+  assert.equal(absoluteOf('src/a.js', 'win32'), null);
+  const store = await mkdtemp(path.join(os.tmpdir(), 'snc-paths-store-'));
+  const work = await realpath(await mkdtemp(path.join(os.tmpdir(), 'snc-paths-work-')));
+  try {
+    await makeDir(path.join(work, 'src'));
+    await writeFile(path.join(work, 'src', 'a.txt'), 'a\n');
+    await writeFile(path.join(work, 'b.txt'), 'b\n');
+    const changes = createFileChanges(store, async () => null, {account: () => 'me'});
+    const id = '11111111-2222-4333-8444-555555555555';
+    // A folder with a Korean particle after it, and a file in it: the folder becomes the session's work folder.
+    const first = await changes('use-paths', {id, paths: [work + '에서', path.join(work, 'src', 'a.txt') + '를']});
+    assert.equal(first.folder, work);
+    assert.equal(first.changed, true);
+    assert.deepEqual(first.paths.map(item => [item.relative, item.rest]), [['.', '에서'], ['src/a.txt', '를']]);
+    assert.deepEqual(await changes('folder', {id}), {folder: work});
+    // A path inside the chosen folder keeps it; a file not made yet counts by its folder.
+    const second = await changes('use-paths', {id, paths: [path.join(work, 'new.txt')]});
+    assert.deepEqual([second.folder, second.changed, second.paths[0].relative], [work, false, 'new.txt']);
+    // A file elsewhere moves the session to that file's folder.
+    const other = await changes('use-paths', {id, paths: [path.join(work, 'src', 'a.txt')]});
+    assert.equal(other.folder, work);
+    // On a PC with no folder chosen yet, a file's own folder becomes the work folder.
+    const fresh = await mkdtemp(path.join(os.tmpdir(), 'snc-paths-fresh-'));
+    try {
+      const narrow = await createFileChanges(fresh, async () => null, {account: () => 'me'})('use-paths', {id: null, paths: [path.join(work, 'src', 'a.txt')]});
+      assert.equal(narrow.folder, path.join(work, 'src'));
+    } finally { await rm(fresh, {recursive: true, force: true}); }
+    assert.deepEqual(await changes('use-paths', {id, paths: [path.join(work, 'missing-dir', 'x', 'y.txt')]}), {folder: null, paths: []});
+    // A folder name with a space: of the alternatives (longest first) the longest that exists is used, and a
+    // cut-off name is never taken for a new file.
+    await makeDir(path.join(work, 'my docs'));
+    const spaced = await changes('use-paths', {id, paths: [[path.join(work, 'my docs') + ' 정리해줘', path.join(work, 'my docs'), path.join(work, 'my')]]});
+    assert.deepEqual([spaced.folder, spaced.paths[0].written], [work, path.join(work, 'my docs')]);
+    assert.deepEqual(await changes('use-paths', {id, paths: [[path.join(work, 'nope here'), path.join(work, 'nope')]]}), {folder: null, paths: []});
+    await assert.rejects(changes('use-paths', {id, paths: [path.parse(work).root + 'snc-no-such-file-at-root.txt']}), /드라이브 최상위/u);
+  } finally {
+    await rm(store, {recursive: true, force: true});
+    await rm(work, {recursive: true, force: true});
+  }
+});
+
+test('the folder overview lists the work folder for answers, without dependencies, build output or secrets', async () => {
+  const {mkdtemp, rm, writeFile, realpath, mkdir: makeDir} = await import('node:fs/promises');
+  const store = await mkdtemp(path.join(os.tmpdir(), 'snc-overview-store-'));
+  const work = await realpath(await mkdtemp(path.join(os.tmpdir(), 'snc-overview-work-')));
+  try {
+    for (const folder of ['src', 'node_modules/x', 'dist', '.git']) await makeDir(path.join(work, folder), {recursive: true});
+    for (const file of ['README.md', 'src/cancel.js', 'node_modules/x/index.js', 'dist/app.js', '.env', '.git/config'])
+      await writeFile(path.join(work, file), 'x\n');
+    const changes = createFileChanges(store, async () => work, {account: () => 'me'});
+    assert.deepEqual(await changes('overview', {id: null}), {folder: null, files: [], total: 0});
+    await changes('choose', {id: null});
+    assert.deepEqual(await changes('overview', {id: null}), {folder: work, files: ['README.md', 'src/cancel.js'], total: 2});
+    const {aboutFolder, keyFiles} = await import('../web/file-proposals.mjs');
+    assert.equal(aboutFolder('이 프로젝트 설명해줘'), true);
+    assert.equal(aboutFolder('이 폴더에 어떤 파일들이 있어?'), true);
+    assert.equal(aboutFolder('결제 취소 시나리오 설계해줘'), false);
+    assert.deepEqual(keyFiles(['package.json', 'src/README.md', 'README.md', 'index.html', 'a.js']), ['README.md', 'package.json', 'index.html']);
+  } finally {
+    await rm(store, {recursive: true, force: true});
+    await rm(work, {recursive: true, force: true});
+  }
+});

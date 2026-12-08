@@ -146,6 +146,12 @@ if ($env:SNC_OFFLINE -ne '0' -and (Test-Path -LiteralPath $PartsList)) {
   $model = Join-Path $Offline 'model\bge-small-zh-v1.5-f16.gguf'
   if ((Test-Path -LiteralPath $model) -and -not $env:SNC_MIRROR_MODEL) { $env:SNC_MIRROR_MODEL = $model }
 }
+# Both start paths: Node's fetch uses HTTP(S)_PROXY only when asked to; git, npm and pip read them already.
+if ($env:HTTPS_PROXY -or $env:HTTP_PROXY) {
+  $env:NODE_USE_ENV_PROXY = '1'
+  # This computer's own addresses (server, app, work browser) never go through the proxy.
+  $env:NO_PROXY = ((@($env:NO_PROXY -split ',') + @('127.0.0.1', 'localhost', '::1')) | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Select-Object -Unique) -join ','
+}
 if ($RuntimeReady) {
   $env:Path = (Join-Path $Runtime 'node') + ';' + $env:Path
   $env:SNC_PYTHON = Join-Path $Runtime 'python\python.exe'
@@ -314,11 +320,5 @@ if (-not (Test-Path -LiteralPath $Python)) {
 if ($LASTEXITCODE -ne 0) { Fail ('conda Python 3.10 이상을 확인하지 못했습니다: ' + $Python) }
 
 $env:SNC_PYTHON = $Python
-# Node's fetch uses HTTP(S)_PROXY only when asked to; git, npm and pip read them already.
-if ($env:HTTPS_PROXY -or $env:HTTP_PROXY) {
-  $env:NODE_USE_ENV_PROXY = '1'
-  # This computer's own addresses (server, app, work browser) never go through the proxy.
-  $env:NO_PROXY = ((@($env:NO_PROXY -split ',') + @('127.0.0.1', 'localhost', '::1')) | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Select-Object -Unique) -join ','
-}
 & $NodeExe (Join-Path $Server 'setup-local.mjs') @args
 exit $LASTEXITCODE

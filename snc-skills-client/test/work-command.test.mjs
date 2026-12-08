@@ -40,3 +40,18 @@ test('a target brief gives the agent the stages, assignments and completion crit
   assert.match(project, /1단계 독립 테스트\n  - 하늘\(독립 검증\): 시나리오를 실행하세요\. → 산출물: 테스트 결과 · 기준: 실패 재현 근거/u);
   assert.equal(targetBrief(snapshot, null), '');
 });
+
+test('absolute paths in an instruction are found and rewritten relative to the work folder', async () => {
+  const {writtenPaths, relativeInstruction} = await import('../web/file-proposals.mjs');
+  // An unquoted Windows path may continue past a space: longer alternatives come first.
+  assert.deepEqual(writtenPaths('C:\\SNC\\test\\a.txt 삭제해줘'), [['C:\\SNC\\test\\a.txt 삭제해줘', 'C:\\SNC\\test\\a.txt']]);
+  assert.deepEqual(writtenPaths('C:\\Users\\me\\바탕 화면\\app 정리'), [['C:\\Users\\me\\바탕 화면\\app 정리', 'C:\\Users\\me\\바탕 화면\\app', 'C:\\Users\\me\\바탕']]);
+  assert.deepEqual(writtenPaths('"C:\\My Docs\\a.txt" 지워줘'), ['"C:\\My Docs\\a.txt"']);
+  assert.deepEqual(writtenPaths('D:/proj/README.md 수정해줘'), [['D:/proj/README.md 수정해줘', 'D:/proj/README.md']]);
+  assert.deepEqual(writtenPaths('\\\\srv\\share\\x.txt 읽어줘'), [['\\\\srv\\share\\x.txt 읽어줘', '\\\\srv\\share\\x.txt']]);
+  assert.deepEqual(writtenPaths('https://x.com/a/b 열어줘'), []);
+  assert.deepEqual(writtenPaths('src/a.js 고쳐줘'), []);
+  assert.equal(relativeInstruction('C:\\work\\app에서 C:\\work\\app\\a.txt 삭제해줘',
+    [{written: 'C:\\work\\app에서', rest: '에서', relative: '.'}, {written: 'C:\\work\\app\\a.txt', rest: '', relative: 'a.txt'}]),
+    '작업 폴더에서 a.txt 삭제해줘');
+});

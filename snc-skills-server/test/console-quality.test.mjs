@@ -70,12 +70,13 @@ test('품질 강화 모드는 실제 콘솔에서 체크리스트·초안·검�
     // A simple request with nothing attached is one fast pass: no checklist, review or rewrite.
     requests.length=0;
     const quickId=randomUUID();
-    await post('send',{sessionId:session.id,turnId:quickId,prompt:'잠금 몇 회야?',files:[],skills:[],expectedRevision:revision});
+    await post('send',{sessionId:session.id,turnId:quickId,prompt:'요구.md에 잠금 몇 회야?',files:['요구.md'],skills:[],expectedRevision:revision});
     let quick;
     for(let i=0;i<200&&!(quick&&quick.status!=='RUNNING');i++){quick=(await post('session',{id:session.id})).turns.find(item=>item.id===quickId);await delay(25);}
     assert.equal(quick.status,'COMPLETED');
     assert.deepEqual(requests.map(item=>item.phase),['draft']);
     assert.match(requests[0].data.messages[0].content,/This is a quick request/u);
+    assert.match(JSON.stringify(requests[0].data.messages.at(-1)),/# 요구/u);
     assert.equal(quick.contextEvidence.quality.mode,'standard');
     assert.equal(quick.contextEvidence.quality.speed,'QUICK');
     // "/꼼꼼히" asks for the full loop even for a short request, and the prefix is not sent to the model.
