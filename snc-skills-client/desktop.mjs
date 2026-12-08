@@ -1,0 +1,406 @@
+import {app,BrowserWindow,dialog,Menu,protocol,safeStorage,session} from 'electron';
+import {randomUUID} from 'node:crypto';
+import {mkdir,readFile,rename,unlink,writeFile} from 'node:fs/promises';
+import path from 'node:path';
+import * as tls from 'node:tls';
+import {clientRoot,createOpenViking,localBank,localDocument} from './openviking.mjs';
+import {createFileChanges} from './file-changes.mjs';
+import {createAgentBrowser} from './agent-browser.mjs';
+import {directLoopback,writeEndpoint} from './browser-endpoint.mjs';
+import {createBrowserAgent} from './browser-agent.mjs';
+import {createWorkAgent} from './work-agent.mjs';
+import {createProjectMaps} from './project-maps.mjs';
+import {createClientRecords} from './client-records.mjs';
+import {createModelProvider} from './model-provider.mjs';
+import {createIntegrations} from './integrations.mjs';
+import {createReportService} from './pdf-report.mjs';
+import {reportTemplates} from './web/report-templates.mjs';
+
+// Before any connection pool exists: the work browser, local server and OpenViking never go through a proxy.
+directLoopback();
+const address='snc-client://workspace';
+const partition='snc-client';
+const activationToken=randomUUID();
+const localServer = /^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/u.test(process.env.SNC_CLIENT_DEFAULT_SERVER || '')
+  ? process.env.SNC_CLIENT_DEFAULT_SERVER : '';
+const files=new Map([
+  ['/','index.html'],['/activation/','activation.html'],['/activation/style.css','activation.css'],
+  ['/activation/form.js','activation.js'],
+  ...['app.js','console-view.mjs','file-changes-view.mjs','browser-view.mjs','report-view.mjs','report-templates.mjs','report-print.css','console.css','graph3d.js','organization.js','project-maps-view.mjs','organization.css','style.css','typography.css','workspace.css','theme.css','monitoring-command.mjs','browser-command.mjs','file-proposals.mjs','work-command.mjs','integrations-view.mjs','integration-reference.mjs','integrations.css',
+    'history-map.mjs','history-pipeline.mjs','history-map.css','model-provider-view.mjs',...reportTemplates.map(template=>`assets/report-${template.id}.png`),
+    'assets/snc-ui-variable.woff2','assets/snc-heading-variable.woff2','assets/snc-sans-regular.woff2',
+    'assets/snc-sans-bold.woff2','assets/snc-display.woff2','assets/snc-glass.webp'].map(name=>['/'+name,name]),
+]);
+const mime={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8',
+  '.mjs':'text/javascript; charset=utf-8','.woff2':'font/woff2','.webp':'image/webp','.png':'image/png'};
+const headers={
+  'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
+  'Content-Security-Policy':"default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+};
+const ov=createOpenViking();
+let modelProvider;
+function modelConnection(){
+  modelProvider ??= createModelProvider({directory:path.join(app.getPath('userData'),'model-provider'),
+    canEncrypt:()=>safeStorage.isEncryptionAvailable()&&(process.platform!=='linux'||safeStorage.getSelectedStorageBackend()!=='basic_text'),
+    encrypt:key=>safeStorage.encryptString(key).toString('base64'),
+    decrypt:key=>safeStorage.decryptString(Buffer.from(key,'base64')),
+  });
+  return modelProvider;
+}
+let connectionStore;
+function integrations(){
+  connectionStore ??= createIntegrations({directory:path.join(app.getPath('userData'),'integrations'),
+    seal:text=>safeStorage.isEncryptionAvailable() && (process.platform!=='linux'||safeStorage.getSelectedStorageBackend()!=='basic_text')
+      ? 'encrypted:'+safeStorage.encryptString(text).toString('base64') : 'local:'+text,
+    unseal:text=>text.startsWith('encrypted:')?safeStorage.decryptString(Buffer.from(text.slice(10),'base64')):text.slice(6),
+  });
+  return connectionStore;
+}
+const records=createClientRecords({directory:localBank(),request:requestServer,index:(account,state)=>ov.indexRecords(account,state),
+  modelProvider:{connection:account=>modelConnection().connection(account)},
+  prepareIntegration:(account,input,plan)=>integrations().prepareSend(account,input,plan)});
+let window,connection,fileChanges,workAgent,reportService,registering=false,quitting=false;
+const printPages=new Map();
+const connectionIdentity=()=>connection ? JSON.stringify([connection.server,connection.license]) : '';
+const agentBrowser=createAgentBrowser({account:connectionIdentity,publishEndpoint:writeEndpoint});
+const browserAgent=createBrowserAgent({browser:(action,input)=>agentBrowser.request(action,input)});
+// The session work folders and their Git changes (file-changes.mjs), created on first use.
+function changes(){
+  fileChanges ??= createFileChanges(path.join(app.getPath('userData'),'file-changes'),async()=>{
+    const selection=await dialog.showOpenDialog(window,{title:'변경점을 확인할 작업 폴더 선택',properties:['openDirectory']});
+    return selection.canceled ? null : selection.filePaths[0];
+  },{account:connectionIdentity});
+  return fileChanges;
+}
+let projectIndex={owner:'',projects:new Map()};
+const projectMaps=createProjectMaps({
+  directory:localBank(),account:connectionIdentity,
+  lookupProject:id=>projectIndex.owner===connectionIdentity() ? projectIndex.projects.get(id) : null,
+  pickFolder:async project=>{
+    const result=await dialog.showOpenDialog(window,{title:project+' 프로젝트 폴더 선택',properties:['openDirectory']});
+    return result.canceled ? null : result.filePaths[0];
+  },
+  pickLog:async (project,folder)=>{
+    const result=await dialog.showOpenDialog(window,{title:project+' 로그 파일 선택',defaultPath:folder,
+      properties:['openFile'],filters:[{name:'텍스트 로그',extensions:['log','out','err','jsonl']},{name:'모든 파일',extensions:['*']}]});
+    return result.canceled ? null : result.filePaths[0];
+  },
+});
+const sweepLogCache=()=>projectMaps.sweepLogs().catch(()=>{});
+const sweepWorkHistory=()=>records.sweepWorkHistory().catch(error=>console.error('업무 이력 정리 실패:',error.message));
+setInterval(sweepLogCache,60000).unref();
+app.whenReady().then(sweepLogCache);
+const settingsFile=()=>path.join(app.getPath('userData'),'connection.json');
+const json=(data,status=200)=>Response.json(data,{status,headers});
+const navigate=pathname=>window?.loadURL(address+pathname).catch(()=>{});
+
+async function printReport(source){
+  const route='/report/'+randomUUID();
+  printPages.set(route,source);
+  const printer=new BrowserWindow({show:false,webPreferences:{partition,contextIsolation:true,nodeIntegration:false,sandbox:true}});
+  try{
+    await printer.loadURL(address+route);
+    await printer.webContents.executeJavaScript('document.fonts.ready.then(() => true)');
+    return await printer.webContents.printToPDF({preferCSSPageSize:true,printBackground:true,generateTaggedPDF:true});
+  }finally{
+    printPages.delete(route);
+    printer.destroy();
+  }
+}
+
+protocol.registerSchemesAsPrivileged([{scheme:'snc-client',privileges:{
+  standard:true,secure:true,supportFetchAPI:true,corsEnabled:true,
+}}]);
+// Trust the operating system's certificate store as well as Node's roots, the way curl does: a server certificate
+// added to the store directly (an in-house server whose CA is not installed, e.g. llm.heo.net.crt) is accepted as
+// well as one signed by a trusted CA. Certificate checks stay on; anything the store does not trust is refused.
+async function trustSystemStore(){
+  if(typeof tls.getCACertificates!=='function')return;
+  const ca=[...new Set([...tls.getCACertificates('default'),...tls.getCACertificates('system')])];
+  if(typeof tls.setDefaultCACertificates==='function')tls.setDefaultCACertificates(ca);
+  // fetch() uses its own connection pool; give it the same roots and accept directly trusted certificates.
+  const dispatcher=Symbol.for('undici.globalDispatcher.1');
+  if(!globalThis[dispatcher])await fetch('http://127.0.0.1:9/',{signal:AbortSignal.timeout(300)}).catch(()=>{});
+  const Agent=globalThis[dispatcher]?.constructor;
+  // Behind a company proxy (NODE_USE_ENV_PROXY) the pool is a proxy agent: the server's TLS settings are its
+  // requestTls and the proxy's its proxyTls; connect covers direct connections.
+  const trust={ca,allowPartialTrustChain:true},trusted={connect:trust,requestTls:trust,proxyTls:trust};
+  if(typeof Agent==='function'){
+    globalThis[dispatcher]=new Agent(trusted);
+    // Model calls get their own pool without undici's 5-minute header/body limits: a model may queue or reason for
+    // longer before it answers, and model-provider.mjs times calls out by silence and an overall budget itself.
+    globalThis[Symbol.for('snc.modelDispatcher')]=new Agent({...trusted,headersTimeout:0,bodyTimeout:0});
+  }
+}
+await trustSystemStore().catch(()=>{});
+
+function validateSettings({server,license}){
+  const url=new URL(server.trim());
+  if(url.username || url.password || url.search || url.hash || url.pathname!=='/' ||
+      !(url.protocol==='https:' || (url.protocol==='http:' && url.hostname==='127.0.0.1')))
+    throw new Error('서버 주소에는 HTTPS를 사용하세요. 로컬 검증은 127.0.0.1을 사용할 수 있습니다.');
+  if(typeof license!=='string' || !license.trim() || Buffer.byteLength(license)>4096)
+    throw new Error('일반 라이선스 파일의 전체 내용을 입력하세요.');
+  return {server:url.origin,license:license.trim()};
+}
+
+function requestServer(settings,method,route,token,body){
+  return fetch(settings.server+route,{
+    method,body,headers:{
+      Authorization:'Bearer '+Buffer.from(settings.license).toString('base64url'),
+      'X-SNC-Client':'1','X-SNC-Token':token||'','Accept':'application/json',
+      'Content-Type':'application/json',
+    },
+    redirect:'error',signal:AbortSignal.timeout(90000),
+  });
+}
+
+async function save(settings){
+  const file=settingsFile(),temporary=file+'.'+randomUUID()+'.tmp';
+  await mkdir(path.dirname(file),{recursive:true,mode:0o700});
+  try{
+    await writeFile(temporary,JSON.stringify(settings),{flag:'wx',mode:0o600});
+    await rename(temporary,file);
+  }finally{await unlink(temporary).catch(()=>{});}
+}
+
+async function loadSettings(){
+  try{return validateSettings(JSON.parse(await readFile(settingsFile(),'utf8')));}
+  catch{return null;}
+}
+
+async function activate(request){
+  if(request.headers.get('x-snc-activation')!==activationToken)return json({error:'라이선스 등록 화면을 다시 여세요.'},403);
+  if(registering)return json({error:'등록이 진행 중입니다.'},409);
+  registering=true;
+  try{
+    const body=await request.text();
+    if(body.length>10000)return json({error:'라이선스 등록 내용을 확인하세요.'},400);
+    let settings;
+    try{settings=validateSettings(JSON.parse(body));}
+    catch(error){return json({error:error.message},400);}
+    await records.prepare(settings);
+    await save(settings);
+    connection=settings;
+    setImmediate(()=>void navigate('/'));
+    return json({registered:true});
+  }catch(error){
+    return json({error:error.status?error.message:'서버 연결과 Client 데이터 폴더를 확인하세요.'},error.status||503);
+  }finally{registering=false;}
+}
+
+async function serve(request){
+  const url=new URL(request.url);
+  if(url.protocol!=='snc-client:' || url.host!=='workspace')return json({},404);
+  const origin=request.headers.get('origin');
+  if(origin && origin!==address)return json({},403);
+  const route=url.pathname;
+  if(request.method==='GET' && printPages.has(route))return new Response(printPages.get(route),{headers:{...headers,'Content-Type':'text/html; charset=utf-8'}});
+  if(route==='/activation/install' && request.method==='POST')return activate(request);
+  if(route.startsWith('/api/')){
+    if(!connection)return json({error:'서버 연결과 일반 라이선스를 등록하세요.'},401);
+    const settings=await loadSettings();
+    if(!settings || settings.license!==connection.license || settings.server!==connection.server){
+      connection=null;
+      void agentBrowser.close();
+      setImmediate(()=>void navigate('/activation/'));
+      return json({error:'일반 라이선스를 다시 등록하세요.'},401);
+    }
+    try{
+      if(route==='/api/local-history/commands'||route==='/api/local-history/command'){
+        if(request.method!=='GET')return json({},405);
+        const id=url.searchParams.get('id');
+        if(route.endsWith('/command')&&!/^[a-f0-9-]{36}$/u.test(id??''))return json({error:'명령 이력 ID를 확인하세요.'},400);
+        const result=await records.commandHistory(settings,route.endsWith('/command')?id:undefined);
+        return result?json(result):json({error:'이 PC에서 명령 이력을 찾을 수 없습니다.'},404);
+      }
+      // The work agent: the model works in the session's work folder (files, commands, E2E, browser) until done.
+      if(route.startsWith('/api/work-agent/')){
+        const action=route.slice('/api/work-agent/'.length);
+        if(!['start','status','stop','approve','list','note','revert'].includes(action))return json({},404);
+        if(request.method!=='POST')return json({},405);
+        const body=await request.text();
+        if(Buffer.byteLength(body)>64000)return json({error:'작업 요청이 너무 큽니다.'},413);
+        const input=JSON.parse(body);
+        workAgent??=createWorkAgent({directory:path.join(app.getPath('userData'),'work-agent'),account:connectionIdentity,
+          browser:(name,value)=>agentBrowser.request(name,value),browserAgent,
+          folderOf:async id=>(await changes()('folder',{id})).folder});
+        if(action!=='start')return json(await workAgent[action](input));
+        const {account}=await records.prepare(settings);
+        return json(workAgent.start({...input,connection:()=>modelConnection().connection(account)}));
+      }
+      if(route.startsWith('/api/browser-agent/')){
+        const action=route.slice('/api/browser-agent/'.length);
+        if(!['start','status','stop'].includes(action))return json({},404);
+        if(request.method!=='POST')return json({},405);
+        const body=await request.text();
+        if(Buffer.byteLength(body)>16000)return json({error:'브라우저 작업 요청이 너무 큽니다.'},413);
+        const input=JSON.parse(body);
+        if(action!=='start')return json(browserAgent[action](input));
+        const {account}=await records.prepare(settings);
+        return json(browserAgent.start({...input,connection:()=>modelConnection().connection(account)}));
+      }
+      if(route.startsWith('/api/local-model/')){
+        const action=route.slice('/api/local-model/'.length);
+        if(!['profile','save','test'].includes(action))return json({},404);
+        if(request.method!==(action==='profile'?'GET':'POST'))return json({},405);
+        const {account}=await records.prepare(settings);
+        if(action==='profile')return json(await modelConnection().profile(account));
+        if(action==='test')return json(await modelConnection().test(account,request.signal));
+        const body=await request.text();
+        if(Buffer.byteLength(body)>12000)return json({error:'AI API 설정의 크기 한도를 넘었습니다.'},413);
+        let input;
+        try{input=JSON.parse(body);}catch{return json({error:'올바른 JSON 요청이 필요합니다.'},400);}
+        if(!input||Object.getPrototypeOf(input)!==Object.prototype)return json({error:'AI API 설정을 확인하세요.'},400);
+        return json(await modelConnection().save(account,input));
+      }
+      if(route.startsWith('/api/integrations/')){
+        const tool=route.slice('/api/integrations/'.length);
+        if(request.method!==(tool==='list'?'GET':'POST'))return json({},405);
+        const {account}=await records.prepare(settings);
+        if(tool==='list')return json(await integrations().list(account));
+        const raw=await request.text();
+        if(Buffer.byteLength(raw)>262144)return json({error:'연결 설정의 크기 한도를 넘었습니다.'},413);
+        let payload;
+        try{payload=JSON.parse(raw);}catch{return json({error:'올바른 JSON 요청이 필요합니다.'},400);}
+        if(!payload||typeof payload!=='object'||Array.isArray(payload))return json({error:'연결 설정을 확인하세요.'},400);
+        if(tool==='save')return json(await integrations().save(account,payload));
+        if(tool==='delete')return json(await integrations().delete(account,payload.id));
+        if(tool==='trial')return json(await integrations().trial(account,payload,request.signal));
+        return json({},404);
+      }
+      if(route.startsWith('/api/local-report/')){
+        reportService ??= createReportService({directory:app.getPath('userData'),print:printReport,chooseFile:async name=>{
+          const result=await dialog.showSaveDialog(window,{title:'PDF 저장',defaultPath:name,filters:[{name:'PDF',extensions:['pdf']}]});
+          return result.canceled ? null : result.filePath;
+        }});
+        if(route==='/api/local-report/preferences' && request.method==='GET')return json(await reportService.preferences());
+        if(request.method!=='POST')return json({},405);
+        const body=await request.text();
+        if(Buffer.byteLength(body)>2*1024*1024)return json({error:'PDF로 저장할 문서가 너무 큽니다.'},413);
+        const payload=JSON.parse(body);
+        if(route==='/api/local-report/preferences')return json(await reportService.select(payload.template));
+        if(route==='/api/local-report/export')return json(await reportService.export(payload));
+        return json({},404);
+      }
+      if(route.startsWith('/api/browser-view/')){
+        if(request.method!=='POST')return json({},405);
+        const body=await request.text();
+        if(Buffer.byteLength(body)>128*1024)return json({error:'브라우저 입력이 너무 큽니다.'},413);
+        return json(await agentBrowser.request(route.slice('/api/browser-view/'.length),JSON.parse(body)));
+      }
+      if(route.startsWith('/api/project-maps/')){
+        if(request.method!=='POST')return json({},405);
+        const body=await request.text();
+        if(Buffer.byteLength(body)>65536)return json({error:'프로젝트 지도 요청이 너무 큽니다.'},413);
+        return json(await projectMaps(route.slice('/api/project-maps/'.length),JSON.parse(body)));
+      }
+      if(route.startsWith('/api/local-changes/')){
+        if(request.method!=='POST')return json({},405);
+        return json(await changes()(route.slice('/api/local-changes/'.length),await request.json()));
+      }
+      if(route==='/api/local-viking/status' && request.method==='GET')return json(ov.status());
+      if(route==='/api/local-viking/search' && request.method==='POST'){
+        const payload=await request.json();
+        const {account}=await records.prepare(settings);
+        return json(await ov.search(payload.query,account));
+      }
+      if(route==='/api/document' && request.method==='GET'){
+        if(url.searchParams.get('kind')==='record'){
+          const {account}=await records.prepare(settings);
+          const record=ov.privateDocument(account,url.searchParams.get('id'));
+          return record?json(record):json({error:'이 Client에서 기록을 찾을 수 없습니다.'},404);
+        }
+        const local=await localDocument(url.searchParams.get('kind'),url.searchParams.get('id'));
+        if(local)return json(local);
+      }
+      const owner=connectionIdentity();
+      let input={};
+      if(request.method!=='GET'){
+        const raw=await request.text();
+        const limit=route==='/api/console/send'?6*1024*1024:262144;
+        if(Buffer.byteLength(raw)>limit)return json({error:'요청 크기 한도를 넘었습니다.'},413);
+        try{input=JSON.parse(raw);}catch{return json({error:'올바른 JSON 요청이 필요합니다.'},400);}
+      }
+      const response=await records.command(settings,request.method,route+url.search,input);
+      if(response.ok && (route==='/api/snapshot'||/^\/api\/projects(?:\/|$)/u.test(route))){
+        const value=await response.clone().json().catch(()=>null);
+        if(owner===connectionIdentity() && Array.isArray(value?.organization?.projects))
+          projectIndex={owner,projects:new Map(value.organization.projects.map(project=>[project.id,project]))};
+      }
+      if(response.status===401){
+        connection=null;
+        void agentBrowser.close();
+        setImmediate(()=>void navigate('/activation/'));
+      }
+      return new Response(response.body,{status:response.status,headers:{...headers,'Content-Type':'application/json; charset=utf-8'}});
+    }catch(error){
+      if(error.integration)return json({error:error.message},error.status);
+      if(route.startsWith('/api/local-model/')&&error.status!==401)
+        return json({error:error.status?error.message:'이 PC의 AI API 설정을 읽거나 저장할 수 없습니다.',
+          ...(error.code?{code:error.code}:{})},error.status||503);
+      if(route.startsWith('/api/integrations/')&&error.status!==401)
+        return json({error:error.status?error.message:'이 PC의 연결 설정을 읽거나 저장할 수 없습니다.'},error.status||503);
+      if(route.startsWith('/api/local-report/'))return json({error:error.code?'PDF 파일을 저장할 경로와 폴더 권한을 확인하세요.':error.message},503);
+      if(route.startsWith('/api/browser-agent/')&&error.status!==401)return json({error:error instanceof SyntaxError?'브라우저 작업 요청을 확인하세요.':error.message},409);
+      if(route.startsWith('/api/work-agent/')&&error.status!==401)return json({error:error instanceof SyntaxError?'작업 요청을 확인하세요.':error.message},409);
+      if(route.startsWith('/api/browser-view/')){
+        const message=error.name==='TimeoutError' || error instanceof TypeError ? '로컬 브라우저 연결을 확인하세요.' : error.message;
+        return json({error:message},503);
+      }
+      if(route.startsWith('/api/project-maps/'))return json({error:error.code?'로컬 분석 폴더와 데이터 뱅크를 확인하세요.':error.message},503);
+      if(route.startsWith('/api/local-changes/')){
+        const message=error.code ? '작업 폴더 또는 로컬 기준 파일을 읽을 수 없습니다. 폴더 위치와 접근 권한을 확인하세요.' : error.message;
+        return json({error:message},503);
+      }
+      if(error.status===401){connection=null;void agentBrowser.close();setImmediate(()=>void navigate('/activation/'));}
+      return json({error:route.startsWith('/api/local-viking/')||error.status?error.message:'SNC 서버 연결과 Client 원본 저장소를 확인하세요.',
+        ...(error.code?{code:error.code}:{})},error.status||503);
+    }
+  }
+  if(request.method!=='GET' || !files.has(route))return json({},404);
+  if(route==='/' && !connection)return Response.redirect(address+'/activation/');
+  const file=files.get(route);
+  const bytes=await readFile(path.join(clientRoot,'web',file));
+  return new Response(route==='/activation/'?bytes.toString('utf8').replace('%%ACTIVATION_TOKEN%%',activationToken)
+    .replace('%%SNC_SERVER_DEFAULT%%',localServer):bytes,
+    {headers:{...headers,'Content-Type':mime[path.extname(file)]}});
+}
+
+if(!app.requestSingleInstanceLock())app.quit();
+else{
+  setInterval(sweepWorkHistory,60*60*1000).unref();
+  app.whenReady().then(sweepWorkHistory);
+  app.on('second-instance',()=>{if(window?.isMinimized())window.restore();window?.focus();});
+  app.whenReady().then(async()=>{
+    void ov.start();
+    connection=await loadSettings();
+    const isolated=session.fromPartition(partition);
+    isolated.setPermissionRequestHandler((_contents,permission,callback)=>callback(permission==='clipboard-sanitized-write'));
+    isolated.setPermissionCheckHandler((_contents,permission)=>permission==='clipboard-sanitized-write');
+    isolated.webRequest.onBeforeRequest((details,callback)=>callback({cancel:!details.url.startsWith(address+'/') && !details.url.startsWith('data:')}));
+    isolated.protocol.handle('snc-client',serve);
+    window=new BrowserWindow({width:1360,height:920,minWidth:420,minHeight:560,
+      webPreferences:{partition,contextIsolation:true,nodeIntegration:false,sandbox:true,devTools:false,spellcheck:false}});
+    window.webContents.setWindowOpenHandler(()=>({action:'deny'}));
+    window.webContents.on('will-navigate',(event,url)=>{if(!url.startsWith(address+'/'))event.preventDefault();});
+    window.webContents.on('will-frame-navigate',event=>{if(!event.url.startsWith(address+'/'))event.preventDefault();});
+    Menu.setApplicationMenu(Menu.buildFromTemplate([
+      {label:'SNC',submenu:[{label:'서버 연결 변경',click:()=>void navigate('/activation/')},
+        {label:'에이전트 브라우저 · Playwright E2E 연결',click:()=>{
+          if (!connection || !window?.webContents.getURL().startsWith(address+'/')) return;
+          void window.webContents.executeJavaScript('location.hash="console"; dispatchEvent(new Event("snc-browser-connections"));').catch(()=>{});
+        }},{role:'quit',label:'앱 종료'}]},
+      {label:'편집',submenu:[{role:'undo'},{role:'redo'},{type:'separator'},{role:'cut'},{role:'copy'},{role:'paste'},{role:'selectAll'}]},
+    ]));
+    await navigate(connection?'/':'/activation/');
+  }).catch(error=>{console.error(error.message);app.quit();});
+}
+app.on('before-quit',event=>{
+  if(quitting)return;
+  event.preventDefault();
+  quitting=true;
+  ov.close();
+  void agentBrowser.close().finally(()=>app.quit());
+});
+app.on('window-all-closed',()=>app.quit());

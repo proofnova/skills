@@ -1,0 +1,1 @@
+{"name":"snc-e2e","version":"1.0.0","private":true,"main":"index.js","exports":{"import":"./index.mjs","require":"./index.js"},"description":"Playwright Test connected to the SNC work browser"}
