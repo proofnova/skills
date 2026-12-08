@@ -3,11 +3,14 @@ import {randomUUID} from 'node:crypto';
 import {access,mkdtemp,readFile,readdir,rm} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
 
 const getAddress = port => `http://127.0.0.1:${port}`;
 const targetId = /^[a-z0-9_-]{1,128}$/iu;
 const maxFrame = 4 * 1024 * 1024;
+const launchWait = 20_000;
+const launched = {ok:null,failed:new Set()};
 
 function localPort(value) {
   const parsed = /^(?:http:\/\/(?:localhost|127\.0\.0\.1):)?([1-9]\d{0,4})\/?$/u.exec(String(value ?? '').trim());
@@ -35,9 +38,14 @@ async function chromiumPath() {
   }
   const available = [];
   for (const file of [...candidates,...system]) if (await access(file).then(()=>true,()=>false)) available.push(file);
-  if (available.length) return [...new Set(available)];
+  // Last: the app's own Chromium in a hidden window (work-browser/), for a PC with no usable Chrome or Edge.
+  const fallback = process.versions.electron ? [electronBrowser] : [];
+  if (available.length || fallback.length) return [...new Set(available)].slice(0,3).concat(fallback);
   throw new Error('Chrome, Edge 또는 Playwright Chromium을 찾지 못했습니다. 설치된 브라우저에서 열거나 에이전트의 로컬 CDP 주소로 연결하세요.');
 }
+const electronBrowser = {name:'SNC 앱 내장 브라우저',exe:process.execPath,args:[fileURLToPath(new URL('./work-browser/',import.meta.url))]};
+const browserName = exe => typeof exe === 'string' ? path.basename(exe) : exe.name;
+const browserKey = exe => typeof exe === 'string' ? exe : exe.name;
 
 async function tabsAt(port) {
   const response = await fetch(`${getAddress(port)}/json/list`,{redirect:'error',signal:AbortSignal.timeout(2600)});
@@ -297,12 +305,21 @@ function createBrowserConnection(browserPath) {
     await rm(previous.profile,{recursive:true,force:true,maxRetries:2,retryDelay:100}).catch(()=>{});
   }
 
+  // Starts one browser and waits for its debugging port: a first start on a slow PC (antivirus, a new profile)
+  // can take well over ten seconds. Returns null on success, otherwise why it did not start.
   async function launch(exe) {
     const profile = await mkdtemp(path.join(os.tmpdir(),'snc-web-agent-'));
-    const launcherFlags = /(?:^|[\\/])msedge\.exe$/iu.test(exe) ? ['--edge-skip-compat-layer-relaunch'] : [];
-    const child = spawn(exe,[`--user-data-dir=${profile}`,'--remote-debugging-address=127.0.0.1','--remote-debugging-port=0',
-      '--headless=new','--window-size=1280,800','--no-first-run','--no-default-browser-check','--disable-sync','--disable-background-networking',...launcherFlags,'about:blank'],
-    {stdio:'ignore',windowsHide:true});
+    const debugging = [`--user-data-dir=${profile}`,'--remote-debugging-address=127.0.0.1','--remote-debugging-port=0'];
+    let child;
+    if (typeof exe === 'string') {
+      const launcherFlags = /(?:^|[\\/])msedge\.exe$/iu.test(exe) ? ['--edge-skip-compat-layer-relaunch'] : [];
+      child = spawn(exe,[...debugging,'--headless=new','--window-size=1280,800','--no-first-run','--no-default-browser-check','--disable-sync',
+        '--disable-background-networking',...launcherFlags,'about:blank'],{stdio:'ignore',windowsHide:true});
+    } else {
+      const env = {...process.env};
+      delete env.ELECTRON_RUN_AS_NODE;
+      child = spawn(exe.exe,[...exe.args,...debugging],{stdio:'ignore',windowsHide:true,env});
+    }
     let exited = false;
     const closed = new Promise(resolve=>{
       const exit = ()=>{exited = true; resolve();};
@@ -310,30 +327,45 @@ function createBrowserConnection(browserPath) {
       child.once('error',exit);
     });
     managed = {child,profile,closed};
+    let reason = `${Math.round(launchWait/1000)}초 안에 디버깅 포트를 열지 않음(회사 정책으로 원격 디버깅이 막혔을 수 있음)`;
     try {
-      for (let attempt=0; attempt<54; attempt++) {
-        if (closing || exited || child.exitCode !== null) break;
+      for (const started = Date.now(); Date.now()-started < launchWait;) {
+        if (closing) break;
+        if (exited || child.exitCode !== null) { reason = '시작 직후 종료됨'; break; }
         const address = await readFile(path.join(profile,'DevToolsActivePort'),'utf8').catch(()=> '');
         if (/^\d+\r?\n/u.test(address)) {
           const port = localPort(address.split(/\r?\n/u)[0]);
           await tabsAt(port);
           if (closing) break;
           browser = {port,managed:true};
-          return true;
+          return null;
         }
         await delay(125);
       }
-    } catch { /* Try the next available Chromium runtime. */ }
+    } catch (error) {
+      // The port opened but its tab list could not be read: usually a proxy in the way of 127.0.0.1.
+      reason = `디버깅 포트에 연결하지 못함(${error.cause?.code ?? error.message})`;
+    }
     await stop();
-    return false;
+    return reason;
   }
 
   async function start() {
     const resolved = await browserPath();
-    for (const exe of (Array.isArray(resolved) ? resolved : [resolved]).slice(0,4)) {
-      if (closing || await launch(exe)) return;
+    const failures = [];
+    // The browser that started last time goes first and one that failed goes last, so a browser blocked on this
+    // PC costs its wait only once per app run.
+    const rank = exe => launched.ok === browserKey(exe) ? 0 : launched.failed.has(browserKey(exe)) ? 2 : 1;
+    const order = (Array.isArray(resolved) ? resolved : [resolved]).slice(0,4).map((exe,index)=>({exe,index}))
+      .sort((a,b)=>rank(a.exe)-rank(b.exe) || a.index-b.index).map(item=>item.exe);
+    for (const exe of order) {
+      if (closing) return;
+      const reason = await launch(exe);
+      if (!reason) { launched.ok = browserKey(exe); launched.failed.delete(launched.ok); return; }
+      launched.failed.add(browserKey(exe));
+      failures.push(`${browserName(exe)}: ${reason}`);
     }
-    throw new Error('로컬 브라우저를 시작하지 못했습니다. 에이전트가 실행한 Chromium의 CDP 주소로 연결하세요.');
+    throw new Error(`로컬 브라우저를 시작하지 못했습니다. ${failures.join(' · ')}`);
   }
 
   async function list() {

@@ -6,6 +6,21 @@
 import { runChecks } from "./quality-checks.mjs";
 
 export const qualityModes = ["maximum", "enhanced", "standard"];
+
+// Simple requests (a short question about the target, a quick lookup or a one-line ask) get one fast pass instead
+// of the checklist, review and rewrite loop: "/빠르게 …" asks for it, "/꼼꼼히 …" or "/자세히 …" for the full loop.
+const quickPrefix = /^\s*\/(?:빠르게|빨리|quick|fast)(?=\s|$)\s*/iu;
+const thoroughPrefix = /^\s*\/(?:꼼꼼히|꼼꼼하게|자세히|상세히|full)(?=\s|$)\s*/iu;
+const substantialWork = /(설계|시나리오|계획|원인|방안|대책|개선|재발|해결|보고서|문서(?:화|로\s*만|를\s*작성)|명세|구현|개발해|코드|스크립트|작성해|만들어|리팩|분석해|검토해|리뷰|비교해|전략|체크리스트|케이스|표로|자세히|상세(?:히|하게)|꼼꼼|빠짐없이|단계별로\s*설명|\b(?:design|implement|write|code|script|analy[sz]e|review|compare|plan|report|spec|detailed)\b)/iu;
+/** {quick, prompt}: whether the request takes the fast single pass, and the request without a speed prefix. */
+export function requestSpeed(text) {
+  const value = String(text ?? "");
+  if (quickPrefix.test(value)) return { quick: true, prompt: value.replace(quickPrefix, "") };
+  if (thoroughPrefix.test(value)) return { quick: false, prompt: value.replace(thoroughPrefix, "") };
+  const trimmed = value.trim();
+  return { quick: trimmed.length > 0 && trimmed.length <= 120 && !trimmed.includes("\n") && !substantialWork.test(trimmed) && !trimmed.includes("```"),
+    prompt: value };
+}
 export const defaultQualityMode = "enhanced";
 const maxRequirements = 20;
 const maxRevisions = 2;

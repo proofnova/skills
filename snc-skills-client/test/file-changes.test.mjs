@@ -296,3 +296,29 @@ test('Git rows carry the change type and line counts, and commit records every c
   assert.equal(run('log','-1','--format=%s').trim(),'정리');
   assert.deepEqual((await changes('list',{id:'session-git'})).files,[]);
 });
+
+test('a new session starts in the last chosen work folder, also after the app restarts', async () => {
+  const {mkdtemp, rm, writeFile, realpath} = await import('node:fs/promises');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const {createFileChanges} = await import('../file-changes.mjs');
+  const store = await mkdtemp(path.join(os.tmpdir(), 'snc-last-folder-'));
+  const folder = await realpath(await mkdtemp(path.join(os.tmpdir(), 'snc-last-work-')));
+  try {
+    await writeFile(path.join(folder, 'a.txt'), 'a\n');
+    const first = createFileChanges(store, async () => folder, {account: () => 'me'});
+    await first('choose', {id: null});
+    // The app restarts: a new session (no id yet) shows the folder, and the session created from it keeps it.
+    const restarted = createFileChanges(store, async () => null, {account: () => 'me'});
+    assert.equal((await restarted('list', {id: null})).folder, folder);
+    const id = '11111111-2222-4333-8444-555555555555';
+    assert.equal((await restarted('start', {id})).folder, folder);
+    assert.deepEqual(await restarted('folder', {id}), {folder});
+    assert.equal((await restarted('write', {id, name: 'a.txt', content: null, expected: (await restarted('read', {id, name: 'a.txt'})).hash})).kind, 'remove');
+    // Another account does not get it.
+    assert.equal((await createFileChanges(store, async () => null, {account: () => 'other'})('list', {id: null})).folder, null);
+  } finally {
+    await rm(store, {recursive: true, force: true});
+    await rm(folder, {recursive: true, force: true});
+  }
+});

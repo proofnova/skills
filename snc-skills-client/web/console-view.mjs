@@ -1075,6 +1075,8 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
           (entry?.state === "saving" ? "저장 중 · " : proposal.content === null ? "삭제 · " : "저장 · ") + proposal.name,
           () => void saveProposal(key, proposal), "console-file-save");
         save.disabled = entry?.state === "saving";
+        // Deleting is confirmed with a labelled button, so it is not missed next to the file name.
+        if (proposal.content === null) { save.classList.add("console-file-delete"); save.append("삭제 실행"); }
         row.append(save);
       }
       list.append(row);
@@ -1493,6 +1495,11 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       activityLabels[progress?.phase] ?? (output ? "응답 작성 중" : states.RUNNING));
     const keepBottom = transcript.scrollHeight - transcript.clientHeight - transcript.scrollTop < 56;
     const log = workLog(liveView.id);
+    // A simple request is answered in one fast pass (the server says so): one step instead of the review loop.
+    if (progress?.speed === "QUICK" && !log.quick && log.current < 0) {
+      log.quick = true;
+      log.plan = [{ phase: "DRAFTING", label: "빠른 답변", optional: false, state: "pending" }];
+    }
     const phase = progress?.phase;
     if (stepNames[phase] && log.plan[log.current]?.phase !== phase) enterPhase(log, phase, output);
     if (output && output !== log.baseline) {

@@ -433,3 +433,12 @@ test('E2E: a page served with serve opens by relative path (baseURL is the serve
   assert.equal(state.result, 'pass', state.steps.map(step => step.output).join('\n'));
   assert.match(state.steps[0].output, /상대 경로/u);
 });
+
+test('a small change that only adds lines skips the extra review; removing or deleting anything does not', async () => {
+  const {smallAddition} = await import('../work-agent.mjs');
+  assert.equal(smallAddition('--- README.md\n+한 줄 추가', [{path: 'README.md', kind: 'modified'}]), true);
+  assert.equal(smallAddition(' src/a.js | 2 +-\ndiff --git a/src/a.js b/src/a.js\n--- a/src/a.js\n+++ b/src/a.js\n-if (amount <= 0) throw new Error();\n+return;', []), false);
+  assert.equal(smallAddition('--- old.js\n+x', [{path: 'old.js', kind: 'deleted'}]), false);
+  assert.equal(smallAddition('--- big.js\n' + '+line\n'.repeat(31), []), false);
+  assert.equal(smallAddition('', []), false);
+});

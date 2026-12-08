@@ -14,9 +14,12 @@ export const systemTrustEnabled=(()=>{
   const dispatcher=Symbol.for('undici.globalDispatcher.1');
   // Model calls get their own pool without undici's 5-minute header/body limits (a model may queue or reason for
   // longer before it answers); providerRequest times them out by silence and an overall budget itself.
+  // Behind a company proxy (NODE_USE_ENV_PROXY) the pool is a proxy agent: the server's TLS settings are its
+  // requestTls and the proxy's its proxyTls; connect covers direct connections.
+  const trust={ca,allowPartialTrustChain:true},trusted={connect:trust,requestTls:trust,proxyTls:trust};
   const install=()=>{const Agent=globalThis[dispatcher]?.constructor;if(typeof Agent==='function'){
-    globalThis[dispatcher]=new Agent({connect:{ca,allowPartialTrustChain:true}});
-    globalThis[Symbol.for('snc.modelDispatcher')]=new Agent({connect:{ca,allowPartialTrustChain:true},headersTimeout:0,bodyTimeout:0});
+    globalThis[dispatcher]=new Agent(trusted);
+    globalThis[Symbol.for('snc.modelDispatcher')]=new Agent({...trusted,headersTimeout:0,bodyTimeout:0});
   }};
   if(globalThis[dispatcher])install();
   else void fetch('http://127.0.0.1:9/',{signal:AbortSignal.timeout(300)}).catch(()=>{}).finally(install);

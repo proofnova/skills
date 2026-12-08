@@ -132,3 +132,13 @@ test("요청과 관계없는 업무 단계 기준은 '해당 없음'으로 통�
   assert.equal(own.quality.rounds[0].review.results[0].status, "missing");
   assert.notEqual(own.quality.status, "PASSED");
 });
+
+test('simple requests take the fast pass; work requests and /꼼꼼히 keep the full loop', async () => {
+  const { requestSpeed } = await import('../scripts/quality-harness.mjs');
+  for (const text of ['이 업무 단계 알려줘', '담당 직원이 누구야?', '프로젝트 진행 상황 요약해줘', 'what is this project?'])
+    assert.equal(requestSpeed(text).quick, true, text);
+  for (const text of ['결제 취소 기능의 테스트 시나리오를 설계해줘', 'API 코드 만들어줘', '배포 체크리스트 표로 정리해줘', 'x'.repeat(121), '두 줄\n요청'])
+    assert.equal(requestSpeed(text).quick, false, text);
+  assert.deepEqual(requestSpeed('/빠르게 결제 취소 시나리오 설계해줘'), { quick: true, prompt: '결제 취소 시나리오 설계해줘' });
+  assert.deepEqual(requestSpeed('/꼼꼼히 담당자 알려줘'), { quick: false, prompt: '담당자 알려줘' });
+});

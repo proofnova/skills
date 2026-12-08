@@ -14,8 +14,7 @@ PACKAGING = Path(__file__).resolve().parent
 CLIENT = PACKAGING.parent
 APP_PREFIX = "./opt/snc-workspace-client/resources/app/"
 RUNTIME_PREFIX = "./opt/snc-workspace-client/"
-BUNDLED_MODULES = ("@playwright/test", "playwright", "playwright-core")
-APP_FILES = ("package.json", "desktop.mjs", "client-records.mjs", "integrations.mjs", "integration-discovery.mjs", "agent-browser.mjs", "browser-endpoint.mjs", "browser-agent.mjs", "work-agent.mjs", "agent-browser-pointer.mjs", "playwright-fixture.mjs",
+APP_FILES = ("package.json", "desktop.mjs", "client-records.mjs", "command-history.mjs", "model-provider.mjs", "integrations.mjs", "integration-discovery.mjs", "agent-browser.mjs", "browser-endpoint.mjs", "browser-agent.mjs", "work-agent.mjs", "agent-browser-pointer.mjs", "playwright-fixture.mjs",
              "file-changes.mjs", "project-maps.mjs", "project_map_scan.py", "pdf-report.mjs", "openviking.mjs", "install-openviking.mjs")
 # Playwright is a common requirement: E2E runs with the bundled runner in the work browser (no browser download).
 BUNDLED_MODULES = ("@playwright/test", "playwright", "playwright-core")
@@ -54,18 +53,13 @@ def main():
     metadata = json.loads((CLIENT / "package.json").read_text(encoding="utf-8"))
     version = metadata["version"]
     app = [CLIENT / name for name in APP_FILES]
-    for folder in ("web", "knowledge", "e2e-modules"):
+    for folder in ("web", "knowledge", "e2e-modules", "work-browser"):
         app.extend(sorted(file for file in (CLIENT / folder).rglob("*") if file.is_file()))
     # Playwright Test comes with the app (common required tool): E2E runs in the work browser, nothing is downloaded.
     for module in BUNDLED_MODULES:
         folder = CLIENT / "node_modules" / module
         if not (folder / "package.json").is_file():
             raise SystemExit(f"Missing node_modules/{module}: run npm ci first.")
-        app.extend(sorted(file for file in folder.rglob("*") if file.is_file()))
-    for module in BUNDLED_MODULES:
-        folder = CLIENT / "node_modules" / module
-        if not (folder / "package.json").is_file():
-            raise SystemExit(f"Run npm ci first: node_modules/{module} is missing.")
         app.extend(sorted(file for file in folder.rglob("*") if file.is_file()))
 
     with zipfile.ZipFile(args.electron_zip) as electron:

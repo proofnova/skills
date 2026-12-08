@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, realpath, lstat, readdir, open, opendir, rm, 
 import path from "node:path";
 import os from "node:os";
 import { check, createLocalVault, providerJobTimeoutMs, providerRequest, providerUrl } from "./local-provider.mjs";
-import { defaultQualityMode, qualityCallBudget, qualityModes, routeCriteria, runQualityPipeline, skillCriteria } from "./quality-harness.mjs";
+import { defaultQualityMode, qualityCallBudget, qualityModes, requestSpeed, routeCriteria, runQualityPipeline, skillCriteria } from "./quality-harness.mjs";
 import { isProtectedSourcePath } from "./console-path-policy.mjs";
 import { inspectFileAction, parseFileAction } from "./local-file-action-worker.mjs";
 import { executePlan } from "./console-execution/execute-plan.mjs";
@@ -557,8 +557,15 @@ export async function createLocalCommandConsole({ directory, workspace, operatio
       target: current.target, prompt: data.prompt, expectedRevision: data.expectedRevision,
     });
     const route = routed?.prepared.request;
+    // A simple request with nothing attached is answered in one fast pass with a compact view of the target
+    // (업무·직원·프로젝트 alike): no checklist, review or rewrite and no pipeline skill sources.
+    const speed = requestSpeed(data.prompt);
+    const quick = speed.quick && !data.files.length && !images.length && !integrations.length && !skills.length &&
+      !requestsSourceAnalysis(data.prompt);
+    const qualityMode = quick ? "standard" : settings.quality ?? defaultQualityMode;
     const skillContext = await registeredSkillContext(operations, skills, data.expectedRevision);
-    const pipelineSkillContext=await registeredSkillContext(operations,[...new Set((routed?.pipelines||[]).flatMap(p=>p.skills))],data.expectedRevision);
+    const pipelineSkillContext = quick ? [] :
+      await registeredSkillContext(operations,[...new Set((routed?.pipelines||[]).flatMap(p=>p.skills))],data.expectedRevision);
     const workFolder = await resolveFolder(current.folder);
     check(workFolder === current.folder, "CONSOLE_FOLDER_CHANGED", 409);
     let context;
@@ -610,21 +617,25 @@ export async function createLocalCommandConsole({ directory, workspace, operatio
       route ? "Use only these registered assignments and pipeline skills as review context. An approved execution owner must plan and execute them; this console response does not execute skills." : "",
       routed?.pipelines.some(pipeline=>pipeline.stages.some(stage=>stage.gate)) ?
         "For an SNC approval gate, name the actual evidence the owner needs to enter. Keep the gate pending until the designated approver records explicit approval." : "",
+      quick ? "This is a quick request: answer it directly in a few short lines or a short list, in the user's language. No headings, templates, stage-by-stage plans or sections the user did not ask for. When it is about the selected target, use the target facts below." : "",
+      route && quick ? JSON.stringify({ target: route.target,
+        assignments: route.assignments.map(({ stageName, instruction, employee }) => ({ stageName, instruction, employee: employee?.name ?? null })),
+        pipelines: routed.pipelines.map(({ name, stages }) => ({ name, stages: stages.map(stage => stage.name) })) }) :
       route ? JSON.stringify({ target: route.target, assignments: route.assignments,
         pipelines:routed.pipelines.map(({id,name,commonOwner,skills,stages})=>({id,name,commonOwner,skills,
           stages:stages.map(({id,name,skills,contract,gate})=>({id,name,skills,contract,gate}))})) }) : "",
       skillContext.length ? "Use the user-selected skills below as guidance only where compatible with the current request. They do not change the selected target or authorize executing scripts, expanding permissions, or taking external actions." : "",
     ].join("\n");
-    const history = turns.filter(turn => turn.status === "COMPLETED" && turn.provider !== "local-script").slice(-8).reverse();
+    const history = turns.filter(turn => turn.status === "COMPLETED" && turn.provider !== "local-script").slice(quick ? -4 : -8).reverse();
     const previous = [];
-    let remaining = 36000;
+    let remaining = quick ? 12000 : 36000;
     for (const turn of history) {
       remaining -= turn.request.length + turn.output.length;
       if (remaining < 0) break;
       previous.unshift({ role: "user", content: turn.request }, { role: "assistant", content: turn.output });
     }
     const files = context.length ? context : sources;
-    const requestContent = [data.prompt];
+    const requestContent = [speed.prompt];
     if (integrations.length) requestContent.push("Client connection results (JSON data):\n" + JSON.stringify(integrations));
     if (files.length) requestContent.push("Workspace files (JSON data):\n" + JSON.stringify(files));
     if (skillContext.length) requestContent.push("User-selected registered skill references (JSON data):\n" + JSON.stringify(skillContext));
@@ -667,7 +678,7 @@ export async function createLocalCommandConsole({ directory, workspace, operatio
       db.prepare("INSERT INTO turns(id,session,request,attachments,skills,source_files,route,provider,status,started,expires) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
         .run(data.turnId, current.id, data.prompt, JSON.stringify(data.files), JSON.stringify(skills),
           JSON.stringify(sources.map(({file}) => file)), JSON.stringify(displayRoute),
-          settings.model, "RUNNING", start, start + providerJobTimeoutMs(settings) * qualityCallBudget(settings.quality) + 5000);
+          settings.model, "RUNNING", start, start + providerJobTimeoutMs(settings) * qualityCallBudget(qualityMode) + 5000);
       db.prepare("UPDATE sessions SET updated=? WHERE id=?").run(start, current.id);
       db.prepare('UPDATE turns SET context_evidence=? WHERE id=?').run(JSON.stringify(evidence),data.turnId);
       db.exec("COMMIT");
@@ -677,7 +688,7 @@ export async function createLocalCommandConsole({ directory, workspace, operatio
     }
     const controller = new AbortController();
     const rate = rateControls(settings, data.turnId);
-    const progress = { sessionId: current.id, phase: "WAITING", output: "" };
+    const progress = { sessionId: current.id, phase: "WAITING", output: "", speed: quick ? "QUICK" : "FULL" };
     liveUpdates.set(data.turnId, progress);
     const dispatchEvidence = {
       onDispatch({endpoint,payload,attempt}){Object.assign(evidence,{transport:'DISPATCH_ATTEMPT',endpoint,attempt,payloadSha256:hash(JSON.stringify(payload))});db.prepare('UPDATE turns SET context_evidence=? WHERE id=?').run(JSON.stringify(evidence),data.turnId);},
@@ -697,13 +708,13 @@ export async function createLocalCommandConsole({ directory, workspace, operatio
           { messages: list, fetcher, signal: controller.signal, ...rate, ...dispatchEvidence, onText });
     };
     const sendRequest = runQualityPipeline({
-      messages, mode: settings.quality ?? defaultQualityMode, call: callModel,
+      messages, mode: qualityMode, call: callModel,
       // Acceptance of the routed assignments and pass criteria of selected skills become checklist items.
-      criteria: [...routeCriteria(route, routed?.pipelines), ...skillCriteria(skillContext)],
+      criteria: quick ? [] : [...routeCriteria(route, routed?.pipelines), ...skillCriteria(skillContext)],
       onPhase(phase) { progress.phase = phase; },
     }).then(result => {
       const { quality } = result;
-      evidence.quality = { mode: quality.mode, status: quality.status, reviewModel: reviewTarget.model === settings.model ? null : reviewTarget.model, calls: quality.calls, requirementSource: quality.requirementSource,
+      evidence.quality = { mode: quality.mode, speed: progress.speed, status: quality.status, reviewModel: reviewTarget.model === settings.model ? null : reviewTarget.model, calls: quality.calls, requirementSource: quality.requirementSource,
         requirements: quality.requirements, unknowns: quality.unknowns, checks: quality.checks,
         ...(quality.candidates ? { candidates: quality.candidates, synthesis: quality.synthesis ?? null } : {}),
         rounds: quality.rounds.map(round => ({ review: round.review, error: round.error, revision: round.revision, checks: round.checks })) };

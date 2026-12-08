@@ -8,6 +8,7 @@ const goalPrefix = /^\s*(?:\/(?:goal|목표)(?=\s|$)|목표\s*[:：])\s*/iu;
 const agentPrefix = /^\s*\/(?:agent|에이전트|작업)(?=\s|$)\s*/iu;
 const chatPrefix = /^\s*\/(?:chat|대화)(?=\s|$)\s*/iu;
 const doing = /(구현|개발해|수정해|수정하고|고쳐|고치고|리팩(?:터|토)링|추가해|추가하고|만들어|작성해|작성하고|써\s*줘|써\s*주세요|생성해|삭제해|지워|없애|바꿔|변경해|적용해|반영해|실행해|돌려|빌드|설치해|테스트(?:를|도|가)?\s*(?:작성|실행|돌려|통과|추가|만들|해|하고)|\be2e\b|플레이라이트|playwright|버그|에러|오류|실패하는|커밋해|마이그레이션|업데이트해|업그레이드해|세팅해|셋업|구성해|자동화해)/iu;
+const removingFiles = /(?:파일|폴더|\.[A-Za-z0-9]{1,10}(?=$|[\s,은는을를도이가]))[^\n]{0,80}?(?:삭제|지워|없애|제거)/u;
 const asking = /(설명해|설명\s*좀|알려\s*줘|알려\s*주세요|뭐야|뭔가요|무엇인|어떻게\s*(?:하|해야|하면|되)|왜\s|요약|정리해|비교해|계획(?:을|만)?\s*(?:세워|짜)|표로|리뷰해|검토해|분석해|추천해|의견)/u;
 
 /** {mode:'goal'|'task', goal} for the work agent, {mode:'chat', text} for a written answer. */
@@ -17,6 +18,9 @@ export function workRequest(text, hasFolder = false) {
   if (agentPrefix.test(value)) return {mode: 'task', goal: value.replace(agentPrefix, '').trim()};
   if (chatPrefix.test(value)) return {mode: 'chat', text: value.replace(chatPrefix, '').trim()};
   if (hasFolder && doing.test(value) && !asking.test(value)) return {mode: 'task', goal: value.trim()};
+  // Deleting files needs the work folder: without one the agent asks for it, instead of a written answer that
+  // only knows the server's folder.
+  if (!hasFolder && removingFiles.test(value) && !asking.test(value)) return {mode: 'task', goal: value.trim()};
   return {mode: 'chat', text: value};
 }
 

@@ -506,6 +506,7 @@ button.console-attachment:hover > svg:last-child { color: var(--console-ink); }
 .console-code-bar .console-icon svg { width: 15px; height: 15px; }
 .console-response-text .console-code pre { margin: 0; border: 0; border-radius: 0; }
 .console-file-plan li .console-file-save { margin-inline-start: auto; }
+.console-file-plan li .console-file-delete { display: inline-flex; align-items: center; width: auto; padding: 0 10px; gap: 5px; font-size: .8rem; font-weight: 650; color: #c2410c; }
 .console-save-all { display: inline-flex; align-items: center; gap: 6px; }
 .console-save-all svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.7; }
 /* The session's work folder: a button in the prompt, a chip next to the title, a line in the session list. */

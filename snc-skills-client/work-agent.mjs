@@ -435,6 +435,14 @@ async function startService(run, command, cwd, env) {
 const registerHooks = new URL('./e2e-modules/register.mjs', import.meta.url).href;
 const configNames = ['playwright.config.ts','playwright.config.js','playwright.config.mjs','playwright.config.cjs'];
 
+/** A change that only adds a few lines: no line removed or changed, no file deleted. */
+export function smallAddition(diff, changes = []) {
+  if (!diff || changes.some(change => change.kind === 'deleted')) return false;
+  const lines = diff.split('\n');
+  const added = lines.filter(line => line.startsWith('+') && !line.startsWith('+++')).length;
+  return added > 0 && added <= 30 && !lines.some(line => line.startsWith('-') && !line.startsWith('---'));
+}
+
 export function createWorkAgent({directory, account = () => '', browser, browserAgent, folderOf, retries = 4, retryDelay = 8000}) {
   const runs = new Map();
   const trusted = new Set();
@@ -679,8 +687,7 @@ export function createWorkAgent({directory, account = () => '', browser, browser
 
   // An independent check of the work: the model, as a strict reviewer, compares the goal or task with what was done.
   // It also catches what an engineer easily misses: existing checks or behaviour removed without being asked.
-  async function review(run, root, model, action) {
-    const diff = run.git ? await gitDiff(root) : await backupDiff(run, root);
+  async function review(run, root, model, action, diff) {
     const checks = (run.lastChecks ?? []).map(check => `$ ${check.command}\n종료 코드 ${check.code}\n${check.output}`).join('\n\n');
     const reply = await model.agent({signal: run.controller.signal, onText: () => {}, messages: [
       {role: 'system', content: 'You are a strict reviewer of an autonomous engineer\'s work. Decide whether the GOAL is fully met and verified, from the evidence only. ' +
@@ -806,10 +813,14 @@ export function createWorkAgent({directory, account = () => '', browser, browser
             }
             run.steps.splice(run.steps.indexOf(entry), 0, {step, action: 'run', label: '최종 확인 · ' + command, output, ok: true, started: Date.now(), seconds: result.seconds});
           }
-          const checked = run.mode === 'goal' || (action.result === 'pass' && run.changes.length > 0 && reviews < 1);
+          let checked = run.mode === 'goal' || (action.result === 'pass' && run.changes.length > 0 && reviews < 1);
+          const diff = checked && action.action === 'done' ? await (run.git ? gitDiff(root) : backupDiff(run, root)).catch(() => '') : '';
+          // A small task that only adds (nothing removed or deleted) and whose project tests passed is done without
+          // the extra review call, so simple work finishes fast; anything that takes something out is still reviewed.
+          if (checked && run.mode !== 'goal' && smallAddition(diff, run.changes)) checked = false;
           if (checked && action.action === 'done' && reviews < 3 && step < limit.steps) {
             run.phase = 'REVIEWING';
-            const verdict = await review(run, root, model, action).catch(() => ({met: true}));
+            const verdict = await review(run, root, model, action, diff).catch(() => ({met: true}));
             reviews++;
             if (!verdict.met) {
               entry.label = run.mode === 'goal' ? '목표 검토 · 아직 미달성' : '변경 검토 · 보완 필요';

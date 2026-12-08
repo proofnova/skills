@@ -6,7 +6,7 @@ import * as tls from 'node:tls';
 import {clientRoot,createOpenViking,localBank,localDocument} from './openviking.mjs';
 import {createFileChanges} from './file-changes.mjs';
 import {createAgentBrowser} from './agent-browser.mjs';
-import {writeEndpoint} from './browser-endpoint.mjs';
+import {directLoopback,writeEndpoint} from './browser-endpoint.mjs';
 import {createBrowserAgent} from './browser-agent.mjs';
 import {createWorkAgent} from './work-agent.mjs';
 import {createProjectMaps} from './project-maps.mjs';
@@ -16,6 +16,8 @@ import {createIntegrations} from './integrations.mjs';
 import {createReportService} from './pdf-report.mjs';
 import {reportTemplates} from './web/report-templates.mjs';
 
+// Before any connection pool exists: the work browser, local server and OpenViking never go through a proxy.
+directLoopback();
 const address='snc-client://workspace';
 const partition='snc-client';
 const activationToken=randomUUID();
@@ -120,11 +122,14 @@ async function trustSystemStore(){
   const dispatcher=Symbol.for('undici.globalDispatcher.1');
   if(!globalThis[dispatcher])await fetch('http://127.0.0.1:9/',{signal:AbortSignal.timeout(300)}).catch(()=>{});
   const Agent=globalThis[dispatcher]?.constructor;
+  // Behind a company proxy (NODE_USE_ENV_PROXY) the pool is a proxy agent: the server's TLS settings are its
+  // requestTls and the proxy's its proxyTls; connect covers direct connections.
+  const trust={ca,allowPartialTrustChain:true},trusted={connect:trust,requestTls:trust,proxyTls:trust};
   if(typeof Agent==='function'){
-    globalThis[dispatcher]=new Agent({connect:{ca,allowPartialTrustChain:true}});
+    globalThis[dispatcher]=new Agent(trusted);
     // Model calls get their own pool without undici's 5-minute header/body limits: a model may queue or reason for
     // longer before it answers, and model-provider.mjs times calls out by silence and an overall budget itself.
-    globalThis[Symbol.for('snc.modelDispatcher')]=new Agent({connect:{ca,allowPartialTrustChain:true},headersTimeout:0,bodyTimeout:0});
+    globalThis[Symbol.for('snc.modelDispatcher')]=new Agent({...trusted,headersTimeout:0,bodyTimeout:0});
   }
 }
 await trustSystemStore().catch(()=>{});

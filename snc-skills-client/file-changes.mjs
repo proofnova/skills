@@ -440,7 +440,7 @@ async function writeWorkFile(root, name, {content, expected}) {
 }
 
 export function createFileChanges(store, pickFolder, {account = () => ''} = {}) {
-  let selectedFolder, selectedRepository;
+  let selectedFolder, selectedRepository, restored = false;
   let latest;
   let pending = Promise.resolve();
   let activeAccount;
@@ -463,6 +463,23 @@ export function createFileChanges(store, pickFolder, {account = () => ''} = {}) 
       await rename(temporary,target);
     } finally { await unlink(temporary).catch(()=>{}); }
     return state;
+  }
+
+  // The last work folder chosen on this PC is kept, so a new session (also after the app restarts) starts in it
+  // instead of having no folder; it is used only while the folder still exists at the same place.
+  const lastFolder = 'last-folder';
+  async function remember(folder) {
+    await mkdir(store,{recursive:true,mode:0o700});
+    const target = statePath(lastFolder), temporary = `${target}.${randomUUID()}.tmp`;
+    try { await writeFile(temporary,JSON.stringify({folder}),{flag:'wx',mode:0o600}); await rename(temporary,target); }
+    finally { await unlink(temporary).catch(()=>{}); }
+  }
+  async function restore() {
+    restored = true;
+    const last = await load(lastFolder).catch(()=>null);
+    if (selectedFolder || typeof last?.folder !== 'string' || await realpath(last.folder).catch(()=>null) !== last.folder) return;
+    selectedFolder = last.folder;
+    selectedRepository = await gitRoot(last.folder);
   }
 
   async function list(id, state) {
@@ -713,6 +730,7 @@ export function createFileChanges(store, pickFolder, {account = () => ''} = {}) 
       if (id && state?.folder !== folder) state = await save(id,folder);
       selectedRepository = id ? state.repository : await gitRoot(folder);
       selectedFolder = folder;
+      await remember(folder);
     }
     if (action === 'start' && id && !state && selectedFolder) state = await save(id,selectedFolder);
     const unsentGit = !id && selectedRepository ? {folder:selectedFolder,repository:selectedRepository} : null;
@@ -729,7 +747,9 @@ export function createFileChanges(store, pickFolder, {account = () => ''} = {}) 
         selectedRepository = undefined;
         latest = undefined;
         activeAccount = owner;
+        restored = false;
       }
+      if (!restored) await restore();
       const result = await dispatch(action,input);
       if (owner !== account()) throw new Error('SNC 서버에 다시 연결하세요.');
       return result;

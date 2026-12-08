@@ -13,6 +13,10 @@ test('a goal is made only by the user\'s command; work on the folder goes to the
     assert.equal(workRequest(text, true).mode, 'chat', text);
   // Without a work folder it answers; nothing becomes a goal unless asked with /목표 or 목표:.
   assert.equal(workRequest('src/app.js 버그 고쳐줘', false).mode, 'chat');
+  // Deleting files is folder work even before a folder is chosen: the agent asks for the folder.
+  for (const text of ['a.txt, b.txt 파일 삭제해줘', 'test 폴더 안 파일들 지워줘'])
+    assert.equal(workRequest(text, false).mode, 'task', text);
+  assert.equal(workRequest('오래된 브랜치 삭제 방법 설명해줘', false).mode, 'chat');
   assert.notEqual(workRequest('로그인 E2E가 통과하게 해줘', true).mode, 'goal');
 });
 
