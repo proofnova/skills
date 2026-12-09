@@ -395,3 +395,49 @@ test('the folder overview lists the work folder for answers, without dependencie
     await rm(work, {recursive: true, force: true});
   }
 });
+
+test('remote checkout takes an editable local name, pull merges diverged branches and Continue registers fixed conflicts',async t=>{
+  const {root,store,file,changes} = await setup(t);
+  const others = path.dirname(store);
+  const origin = path.join(others,'origin.git'), second = path.join(others,'second');
+  const run = (directory,...args)=>execFileSync('git',['-C',directory,...args],{stdio:'pipe'}).toString().trim();
+  const commit = (directory,message)=>run(directory,'-c','user.name=SNC test','-c','user.email=test@example.invalid','-c','commit.gpgSign=false','commit','-qam',message);
+  run(others,'init','-q','--bare','-b','main',origin);
+  run(root,'init','-q','-b','main'); run(root,'remote','add','origin',origin);
+  run(root,'config','commit.gpgSign','false'); run(root,'config','core.autocrlf','false');
+  await writeFile(file('a.txt'),'base\n'); run(root,'add','.'); commit(root,'base');
+  run(root,'push','-qu','origin','main');
+  run(others,'clone','-q',origin,second);
+  let result = await changes('choose'), state;
+  const op = async(action,input={})=>{
+    result = await changes('list');
+    state = await changes('branches',{version:result.version});
+    return changes(action,{version:result.version,expectedBranch:state.branch,...input});
+  };
+  // The same name as an existing local branch is refused; another name tracks origin/main.
+  await op('fetch',{remoteName:'origin'});
+  await assert.rejects(op('track',{name:'main',remoteName:'origin'}),/이미 있습니다/u);
+  await assert.rejects(op('track',{name:'main',remoteName:'origin',localName:'bad name'}),/쓸 수 없습니다/u);
+  assert.match((await op('track',{name:'main',remoteName:'origin',localName:'review/main'})).message,/review\/main 이름으로/u);
+  assert.equal(run(root,'rev-parse','--abbrev-ref','review/main@{upstream}'),'origin/main');
+  await op('switch',{name:'main'});
+  // Both sides change a.txt: Pull merges, stops on the conflict, and asks for an author first when none is set.
+  await writeFile(path.join(second,'a.txt'),'remote\n'); commit(second,'remote'); run(second,'push','-q','origin','main');
+  await writeFile(file('a.txt'),'local\n'); commit(root,'local');
+  await mkdir(file('untracked')); await writeFile(file('untracked/x.txt'),'x\n');
+  // No global Git author on this run: the app's git reads HOME and XDG_CONFIG_HOME (it drops GIT_* variables).
+  const saved = {HOME:process.env.HOME,XDG_CONFIG_HOME:process.env.XDG_CONFIG_HOME,USERPROFILE:process.env.USERPROFILE};
+  t.after(()=>{ for (const [key,value] of Object.entries(saved)) if (value === undefined) delete process.env[key]; else process.env[key] = value; });
+  process.env.HOME = process.env.USERPROFILE = process.env.XDG_CONFIG_HOME = others;
+  run(root,'config','user.useConfigOnly','true');
+  await assert.rejects(op('pull',{name:'main',remoteName:'origin'}),/작성자 정보가 없습니다/u);
+  assert.match((await op('pull',{name:'main',remoteName:'origin',authorName:'SNC test',authorEmail:'test@example.invalid'})).message,/충돌/u);
+  assert.deepEqual((await changes('branches',{version:(await changes('list')).version})).integration,{kind:'merge',conflicts:['a.txt']});
+  await assert.rejects(op('continue'),/충돌 표시/u);
+  await writeFile(file('a.txt'),'resolved\n');
+  await op('continue');
+  assert.equal(run(root,'status','--porcelain','--untracked-files=no'),'');
+  assert.match(run(root,'log','-1','--format=%P'),/^\S+ \S+$/u);
+  await op('push',{name:'main',remoteName:'origin'});
+  assert.equal(run(root,'rev-parse','HEAD'),run(root,'rev-parse','origin/main'));
+});

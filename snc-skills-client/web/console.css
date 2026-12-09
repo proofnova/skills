@@ -261,6 +261,12 @@
 .console-change-danger { color: #ffc5cb; }
 .console-branches-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 12px; padding: 9px; border: 1px solid #a76672; border-radius: 8px; background: #432633; }
 .console-branches-confirm p { flex: 1 1 240px; margin: 0; color: #ffdbe0; font-size: .82rem; overflow-wrap: anywhere; }
+.console-branches-confirm[data-kind=checkout] { border-color: #3a5272; background: #14263d; }
+.console-branches-confirm[data-kind=checkout] p { flex-basis: 100%; order: 1; color: #b4d0f3; }
+.console-branches-confirm[data-kind=checkout] button { order: 2; }
+.console-branches-name { display: flex; flex: 1 1 260px; align-items: center; gap: 8px; color: #dce9fa; font-size: .82rem; }
+.console-branches-name span { white-space: nowrap; }
+.console-tools .console-branches-name input { flex: 1 1 auto; width: auto; min-width: 0; min-height: 30px; margin: 0; padding: 4px 8px; border: 1px solid #3a5272; border-radius: 8px; background: #102036; }
 .console-branches-status { margin: 10px 0 0; color: var(--console-muted); font-size: .8rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .console-branches-status[data-state=error] { color: #ffc0c7; }
 .console-branches-status[data-state=success] { color: #a9efca; }

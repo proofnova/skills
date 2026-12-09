@@ -194,7 +194,17 @@ async function integrate(repository,action,input,info,plan) {
     const state = info.integration;
     if (!state || !['merge','cherry-pick'].includes(state.kind) || (action === 'skip' && state.kind !== 'cherry-pick'))
       throw new Error('진행 중인 Git 작업을 확인하세요.');
-    if (action === 'continue' && state.conflicts.length) throw new Error('충돌을 해결하고 git add로 해결 결과를 등록한 뒤 Continue를 누르세요.');
+    if (action === 'continue' && state.conflicts.length) {
+      // A conflicted file the user already edited (no conflict markers left) is registered here, as git add would.
+      const unresolved = [];
+      for (const name of state.conflicts) {
+        const text = await readFile(path.join(repository,name),'utf8').catch(error=>error.code === 'ENOENT' ? '' : null);
+        if (text === null || /^(?:<{7}|>{7})(?: |$)/mu.test(text)) unresolved.push(name);
+      }
+      if (unresolved.length) throw new Error(`충돌 표시(<<<<<<< ======= >>>>>>>)가 남은 파일이 있습니다. 파일을 고친 뒤 Continue를 누르세요.\n${unresolved.join('\n')}`);
+      try { await git(repository,['add','-A','--',...state.conflicts]); }
+      catch (error) { throw gitError(error); }
+    }
     args=['-c','core.editor=true',state.kind,`--${action}`];
     message=action === 'abort' ? 'Git 작업을 취소했습니다.' : 'Git 작업을 이어서 처리했습니다.';
   } else {
@@ -203,10 +213,11 @@ async function integrate(repository,action,input,info,plan) {
     if (!plan || plan.id !== input.planId || plan.head !== head || plan.tip !== from?.oid)
       throw new Error('브랜치가 변경되었습니다. 커밋 목록을 다시 열어 확인하세요.');
     if (info.integration) throw new Error('현재 진행 중인 Git 작업을 먼저 마치세요.');
-    const status = await git(repository,['status','--porcelain=v1','--untracked-files=all']);
+    const status = await git(repository,['status','--porcelain=v1','--untracked-files=no']);
     if (status.length) throw new Error('작업 폴더의 변경을 커밋하거나 임시 보관한 뒤 다시 실행하세요.');
     if (action === 'merge') {
-      args=['merge','--no-edit','--no-overwrite-ignore',plan.tip];
+      const source = plan.remoteName ? `${plan.remoteName}/${plan.name}` : plan.name;
+      args=['merge','--no-edit','--no-overwrite-ignore','-m',`Merge branch '${source}'${info.branch ? ` into ${info.branch}` : ''}`,plan.tip];
       message='브랜치를 병합했습니다.';
     } else {
       if (action === 'merge-selected' && plan.commits.some(commit=>commit.merge))
@@ -230,10 +241,31 @@ async function integrate(repository,action,input,info,plan) {
   return message;
 }
 
+// What a Git failure means, in Korean, ahead of Git's own message.
+const gitReasons = [
+  [/would be overwritten by (?:merge|checkout)|Your local changes to the following files/iu,
+    '작업 폴더의 변경이 덮어써질 수 있어 중단했습니다. 커밋하거나 Stash에 보관한 뒤 다시 실행하세요.'],
+  [/untracked working tree files would be (?:overwritten|removed)/iu,
+    '추적하지 않는 파일이 덮어써질 수 있어 중단했습니다. 해당 파일을 옮기거나 Stash(미추적 파일 포함)에 보관한 뒤 다시 실행하세요.'],
+  [/\[rejected\][^\n]*\((?:non-fast-forward|fetch first)\)|Updates were rejected/iu,
+    '원격에 이 브랜치에 없는 커밋이 있어 Push가 거부되었습니다. Pull로 먼저 합친 뒤 다시 Push하세요.'],
+  [/Please tell me who you are|unable to auto-detect email address|empty ident name/iu,
+    '커밋 작성자 정보가 없습니다. 작성자 이름과 이메일을 입력하면 이 저장소의 Git 설정에 저장하고 다시 실행합니다.'],
+  [/Authentication failed|could not read (?:Username|Password)|Permission denied \(publickey|terminal prompts disabled|HTTP Basic: Access denied|returned error: 40[13]/iu,
+    '원격 저장소 인증에 실패했습니다. 이 PC의 Git 자격 증명(자격 증명 관리자 또는 SSH 키)을 확인하세요.'],
+  [/Host key verification failed/iu, '원격 서버의 SSH 호스트 키가 등록되지 않았습니다. 터미널에서 한 번 접속해 호스트 키를 등록하세요.'],
+  [/Could not resolve host|Connection (?:timed out|refused)|unable to access|Failed to connect/iu,
+    '원격 저장소에 연결하지 못했습니다. 네트워크와 원격 주소를 확인하세요.'],
+  [/not something we can merge|couldn't find remote ref/iu, '원격 브랜치를 찾지 못했습니다. Fetch 후 다시 확인하세요.'],
+  [/is not fully merged/iu, '병합되지 않은 커밋이 있는 브랜치라 삭제하지 않았습니다. 필요한 커밋을 병합한 뒤 삭제하세요.'],
+  [/already exists/iu, '같은 이름의 브랜치가 이미 있습니다. 다른 이름을 입력하세요.'],
+];
 function gitError(error) {
-  const details=error.stderr?.toString().replace(/[a-z][a-z0-9+.-]*:\/\/[^\s'"<>]+/giu,'[원격 주소]').trim();
+  const details=error.stderr?.toString().replace(/[a-z][a-z0-9+.-]*:\/\/[^\s'"<>]+/giu,'[원격 주소]')
+    .split(/\r?\n/u).filter(line=>!/^hint:/u.test(line)).join('\n').trim();
   if (error.killed) return new Error('Git 응답 시간이 초과되었습니다. 다시 실행하기 전에 브랜치 상태를 확인하세요.');
-  return new Error(details ? `Git 작업을 완료하지 못했습니다.\n${details.slice(0,900)}` : 'Git 작업에 실패했습니다. 저장소 접근 권한과 Git 설정을 확인하세요.');
+  const reason = details && gitReasons.find(([pattern])=>pattern.test(details))?.[1];
+  return new Error(details ? `${reason ?? 'Git 작업을 완료하지 못했습니다.'}\n${details.slice(0,900)}` : 'Git 작업에 실패했습니다. 저장소 접근 권한과 Git 설정을 확인하세요.');
 }
 
 async function applyGit(repository, action, input, info) {
@@ -258,7 +290,8 @@ async function applyGit(repository, action, input, info) {
       const source = tracked ? active.upstreamBranch : branch;
       if (!active || name !== source || remoteName !== host || (!tracked && (!upstream || !remotes.includes(host))))
         throw new Error('Pull 대상 브랜치를 새로고침하고 원격 브랜치를 확인하세요.');
-      args=['pull','--ff-only','--no-rebase','--no-recurse-submodules','--',host,`refs/heads/${source}`];
+      // Fast-forward when possible; when both sides have new commits, a merge commit joins them (conflicts stop for Continue/Abort).
+      args=['pull','--no-rebase','--no-edit','--no-recurse-submodules','--',host,`refs/heads/${source}`];
       message=`${host}/${source}에서 가져왔습니다.`;
       break;
     }
@@ -275,17 +308,25 @@ async function applyGit(repository, action, input, info) {
       args=['switch','--no-guess','--no-overwrite-ignore','--',name];
       message=`${name} 브랜치로 전환했습니다.`;
       break;
-    case 'track':
-      if (!upstream || target) throw new Error('이미 같은 이름의 로컬 브랜치가 있거나 원격 브랜치가 변경되었습니다.');
-      args=['switch','--no-overwrite-ignore','--track','-c',name,'--',`refs/remotes/${remoteName}/${name}`];
-      message=`${remoteName}/${name} 브랜치를 추적하도록 전환했습니다.`;
+    case 'track': {
+      // The local branch takes the remote branch's name unless the user typed another one.
+      const localName = typeof input.localName === 'string' && input.localName.trim() ? input.localName.trim() : name;
+      if (!upstream) throw new Error('원격 브랜치가 변경되었습니다. Fetch 후 다시 확인하세요.');
+      if (local.some(item=>item.name === localName)) throw new Error(`로컬 브랜치 ${localName}이(가) 이미 있습니다. 다른 이름을 입력하세요.`);
+      await validBranchName(repository,localName);
+      args=['switch','--no-overwrite-ignore','--track','-c',localName,'--',`refs/remotes/${remoteName}/${name}`];
+      message=localName === name ? `${remoteName}/${name} 브랜치를 추적하도록 전환했습니다.`
+        : `${remoteName}/${name} 브랜치를 ${localName} 이름으로 체크아웃했습니다.`;
       break;
+    }
     case 'delete-local':
       if (!target || target.oid !== oid || target.name === branch)
         throw new Error('현재 브랜치는 삭제할 수 없습니다. 대상이 바뀌었다면 목록을 새로고침하세요.');
       args=['branch','-d','--',name];
       message=`로컬 브랜치를 삭제했습니다. · ${name}`;
       break;
+    default:
+      throw new Error('Git 작업을 확인하세요.');
     case 'delete-remote':
       if (!upstream || upstream.oid !== oid) throw new Error('삭제 대상이 변경되었습니다. Fetch 후 다시 확인하세요.');
       args=['push','--no-follow-tags','--recurse-submodules=no',`--force-with-lease=refs/heads/${name}:${oid}`,'--delete','--',remoteName,`refs/heads/${name}`];
@@ -293,8 +334,33 @@ async function applyGit(repository, action, input, info) {
       break;
   }
   try { await git(repository,args,2*1024*1024,90000); }
-  catch (error) { throw gitError(error); }
+  catch (error) {
+    const state = action === 'pull' && await integrationState(repository).catch(()=>null);
+    if (state) return state.conflicts.length ? '가져온 변경과 충돌이 발생했습니다. 충돌 파일을 고친 뒤 Continue를 누르거나 Abort로 취소하세요.'
+      : 'Git 작업이 일시 중지되었습니다. 상태를 확인한 뒤 Continue 또는 Abort를 사용하세요.';
+    throw gitError(error);
+  }
   return message;
+}
+
+// A repository without an author asks for one once and keeps it in its own config. False when none is set or given.
+async function saveAuthor(repository,input) {
+  const setting = key => git(repository,['config','--get',key]).then(buffer=>buffer.toString().trim(),()=> '');
+  const [author,address] = await Promise.all([setting('user.name'),setting('user.email')]);
+  if (author && address) return true;
+  const name = typeof input.authorName === 'string' ? input.authorName.trim() : '';
+  const email = typeof input.authorEmail === 'string' ? input.authorEmail.trim() : '';
+  if (!name || name.length > 100 || /[\x00-\x1f<>]/u.test(name) || !/^[^\s@<>]+@[^\s@<>]+$/u.test(email) || email.length > 200) return false;
+  await git(repository,['config','user.name',name]);
+  await git(repository,['config','user.email',email]);
+  return true;
+}
+
+async function validBranchName(repository,name) {
+  if (name.length > 200 || /[\x00-\x20\x7f~^:?*[\\]/u.test(name) || name.startsWith('-'))
+    throw new Error('브랜치 이름에는 공백과 ~ ^ : ? * [ \\ 를 쓸 수 없습니다.');
+  try { await git(repository,['check-ref-format','--branch',name]); }
+  catch { throw new Error(`브랜치 이름으로 쓸 수 없습니다: ${name}`); }
 }
 
 async function gitRoot(directory) {
@@ -715,17 +781,7 @@ export function createFileChanges(store, pickFolder, {account = () => ''} = {}) 
         if (!text || text.length > 4000 || text.includes('\0')) throw new Error('커밋 메시지를 입력하세요.');
         if (info.integration) throw new Error('현재 진행 중인 Git 작업을 먼저 마치세요.');
         if (input.expectedBranch !== info.branch) throw new Error('현재 브랜치가 변경되었습니다. 새로고침하세요.');
-        // A repository without an author asks for one once and keeps it in its own config.
-        const setting = key => git(repository,['config','--get',key]).then(buffer=>buffer.toString().trim(),()=> '');
-        const [author,address] = await Promise.all([setting('user.name'),setting('user.email')]);
-        if (!author || !address) {
-          const name = typeof input.authorName === 'string' ? input.authorName.trim() : '';
-          const email = typeof input.authorEmail === 'string' ? input.authorEmail.trim() : '';
-          if (!name || name.length > 100 || !/^[^\s@<>]+@[^\s@<>]+$/u.test(email) || email.length > 200)
-            throw new Error('커밋 작성자 이름과 이메일을 입력하세요. 이 저장소의 Git 설정에 저장됩니다.');
-          await git(repository,['config','user.name',name]);
-          await git(repository,['config','user.email',email]);
-        }
+        if (!await saveAuthor(repository,input)) throw new Error('커밋 작성자 이름과 이메일을 입력하세요. 이 저장소의 Git 설정에 저장됩니다.');
         const relative = path.relative(repository,folder).split(path.sep).join('/');
         try {
           await git(repository,['add','-A','--',relative || '.']);
@@ -739,6 +795,9 @@ export function createFileChanges(store, pickFolder, {account = () => ''} = {}) 
         latest.plan = await integrationPlan(repository,info,input);
         return latest.plan;
       }
+      // Pull, Merge and Cherry-pick make commits too: an author typed in the branch dialog is saved first.
+      if (input.authorName !== undefined && !await saveAuthor(repository,input))
+        throw new Error('커밋 작성자 이름과 이메일을 입력하세요. 이 저장소의 Git 설정에 저장됩니다.');
       let message;
       if (stashOperations.includes(action)) message = await applyStash(repository,action,input,info);
       else if (integrationOperations.includes(action)) message = await integrate(repository,action,input,info,latest.plan);

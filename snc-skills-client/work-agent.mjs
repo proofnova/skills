@@ -592,14 +592,54 @@ async function withScript(root, command) {
   return text && text.length <= 20000 && !text.includes('\0') ? `${command}\n\n# ── ${target.name} ──\n${text.replace(/\s+$/u, '')}` : command;
 }
 
+// A trailing UTF-8 sequence the next chunk completes (a Korean character is 3 bytes and a pipe may cut it).
+function incompleteTail(bytes) {
+  for (let index = bytes.length - 1; index >= Math.max(0, bytes.length - 3); index--) {
+    const byte = bytes[index];
+    if ((byte & 0xc0) === 0x80) continue;
+    const size = byte >= 0xf0 ? 4 : byte >= 0xe0 ? 3 : byte >= 0xc0 ? 2 : 1;
+    return size > bytes.length - index ? bytes.subarray(index) : bytes.subarray(bytes.length);
+  }
+  return bytes.subarray(bytes.length);
+}
+/**
+ * Command output as text, one decoder per stream: UTF-8 first, with a character split across chunks kept whole.
+ * Output that is not UTF-8 (a Windows program writing in the console code page, CP949) is read in that code page from there on.
+ */
+export function outputDecoder(platform = process.platform) {
+  const utf8 = new TextDecoder('utf-8', {fatal: true});
+  let legacy = null, carry = Buffer.alloc(0);
+  const decode = chunk => {
+    if (legacy) return legacy.decode(chunk, {stream: true});
+    const bytes = carry.length ? Buffer.concat([carry, chunk]) : chunk;
+    try {
+      const text = utf8.decode(chunk, {stream: true});
+      carry = Buffer.from(incompleteTail(bytes));
+      return text;
+    } catch {
+      legacy = new TextDecoder(platform === 'win32' ? 'euc-kr' : 'utf-8');
+      return legacy.decode(bytes, {stream: true});
+    }
+  };
+  decode.end = () => {
+    if (legacy) return legacy.decode();
+    try { return utf8.decode(); } catch { return '\ufffd'; }
+  };
+  return decode;
+}
+// cmd.exe on Windows switches its console to UTF-8 (code page 65001) before the command, so Korean output stays intact.
+export function utf8Shell(command, platform = process.platform) {
+  return platform === 'win32' ? 'chcp 65001>nul & ' + command : command;
+}
+
 /** Run a process and collect its output (head and tail kept). */
 export function runProcess(file, args, {cwd, env, timeout, signal, shell = false, onOutput}) {
   return new Promise(resolve => {
     const started = Date.now();
     let all = '', head = '', tail = '', total = 0, overflow = false, timedOut = false, settled = false;
-    const child = spawn(file, args, {cwd, env, shell, windowsHide: true, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe']});
-    const take = chunk => {
-      const text = chunk.toString('utf8');
+    const child = spawn(shell ? utf8Shell(file) : file, args, {cwd, env, shell, windowsHide: true, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe']});
+    const take = text => {
+      if (!text) return;
       total += text.length;
       if (!overflow) {
         all += text;
@@ -607,13 +647,17 @@ export function runProcess(file, args, {cwd, env, timeout, signal, shell = false
       } else tail = (tail + text).slice(-12000);
       onOutput?.((overflow ? tail : all).slice(-3000));
     };
-    child.stdout.on('data', take);
-    child.stderr.on('data', take);
+    const streams = [child.stdout, child.stderr].map(stream => {
+      const decode = outputDecoder();
+      stream.on('data', chunk => take(decode(chunk)));
+      return decode;
+    });
     const finish = (code, error) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       signal?.removeEventListener('abort', abort);
+      for (const decode of streams) take(decode.end());
       const output = overflow ? head + `\n… (${total - 18000}자 생략) …\n` + tail : all;
       resolve({code, output: output.replace(/\x1b\[[0-9;?]*[A-Za-z]/gu, ''), timedOut, seconds: Math.round((Date.now() - started) / 100) / 10, error});
     };
@@ -640,7 +684,8 @@ export function commandEnvironment(extra = {}) {
   const env = Object.fromEntries(environmentNames.filter(name => typeof process.env[name] === 'string').map(name => [name, process.env[name]]));
   const key = Object.hasOwn(env, 'Path') && !Object.hasOwn(env, 'PATH') ? 'Path' : 'PATH';
   env[key] = [...runtimePath(), env[key] ?? ''].filter(Boolean).join(path.delimiter);
-  return {...env, CI: '1', FORCE_COLOR: '0', NODE_PATH: [path.join(here, 'e2e-modules'), path.join(here, 'node_modules')].join(path.delimiter),
+  // Python writes UTF-8 to the pipe on Windows too (it would use the console code page otherwise).
+  return {...env, CI: '1', FORCE_COLOR: '0', PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8', NODE_PATH: [path.join(here, 'e2e-modules'), path.join(here, 'node_modules')].join(path.delimiter),
     // ES module projects resolve 'snc-e2e' (and the bundled Playwright) through a resolution hook.
     NODE_OPTIONS: '--import=' + registerHooks,
     PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1', ...extra};
@@ -672,12 +717,13 @@ export function staticServer(root, folder) {
 
 /** A command left running (a dev server): its first output is returned once it settles or says it is ready. */
 async function startService(run, command, cwd, env) {
-  const child = spawn(command, [], {cwd, env, shell: true, windowsHide: true, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe']});
+  const child = spawn(utf8Shell(command), [], {cwd, env, shell: true, windowsHide: true, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe']});
   const service = {id: run.services.length + 1, command, child, output: ''};
   run.services.push(service);
-  const take = chunk => { service.output = (service.output + chunk.toString('utf8').replace(/\x1b\[[0-9;?]*[A-Za-z]/gu, '')).slice(-20000); };
-  child.stdout.on('data', take);
-  child.stderr.on('data', take);
+  for (const stream of [child.stdout, child.stderr]) {
+    const decode = outputDecoder();
+    stream.on('data', chunk => { service.output = (service.output + decode(chunk).replace(/\x1b\[[0-9;?]*[A-Za-z]/gu, '')).slice(-20000); });
+  }
   child.on('error', error => { service.output += '\n' + error.message; });
   for (let waited = 0; waited < 15000 && child.exitCode === null; waited += 250) {
     await new Promise(resolve => setTimeout(resolve, 250));
@@ -1046,8 +1092,8 @@ export function createWorkAgent({directory, account = () => '', browser, browser
       run.steps.push(entry);
       scratch = await mkdtemp(path.join(os.tmpdir(), 'snc-script-'));
       const file = path.join(scratch, 'script' + runner.extension);
-      // PowerShell reads a script with a byte order mark as UTF-8 (Korean text stays intact on Windows).
-      await writeFile(file, (runner.kind === 'powershell' ? '\ufeff' : '') + run.script.replace(/\r?\n/gu, runner.kind === 'sh' ? '\n' : '\r\n'));
+      // PowerShell reads a script with a byte order mark as UTF-8; cmd reads it as UTF-8 after chcp 65001 (Korean text stays intact on Windows).
+      await writeFile(file, (runner.kind === 'powershell' ? '\ufeff' : runner.kind === 'cmd' ? '@chcp 65001>nul\r\n' : '') + run.script.replace(/\r?\n/gu, runner.kind === 'sh' ? '\n' : '\r\n'));
       const [program, args] = runner.run(file);
       const result = await runProcess(program, args, {cwd: root, signal: run.controller.signal, timeout: 15 * 60 * 1000,
         env: commandEnvironment(), onOutput: text => { run.live = text; }});

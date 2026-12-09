@@ -458,7 +458,7 @@ function createBranchesDialog({make,call,refresh}) {
   let remotePreference;
   let info;
   let busy = false;
-  const clearConfirm = () => { confirm.hidden = true; confirm.replaceChildren(); };
+  const clearConfirm = () => { confirm.hidden = true; confirm.replaceChildren(); delete confirm.dataset.kind; };
   const closeCommits = () => { commitsPanel.hidden = true; commitsPanel.replaceChildren(); };
   const closeStashes = () => { stashPanel.hidden = true; stashPanel.replaceChildren(); };
   dialog.addEventListener('close',()=>{clearConfirm();closeCommits();closeStashes();});
@@ -487,7 +487,31 @@ function createBranchesDialog({make,call,refresh}) {
     } catch (error) {
       status.dataset.state = 'error';
       status.textContent = error.message;
+      if (/작성자/u.test(error.message) && input.authorName === undefined) askAuthor(action,input,progress);
     } finally { lock(false); }
+  }
+
+  // Pull or Merge stopped because the repository has no commit author: ask once, save it, and run the same action again.
+  function askAuthor(action,input,progress) {
+    clearConfirm();
+    const field = (label,type,autocomplete) => {
+      const wrap = make('label',null,'console-branches-name');
+      const value = make('input');
+      value.type = type; value.maxLength = type === 'email' ? 200 : 100; value.autocomplete = autocomplete;
+      value.setAttribute('aria-label',label);
+      wrap.append(make('span',label),value);
+      return {wrap,value};
+    };
+    const author = field('작성자 이름','text','name'), email = field('이메일','email','email');
+    const retry = actionButton('Save & Retry',()=>void execute(action,{...input,authorName:author.value.value,authorEmail:email.value.value},progress));
+    const sync = ()=>{ retry.disabled = !author.value.value.trim() || !/^[^\s@<>]+@[^\s@<>]+$/u.test(email.value.value.trim()); };
+    for (const item of [author,email]) item.value.addEventListener('input',sync);
+    confirm.replaceChildren(author.wrap,email.wrap,make('p','이 저장소의 Git 설정(user.name, user.email)에 저장합니다.'),actionButton('Cancel',clearConfirm),retry);
+    confirm.dataset.kind = 'checkout';
+    confirm.hidden = false;
+    sync();
+    confirm.scrollIntoView({block:'nearest'});
+    author.value.focus();
   }
 
   function askDelete(action,item) {
@@ -500,6 +524,41 @@ function createBranchesDialog({make,call,refresh}) {
     confirm.hidden = false;
     confirm.scrollIntoView({block:'nearest'});
     accept.focus();
+  }
+
+  // Checkout of a remote branch: the local name starts as the remote branch's name and can be changed.
+  function askCheckout(item) {
+    if (busy) return;
+    clearConfirm();
+    const field = make('label',null,'console-branches-name');
+    const name = make('input');
+    name.type = 'text'; name.value = item.name; name.maxLength = 200; name.spellcheck = false;
+    name.setAttribute('aria-label','로컬 브랜치 이름');
+    field.append(make('span','로컬 브랜치 이름'),name);
+    const hint = make('p',null,'console-branches-destination');
+    const accept = actionButton('Checkout',()=>{
+      const localName = name.value.trim();
+      void execute('track',{name:item.name,remoteName:item.remote,localName},`${item.remote}/${item.name} → ${localName} 체크아웃 중…`);
+    });
+    const sync = ()=>{
+      const value = name.value.trim();
+      const taken = info.local.some(entry=>entry.name === value);
+      const invalid = !value || /[\x00-\x20\x7f~^:?*[\\]/u.test(value) || value.startsWith('-') || value.endsWith('/') || value.endsWith('.lock') || value.includes('..');
+      accept.disabled = taken || invalid;
+      hint.textContent = !value ? '브랜치 이름을 입력하세요.' : taken ? `로컬 브랜치 ${value}이(가) 이미 있습니다. 다른 이름을 입력하세요.`
+        : invalid ? '브랜치 이름에는 공백과 ~ ^ : ? * [ \\ 를 쓸 수 없습니다.' : `${item.remote}/${item.name}을(를) 추적하는 로컬 브랜치 ${value}을(를) 만들고 전환합니다.`;
+    };
+    name.addEventListener('input',sync);
+    name.addEventListener('keydown',event=>{
+      if (event.key === 'Enter' && !accept.disabled) { event.preventDefault(); accept.click(); }
+      if (event.key === 'Escape') { event.preventDefault(); clearConfirm(); }
+    });
+    confirm.replaceChildren(field,hint,actionButton('Cancel',clearConfirm),accept);
+    confirm.dataset.kind = 'checkout';
+    confirm.hidden = false;
+    sync();
+    confirm.scrollIntoView({block:'nearest'});
+    name.focus(); name.select();
   }
 
   async function showCommits(item) {
@@ -651,7 +710,7 @@ function createBranchesDialog({make,call,refresh}) {
       if (kind === 'other') progress.append(make('p','다른 Git 작업이 진행 중입니다. 해당 작업을 마친 뒤 브랜치 화면을 다시 여세요.'));
       else {
         progress.append(make('p',`${kind === 'merge' ? 'Merge' : 'Cherry-pick'} 진행 중`));
-        if (conflicts.length) progress.append(make('p',`충돌 파일 ${conflicts.join(', ')} · 해결한 파일을 git add로 등록한 뒤 Continue를 누르세요.`));
+        if (conflicts.length) progress.append(make('p',`충돌 파일 ${conflicts.join(', ')} · 파일에서 충돌 표시(<<<<<<< ======= >>>>>>>)를 정리하고 저장한 뒤 Continue를 누르세요.`));
         const actions = make('div',null,'console-branches-toolbar');
         actions.append(actionButton('Continue',()=>void execute('continue',{},'Git 작업을 재개하는 중…')));
         if (kind === 'cherry-pick') actions.append(actionButton('Skip',()=>void execute('skip',{},'현재 커밋을 건너뛰는 중…')));
@@ -674,10 +733,10 @@ function createBranchesDialog({make,call,refresh}) {
         line.dataset.current = 'true';
         line.append(label,make('span','현재','console-change-count'));
       } else {
-        const change = remoteBranch ? 'track' : 'switch';
-        const activate = actionButton(remoteBranch ? 'Checkout' : 'Switch',()=>void execute(change,{name:item.name,remoteName:item.remote},`${item.name} 브랜치로 전환 중…`));
-        activate.disabled = Boolean(info.integration) || (remoteBranch && local.some(entry=>entry.name === item.name));
-        if (activate.disabled) activate.title = '같은 이름의 로컬 브랜치가 있습니다.';
+        const activate = remoteBranch ? actionButton('Checkout',()=>askCheckout(item))
+          : actionButton('Switch',()=>void execute('switch',{name:item.name},`${item.name} 브랜치로 전환 중…`));
+        activate.disabled = Boolean(info.integration);
+        activate.setAttribute('aria-label',`${remoteBranch ? item.remote+'/'+item.name+' Checkout' : item.name+' Switch'}`);
         const inspect = actionButton('Commits',()=>void showCommits(item));
         inspect.disabled = !active || Boolean(info.integration);
         inspect.setAttribute('aria-label',`${item.remote ? item.remote+'/' : ''}${item.name} Commits`);

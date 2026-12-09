@@ -743,3 +743,22 @@ test('a level rises as the work grows: to the lowest level with room to spare, b
   assert.equal(second.calls.reviews, 1);
   assert.match(second.calls.systems.at(-1), new RegExp(`level ${grown.level} of 50`, 'u'));
 });
+
+test('command output stays UTF-8 when a Korean character is split across chunks, and CP949 output is read on Windows', async () => {
+  const {outputDecoder, utf8Shell, commandEnvironment} = await import('../work-agent.mjs');
+  const bytes = Buffer.from('한글 출력 ✓ 😀 끝', 'utf8');
+  const split = outputDecoder('linux');
+  let text = '';
+  for (const byte of bytes) text += split(Buffer.from([byte]));
+  assert.equal(text + split.end(), '한글 출력 ✓ 😀 끝');
+  // "한글 오류" in CP949, as cmd.exe or PowerShell writes it to a pipe on a Korean Windows PC, cut mid-character.
+  const legacy = Buffer.from([0xc7, 0xd1, 0xb1, 0xdb, 0x20, 0xbf, 0xc0, 0xb7, 0xf9]);
+  const windows = outputDecoder('win32');
+  assert.equal(windows(Buffer.from('ok ')) + windows(legacy.subarray(0, 3)) + windows(legacy.subarray(3)) + windows.end(), 'ok 한글 오류');
+  assert.equal(utf8Shell('dir', 'win32'), 'chcp 65001>nul & dir');
+  assert.equal(utf8Shell('ls', 'linux'), 'ls');
+  assert.equal(commandEnvironment().PYTHONUTF8, '1');
+  const script = 'const b=Buffer.from("가나다라 마바사","utf8");let i=0;const t=setInterval(()=>{process.stdout.write(b.subarray(i,i+1));if(++i>=b.length)clearInterval(t);},2);';
+  const result = await runProcess(process.execPath, ['-e', script], {cwd: os.tmpdir(), timeout: 10000, env: process.env});
+  assert.equal(result.output, '가나다라 마바사');
+});

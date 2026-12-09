@@ -4,6 +4,17 @@
 
 반영점은 최근 것부터 적었습니다.
 
+## 2026-12-09 12:20
+
+| 반영점 | 파일 |
+|---|---|
+| 대화창 한글 깨짐 수정: 명령·스크립트 출력을 UTF-8로 읽고, 조각 사이에서 잘린 글자도 온전히 표시. Windows에서 UTF-8이 아닌 출력(CP949)은 그 코드 페이지로 읽고, 명령과 cmd 스크립트는 `chcp 65001`로, Python은 UTF-8로 출력 | `snc-skills-client/work-agent.mjs`, `snc-skills-server/scripts/server.mjs`, `snc-skills-server/scripts/knowledge-maps.mjs`, `snc-skills-server/scripts/runtime.mjs` |
+| Git 원격 브랜치 Checkout 시 로컬 브랜치 이름 입력(원격 브랜치 이름이 기본값, 이미 있거나 쓸 수 없는 이름은 막음) | `snc-skills-client/file-changes.mjs`, `snc-skills-client/web/file-changes-view.mjs`, `snc-skills-client/web/console.css`, `snc-skills-client/web/theme.css` |
+| Git 동기화 막힘 해소: 양쪽에 새 커밋이 있으면 Pull이 병합, 작성자 정보가 없으면 브랜치 창에서 입력받아 다시 실행, 충돌 표시를 지운 파일은 Continue가 등록, 미추적 파일이 있어도 Merge 가능, 자주 나는 Git 오류에 한글 설명, 병합 커밋에 브랜치 이름 표시 | `snc-skills-client/file-changes.mjs`, `snc-skills-client/web/file-changes-view.mjs` |
+| 테스트 | `snc-skills-client/test/work-agent.test.mjs`, `snc-skills-client/test/file-changes.test.mjs` |
+
+원본 커밋: snc-skills-client f323e35..865d658 · snc-skills-server cabee80..de2199d
+
 ## 2026-12-09 07:48
 
 | 반영점 | 파일 |
