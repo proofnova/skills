@@ -1,0 +1,3 @@
+# sha256 os size path parts (joined by bootstrap.sh / bootstrap.ps1)
+ef94273679f113c680d08fd82a8e5d36c7abb6d61b32d102960ee84a31135637 linux 214755215 runtime-linux-x64.tar.gz 5
+f4eccee73c931516b1439abfb29b07989f7a18a5f4ce2071cfaee2278c966741 windows 221464667 runtime-windows-x64.tar.gz 5

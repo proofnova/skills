@@ -18,7 +18,7 @@
 | 문서 | `snc-skills-client/README.md`, `snc-skills-server/README.md`, `snc-skills-server/package.json` |
 | 테스트 | `snc-skills-client/test/*.test.mjs`, `snc-skills-server/test/*.test.mjs`, `ai-data-bank/scripts/test_knowledge_maps.py` |
 
-덮어쓴 뒤 `snc-skills-client`에서 `npm ci`를 실행하세요(새 의존성 onnxruntime-node, @huggingface/tokenizers). 의미 검색을 쓰려면 이어서 `npm run model:install`을 실행합니다. 모델이 없어도 단어 검색은 동작합니다. 서버 `offline/` 런타임 묶음(약 417MB)은 이 저장소에 넣지 않았습니다.
+덮어쓴 뒤 `snc-skills-client`에서 `npm ci`를 실행하세요(새 의존성 onnxruntime-node, @huggingface/tokenizers). 의미 검색을 쓰려면 이어서 `npm run model:install`을 실행합니다. 모델이 없어도 단어 검색은 동작합니다. 서버 `offline/` 런타임 묶음(Node·Python·Electron, 약 417MB, 조각 파일은 `parts.txt`의 SHA-256으로 확인)도 함께 넣었습니다(`snc-skills-server/offline/`). 새로 clone한 PC는 `bootstrap.sh`/`bootstrap.ps1`이 이 묶음을 풀어 씁니다.
 
 원본 커밋: snc-skills-client 865d658..bda98ef · snc-skills-server de2199d..409e3ff · ai-data-bank 020b239..67d25d1
 
