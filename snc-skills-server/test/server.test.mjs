@@ -146,7 +146,7 @@ test('Only enrolled users can route work, and tenants cannot see each other or t
       const serialized=JSON.stringify(sent.body.messages);
       assert.match(serialized,/SNC ATTACHMENT FIXTURE/u);
       assert.match(serialized,/User-selected registered skill references/u);
-      assert.match(serialized,/Registered pipeline skill source references/u);
+      assert.match(serialized,/Registered pipeline skill references/u);
       assert.doesNotMatch(serialized,/client-tenants|C:\/SNCSERVER/u);
       assert.equal(sent.authorization,'Bearer fixture-only');
     }

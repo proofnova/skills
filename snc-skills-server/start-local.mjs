@@ -5,7 +5,7 @@ import { constants } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ensureOpenViking, runLocalRuntime } from './scripts/runtime.mjs';
+import { ensureLocalIndex } from './scripts/local-index.mjs';
 import { authenticate, dataBank, registerLicense } from './access.mjs';
 import { configuredProvider, configuredServer, startServer } from './server.mjs';
 
@@ -127,11 +127,6 @@ async function serveWithoutClient(bank) {
 }
 
 async function serveWithClient(bank, license) {
-  const status = await runLocalRuntime({ bank, command: 'status' });
-  if (!status.installed) {
-    console.log('서버 OpenViking을 처음 설치합니다.');
-    await runLocalRuntime({ bank, command: 'install', onProgress: text => process.stderr.write(text) });
-  }
   const [command, launchArgs] = await clientCommand();
   const port = Number(process.env.SNC_LOCAL_PORT || 8897);
   if (!Number.isInteger(port) || port < 1024 || port > 65535)
@@ -139,7 +134,7 @@ async function serveWithClient(bank, license) {
   const url = 'http://127.0.0.1:' + port;
   // Server and app on this computer for its own user: no administrator-only limits (see clientPolicy).
   const server = await startServer({ bank, port, provider: configuredProvider(), personal: true,
-    runtime: () => ensureOpenViking({ bank }) });
+    runtime: () => ensureLocalIndex({ bank }) });
   let app;
   const stopApp = () => app?.child.kill();
   process.once('SIGINT', stopApp);

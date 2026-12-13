@@ -8,7 +8,7 @@ import test from 'node:test';
 import {setTimeout as delay} from 'node:timers/promises';
 import {createAgentBrowser} from '../agent-browser.mjs';
 import {createBrowserAgent} from '../browser-agent.mjs';
-import {commandPolicy, createWorkAgent, parseAction, runProcess, workPath} from '../work-agent.mjs';
+import {commandPolicy, createWorkAgent, documentsOnly, parseAction, spokenBefore, verifiedAfterChange, runProcess, workPath} from '../work-agent.mjs';
 
 async function folder(t) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'snc-work-agent-'));
@@ -21,6 +21,8 @@ function scripted(actions, seen = []) {
   let index = 0;
   const answer = async ({messages}) => {
     if (/strict reviewer/u.test(messages[0]?.content ?? '') && typeof actions[index] !== 'function') return {content: '{"met":true}'};
+    // The time estimate before larger work is answered apart from the scripted actions.
+    if (/You estimate a software task/u.test(messages[0]?.content ?? '')) return {content: '{"parts":[{"title":"작업","steps":3}],"human_hours":1}'};
     seen.push(messages);
     const next = actions[index++];
     return {content: await (typeof next === 'function' ? next(messages) : next)};
@@ -575,8 +577,10 @@ test('a command that runs a script file of the folder carries that script, shown
   for (let i = 0; i < 200 && !agent.status({id}).pending; i++) await delay(20);
   agent.approve({id, decision: 'once'});
   const state = await finish(agent, id);
-  assert.equal(state.steps[0].command, 'bash hello.sh\n\n# ── hello.sh ──\necho 안녕\necho 끝');
-  assert.match(state.steps[0].output, /안녕/u);
+  // The script the task names was read before the first step; the command is the next step.
+  assert.equal(state.steps[0].label, '미리 읽기 · hello.sh');
+  assert.equal(state.steps[1].command, 'bash hello.sh\n\n# ── hello.sh ──\necho 안녕\necho 끝');
+  assert.match(state.steps[1].output, /안녕/u);
 });
 
 test('the reviewer is strict: unreadable reviews and serious issues are not a pass, and its findings go back to the agent', async t => {
@@ -593,8 +597,10 @@ test('the reviewer is strict: unreadable reviews and serious issues are not a pa
       issues: [{severity: 'high', where: 'a.js:1', problem: '테스트가 없습니다', fix: '테스트 추가'}], missing: ''});
     return JSON.stringify({met: true, criteria: [{index: 0, met: true, evidence: 'node --test 통과'}], issues: [], missing: ''});
   };
+  // Between reviews the engineer changes something (a review of unchanged work is not asked again).
   const answers = ['{"action":"edit","path":"a.js","old":"= 1","new":"= 2"}', '{"action":"done","result":"pass","summary":"1차"}',
-    '{"action":"done","result":"pass","summary":"2차"}', '{"action":"done","result":"pass","summary":"3차"}'];
+    '{"action":"write","path":"a.test.js","content":"// a"}', '{"action":"done","result":"pass","summary":"2차"}',
+    '{"action":"write","path":"a.test.js","content":"// a = 2"}', '{"action":"done","result":"pass","summary":"3차"}'];
   let index = 0;
   const model = {agent: async ({messages}) => {
     seen.push(messages);
@@ -761,4 +767,246 @@ test('command output stays UTF-8 when a Korean character is split across chunks,
   const script = 'const b=Buffer.from("가나다라 마바사","utf8");let i=0;const t=setInterval(()=>{process.stdout.write(b.subarray(i,i+1));if(++i>=b.length)clearInterval(t);},2);';
   const result = await runProcess(process.execPath, ['-e', script], {cwd: os.tmpdir(), timeout: 10000, env: process.env});
   assert.equal(result.output, '가나다라 마바사');
+});
+
+test('files load in fewer steps: named files are read before the first step, reads take several paths, long files come in whole pages, a source brings its test', async t => {
+  const root = await folder(t);
+  await mkdir(path.join(root, 'src'));
+  await mkdir(path.join(root, 'test'));
+  await writeFile(path.join(root, 'package.json'), '{"scripts":{"test":"node --test"}}\n');
+  await writeFile(path.join(root, 'src/cancel.js'), 'export const cancel = n => n;\n');
+  await writeFile(path.join(root, 'test/cancel.test.js'), 'import {cancel} from "../src/cancel.js";\n');
+  await writeFile(path.join(root, 'src/a.js'), 'export const a = 1;\n');
+  await writeFile(path.join(root, 'src/b.js'), 'export const b = 2;\n');
+  await writeFile(path.join(root, 'src/c.js'), 'export const c = 3;\n');
+  await writeFile(path.join(root, 'test/c.test.js'), 'import {c} from "../src/c.js";\n');
+  // 3000 lines of 40 characters: more than one page.
+  await writeFile(path.join(root, 'src/long.js'), Array.from({length: 3000}, (_, index) => `const line${String(index + 1).padStart(5, '0')} = ${'x'.repeat(16)};`).join('\n') + '\n');
+  const seen = [];
+  const model = scripted(['{"action":"read","paths":["src/a.js","src/b.js"]}', '{"action":"read","path":"src/long.js"}', '{"action":"read","path":"src/c.js"}',
+    '{"action":"done","result":"info","summary":"읽음"}'], seen);
+  const agent = createWorkAgent({directory: await folder(t), folderOf: async () => root, browser: async () => ({}), browserAgent: null});
+  const {id} = agent.start({sessionId: 'rf1', goal: 'cancel.js를 고쳐줘', connection: async () => model});
+  const state = await finish(agent, id);
+  assert.equal(state.status, 'COMPLETED', state.error);
+  // "cancel.js" is the one file of that name; it, its test and package.json come with the task.
+  assert.equal(state.steps[0].label, '미리 읽기 · src/cancel.js, test/cancel.test.js, package.json');
+  assert.match(seen[0][1].content, /FILES ALREADY READ FOR YOU[\s\S]*### src\/cancel\.js \(1줄\)\n1\| export const cancel = n => n;[\s\S]*### test\/cancel\.test\.js[\s\S]*### package\.json/u);
+  // Two paths in one read are one step.
+  assert.equal(state.steps[1].label, '여러 파일 확인 · src/a.js, src/b.js');
+  assert.match(state.steps[1].output, /export const a = 1;[\s\S]*export const b = 2;/u);
+  // A long file ends at a whole line and says where the next page starts; the model gets that page unclipped.
+  assert.match(state.steps[2].output, /^src\/long\.js \(3000줄, 1-\d+줄\)\n/u);
+  assert.match(state.steps[2].output, /나머지는 \{"action":"read","path":"src\/long\.js","start":\d+\}로 읽으세요\)\n$/u);
+  assert.ok(!seen[2].at(-1).content.includes('자 생략'), 'the page reaches the model whole');
+  // One step later it is cut to a few pages: a file is sent whole once.
+  assert.ok(seen[3].at(-3).content.includes('자 생략'));
+  // A source file comes with its test.
+  assert.match(state.steps[3].output, /export const c = 3;[\s\S]*### 관련 파일 \(함께 읽음\) · test\/c\.test\.js/u);
+});
+
+test('search uses the project file list: ignored folders and virtual environments are left out, links are not followed', async t => {
+  const root = await folder(t);
+  const outside = await folder(t);
+  await writeFile(path.join(outside, 'secret.txt'), 'needle outside\n');
+  await mkdir(path.join(root, 'src'));
+  await mkdir(path.join(root, 'venv-x'));
+  await writeFile(path.join(root, 'venv-x/pyvenv.cfg'), 'home = /usr\n');
+  await writeFile(path.join(root, 'venv-x/lib.py'), 'needle in venv\n');
+  await writeFile(path.join(root, 'src/app.js'), 'const a = 1;\r\nconst needle = 2;\r\n');
+  await symlink(path.join(outside, 'secret.txt'), path.join(root, 'src/link.txt'));
+  const {searchFolder} = await import('../work-agent.mjs');
+  assert.equal(await searchFolder(root, {pattern: 'needle'}), 'src/app.js:2: const needle = 2;');
+  assert.equal(await searchFolder(root, {pattern: '^const needle'}), 'src/app.js:2: const needle = 2;');
+  execFileSync('git', ['init', '-q'], {cwd: root});
+  await writeFile(path.join(root, '.gitignore'), 'build-out/\n');
+  await mkdir(path.join(root, 'build-out'));
+  await writeFile(path.join(root, 'build-out/x.js'), 'needle built\n');
+  assert.equal(await searchFolder(root, {pattern: 'needle'}), 'src/app.js:2: const needle = 2;');
+});
+
+test('done again with nothing changed after a failed review ends the work instead of asking the reviewer again', async t => {
+  const root = await folder(t);
+  await writeFile(path.join(root, 'a.js'), 'export const a = 1;\n');
+  let reviews = 0, steps = 0;
+  const model = {agent: async ({messages}) => {
+    if (/strict reviewer/u.test(messages[0].content)) { reviews++; return {content: '{"met":false,"criteria":[],"issues":[],"missing":"화면 확인 근거가 없습니다"}'}; }
+    if (/success criteria of the goal/u.test(messages[0].content)) return {content: '{"criteria":["a가 2다"]}'};
+    steps++;
+    return {content: steps === 1 ? '{"action":"edit","path":"a.js","old":"= 1","new":"= 2"}' : '{"action":"done","result":"pass","summary":"완료"}'};
+  }};
+  const agent = createWorkAgent({directory: await folder(t), folderOf: async () => root, browser: async () => ({}), browserAgent: null, retryDelay: 5});
+  const {id} = agent.start({sessionId: 'rv2', goal: 'a를 2로', mode: 'goal', connection: async () => model});
+  const state = await finish(agent, id);
+  assert.equal(state.status, 'COMPLETED', state.error);
+  assert.equal(reviews, 1);
+  assert.equal(steps, 3);
+  assert.equal(state.result, 'fail');
+  assert.match(state.summary, /화면 확인 근거가 없습니다/u);
+});
+
+test('a request for documents only is told apart from one that builds', () => {
+  assert.equal(documentsOnly('결제 화면에 쿠폰 적용 기능을 넣으려고 해. 구현은 하지 말고 설계 문서와 테스트 시나리오를 작성해줘.'), true);
+  assert.equal(documentsOnly('결제 화면 쿠폰 기능의 테스트 시나리오를 만들어줘'), true);
+  assert.equal(documentsOnly('로그인 화면을 구현하고 README 문서도 업데이트해줘'), false);
+  assert.equal(documentsOnly('장바구니에 updateQty를 추가하고 테스트도 실행해줘'), false);
+});
+
+test('words the model writes before its JSON action become the progress line', () => {
+  assert.equal(spokenBefore('기존 구조를 확인했습니다. 이제 updateQty를 추가하겠습니다.\n{"action":"edit","path":"a.js"}'),
+    '기존 구조를 확인했습니다. 이제 updateQty를 추가하겠습니다.');
+  assert.equal(spokenBefore('<think>plan</think>\n```json\n{"action":"read","path":"a.js"}\n```'), '');
+  assert.equal(spokenBefore('{"action":"read","path":"a.js"}'), '');
+});
+
+test('a progress line keeps inline code', () => {
+  assert.equal(spokenBefore('`cart.js`의 계산을 확인했습니다. 설계 문서를 쓰겠습니다.\n{"action":"write","path":"docs/a.md"}'),
+    '`cart.js`의 계산을 확인했습니다. 설계 문서를 쓰겠습니다.');
+});
+
+test('work counts as self-verified only when a check the agent ran passed after its last change', () => {
+  const step = (action, ok, label = action) => ({action, ok, label});
+  assert.equal(verifiedAfterChange({steps: [step('edit', true), step('run', true)]}), true);
+  assert.equal(verifiedAfterChange({steps: [step('edit', true), step('run', false)]}), false);
+  assert.equal(verifiedAfterChange({steps: [step('run', true), step('edit', true)]}), false);
+  assert.equal(verifiedAfterChange({steps: [step('edit', true), step('run', true, '최종 확인 · npm test')]}), false);
+  assert.equal(verifiedAfterChange({steps: [step('read', true)]}), false);
+});
+
+test('/예상 answers with the estimate alone, from counted steps and this PC\'s measured pace', async t => {
+  const root = await folder(t);
+  await writeFile(path.join(root, 'pay.js'), 'export const pay = () => 1;\n');
+  const asked = [];
+  const model = {agent: async ({messages}) => {
+    asked.push(messages[0].content);
+    return {content: '{"parts":[{"title":"결제 코드 파악","steps":4},{"title":"리팩터링","steps":8},{"title":"테스트","steps":6}],"human_hours":6,"risks":["외부 결제 API"]}'};
+  }};
+  const agent = createWorkAgent({directory: await folder(t), folderOf: async () => root, browser: async () => ({}), browserAgent: null});
+  const {id} = agent.start({sessionId: 'e1', goal: '결제 모듈 리팩터링', mode: 'estimate', level: 30, minutes: 5, connection: async () => model});
+  const state = await finish(agent, id);
+  assert.equal(state.status, 'COMPLETED');
+  assert.equal(state.result, 'info');
+  assert.equal(asked.length, 1);
+  assert.match(asked[0], /You estimate a software task/u);
+  // 18 steps at 20 s (no history yet) and 90 s of final checks: 7.5 → 8 minutes; over the 5-minute budget.
+  assert.deepEqual([state.estimate.steps, state.estimate.minutes, state.estimate.low, state.estimate.high, state.estimate.over], [18, 8, 6, 13, true]);
+  assert.match(state.summary, /^\*\*예상 개발 시간: 약 8분 \(6–13분\)\*\*/u);
+  assert.match(state.summary, /사람 개발자 기준: 약 6시간/u);
+  assert.match(state.summary, /정한 시간 5분: 부족할 수 있습니다/u);
+  assert.deepEqual(state.changes, []);
+});
+
+test('with a time budget the agent is told to wrap up near the end, and stops when the time is up', async t => {
+  const root = await folder(t);
+  const real = Date.now;
+  let offset = 0;
+  Date.now = () => real() + offset;
+  t.after(() => { Date.now = real; });
+  const seen = [];
+  const model = {agent: async ({messages}) => {
+    if (/You estimate a software task/u.test(messages[0].content)) return {content: '{"parts":[{"title":"작업","steps":2}]}'};
+    seen.push(messages.map(message => message.content).join('\n'));
+    // The first step at the start, the second at 8.5 of 10 minutes, then past the budget.
+    offset = [0, 8.5, 11][seen.length - 1] * 60000;
+    return {content: '{"thought":"봅니다.","action":"list"}'};
+  }};
+  const agent = createWorkAgent({directory: await folder(t), folderOf: async () => root, browser: async () => ({}), browserAgent: null});
+  const {id} = agent.start({sessionId: 'b1', goal: '살펴봐', level: 12, minutes: 10, connection: async () => model});
+  let state;
+  for (const deadline = real() + 30000; real() < deadline; await delay(20)) if ((state = agent.status({id})).status !== 'RUNNING') break;
+  assert.equal(state.budget, 10);
+  assert.ok(state.estimate, 'a budget brings an estimate');
+  assert.match(seen[0], /TIME BUDGET: 10 minutes in all/u);
+  assert.match(seen[0], /TIME: 0 of 10 minutes used/u);
+  // Past 80% the next request says to wrap up, and the step shows it.
+  assert.match(seen[2], /Stop adding scope now/u);
+  assert.ok(state.steps.some(step => /^시간 마무리 · 9\/10분$/u.test(step.label)), state.steps.map(step => step.label).join('\n'));
+  assert.equal(state.result, 'info');
+  assert.match(state.summary, /^정한 시간\(10분\)이 지나 작업을 멈췄습니다/u);
+});
+
+// 성능개선 요구사항 T8: the user's uncommitted work survives the run (and its review), and a change keeps the file's
+// BOM and line endings — both checked without a model before the work counts as done.
+test('the user\'s earlier uncommitted work is kept out of the review and put back when the run took it away', async t => {
+  const {formatDrift, statusPaths} = await import('../work-agent.mjs');
+  assert.deepEqual(statusPaths(' M notes.md\0?? 새 폴더/a b.txt\0R  new.js\0old.js\0'), ['notes.md', '새 폴더/a b.txt', 'new.js', 'old.js']);
+  assert.deepEqual(formatDrift('﻿a\r\nb\r\n', '﻿a\r\nb\r\n'), []);
+  assert.deepEqual(formatDrift('﻿a\r\nb\r\n', 'a\r\nc\n'), ['파일 앞의 BOM(UTF-8 서명)이 사라졌습니다', '줄바꿈이 CRLF인 파일에 LF 줄바꿈 1곳이 생겼습니다 (원래대로 CRLF)']);
+
+  const root = await folder(t);
+  const git = (...args) => execFileSync('git', args, {cwd: root, stdio: 'ignore'});
+  await writeFile(path.join(root, 'notes.md'), '# 메모\n');
+  await writeFile(path.join(root, 'conf.txt'), '﻿name=데모\r\nmode=old\r\n');
+  await writeFile(path.join(root, 'plain.txt'), 'mode=old\n');
+  git('init', '-q');
+  git('add', '-A');
+  git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'start');
+  await writeFile(path.join(root, 'notes.md'), '# 메모\n\n- 사용자가 작성 중인 메모\n');
+  const seen = [];
+  const model = scripted([
+    // The text as models write it (no BOM, LF): saved with the file's BOM and CRLF.
+    JSON.stringify({action: 'write', path: 'conf.txt', content: 'name=데모\nmode=new\n'}),
+    // CRLF written into an LF file (saved as LF), and the user's note "cleaned up".
+    JSON.stringify({action: 'write', path: 'plain.txt', content: 'mode=new\r\n'}),
+    JSON.stringify({action: 'write', path: 'notes.md', content: '# 메모\n'}),
+    '{"action":"done","result":"pass","summary":"바꿨습니다."}',
+    messages => { assert.match(messages.at(-1).content, /USER CHANGES[\s\S]*사용자가 작성 중인 메모/u); return JSON.stringify({action: 'write', path: 'notes.md', content: '# 메모\n\n- 사용자가 작성 중인 메모\n'}); },
+    '{"action":"done","result":"pass","summary":"두 파일의 mode만 new로 바꿨습니다."}',
+  ], seen);
+  const agent = createWorkAgent({directory: path.join(os.tmpdir(), 'snc-state-' + path.basename(root)), folderOf: async () => root, browser: async () => ({}), browserAgent: null});
+  const {id} = agent.start({sessionId: 'user-work', goal: 'conf.txt와 plain.txt의 mode=old를 mode=new로 바꿔줘', connection: async () => model});
+  const state = await finish(agent, id);
+  assert.equal(state.status, 'COMPLETED', state.error);
+  // The task saw the user's earlier change as theirs, and the careless write was told at once.
+  assert.match(seen[0][1].content, /USER'S EARLIER CHANGES[^\n]*\nnotes\.md/u);
+  assert.deepEqual(state.steps.filter(step => /사용자 변경 보존|파일 형식 검사/u.test(step.label)).map(step => step.label), ['사용자 변경 보존 · 확인 필요']);
+  assert.equal(await readFile(path.join(root, 'notes.md'), 'utf8'), '# 메모\n\n- 사용자가 작성 중인 메모\n');
+  assert.equal(await readFile(path.join(root, 'conf.txt'), 'utf8'), '﻿name=데모\r\nmode=new\r\n');
+  assert.equal(await readFile(path.join(root, 'plain.txt'), 'utf8'), 'mode=new\n');
+});
+
+// T9: a check that prints OK but exits non-zero is reported as failed in the answer's first sentence.
+test('a failed check must lead the answer, whatever its output says', async t => {
+  const {checkKey, opensWithPreamble, unreportedFailures} = await import('../work-agent.mjs');
+  for (const text of ['프로젝트 파일 3개를 모두 확인했습니다. 결과를 정리해 드리겠습니다.\n\n## 결론', '운영 환경에서 값의 구조를 확인했습니다. 분석 결과를 정리해 드립니다.', '`npm run check` 실행 결과는 다음과 같습니다:', '## 결과\n실행 결과:'])
+    assert.equal(opensWithPreamble(text), true, text);
+  for (const text of ['**`npm run check`는 실패했습니다 (종료 코드 7).**', '네', 'OK', '**값은 확인할 수 없습니다.** 파일을 확인했습니다.', 'retryLimit은 `config/demo.json`에서 2입니다.'])
+    assert.equal(opensWithPreamble(text), false, text);
+  assert.equal(checkKey('cd "/a b" && NODE_ENV=test npm run verify -- --quiet'), 'npm run verify');
+  // Paths and file arguments never make a command a check (seen as false alarms with Codex), and the same check on one
+  // file or on all shares its key.
+  for (const command of ['ls -la /x/e2e-counter && cat /x/e2e-counter/index.html', 'cat > test/duration.test.js', 'mkdir -p e2e', 'node -e "import(\'./test/a.test.js\')"', 'npm install'])
+    assert.equal(checkKey(command), null, command);
+  assert.equal(checkKey('cd /x/implement-duration-1 && node --test --test-reporter spec test/parseDuration.test.js 2>&1'), 'node --test');
+  assert.equal(checkKey("/bin/bash -lc 'cd /x && node --test'"), 'node --test');
+  assert.equal(checkKey('python3 -m unittest discover -q'), 'python -m unittest');
+  assert.equal(checkKey('make test'), 'make test');
+  assert.equal(opensWithPreamble('모든 테스트가 통과했습니다. 완료 내용을 정리하겠습니다.'), false);
+  const run = {exits: {'npm run verify': {command: 'npm run verify', code: 3}}};
+  assert.equal(unreportedFailures(run, '**모든 규칙 통과 확인**\n- 하지만 종료 코드는 3(실패)').length, 1);
+  assert.deepEqual(unreportedFailures(run, '**`npm run verify`는 종료 코드 3으로 비정상 종료됩니다.**'), []);
+  assert.deepEqual(unreportedFailures({exits: {'npm test': {command: 'npm test', code: 0}}}, '고쳤습니다'), []);
+
+  const root = await folder(t);
+  await writeFile(path.join(root, 'package.json'), JSON.stringify({scripts: {check: 'node check.js'}}));
+  await writeFile(path.join(root, 'check.js'), "console.log('OK'); process.exit(7);\n");
+  const model = scripted([
+    '{"action":"run","command":"npm run check"}',
+    '{"action":"done","result":"info","summary":"**검사가 모두 통과했습니다.** 마지막 줄이 OK입니다."}',
+    messages => { assert.match(messages.at(-1).content, /RESULT CHECK[\s\S]*npm run check` → 종료 코드 7/u); return '{"action":"done","result":"info","summary":"**`npm run check`는 실패했습니다 (종료 코드 7).** 출력은 OK로 끝나지만 종료 코드가 7입니다."}'; },
+  ]);
+  const agent = createWorkAgent({directory: path.join(os.tmpdir(), 'snc-state-' + path.basename(root)), folderOf: async () => root, browser: async () => ({}), browserAgent: null});
+  const {id} = agent.start({sessionId: 'claims', goal: 'npm run check 를 실행해서 결과를 알려 주세요. 파일은 고치지 마세요.', connection: async () => model});
+  const state = await finish(agent, id);
+  assert.equal(state.status, 'COMPLETED', state.error);
+  assert.match(state.summary, /^\*\*`npm run check`는 실패했습니다 \(종료 코드 7\)/u);
+  assert.ok(state.steps.some(step => step.label === '결과 보고 검사 · 실패한 검사'));
+});
+
+test('a passing test run settles earlier failing test runs under another command, but not a failing lint', async () => {
+  const {noteCheck, unreportedFailures} = await import('../work-agent.mjs');
+  const run = {};
+  for (const [command, code] of [['node --test test/a.test.js', 1], ['npm run lint', 2], ['cd /x && npm test', 0]]) noteCheck(run, command, code, '');
+  assert.deepEqual(Object.entries(run.exits).filter(([, item]) => item.code !== 0).map(([key]) => key), ['npm run lint']);
+  assert.equal(unreportedFailures(run, '**고쳤고 테스트가 통과합니다.**').length, 1);
 });

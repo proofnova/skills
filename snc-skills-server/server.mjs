@@ -1,15 +1,14 @@
 import {createServer as http} from 'node:http';
 import {createServer as https} from 'node:https';
 import {createHash} from 'node:crypto';
-import {spawn} from 'node:child_process';
 import {copyFile,lstat,mkdir,mkdtemp,readFile,readdir,realpath,rm,rmdir,unlink,writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {tmpdir} from 'node:os';
-import {fileURLToPath,pathToFileURL} from 'node:url';
+import {pathToFileURL} from 'node:url';
 import {Readable} from 'node:stream';
 import {clientSkillsRoot,openSkillSource} from './scripts/skill-source.mjs';
 import {createDashboard} from './scripts/server.mjs';
-import {ensureOpenViking} from './scripts/runtime.mjs';
+import {ensureLocalIndex,indexBank,watchChanges} from './scripts/local-index.mjs';
 import {atomicJson,problem} from './scripts/model.mjs';
 import {consoleSendLimit} from './scripts/console-images.mjs';
 import {qualityModes} from './scripts/quality-harness.mjs';
@@ -27,7 +26,6 @@ const routes={
   DELETE:[/^\/api\/(?:employees|projects)\/[a-z0-9-]+$/u],
 };
 const readJson=async file=>JSON.parse(await readFile(file,'utf8'));
-const syncScript=fileURLToPath(new URL('./sync-tenant.py',import.meta.url));
 
 async function copyPublicKnowledge(bank,destination){
   const read=relative=>readJson(path.join(bank,relative));
@@ -180,38 +178,45 @@ function publicResponse(url,result){
   return result;
 }
 
+// Each client's records are indexed into the host bank's local search store (scope tenant:<license ID>).
 function syncRecords(bank){
-  const controller=new AbortController();
-  let pending;
+  let stopped=false,pending;
+  // Only after a client pushed records (or every 10 minutes), not every 45 s.
+  const changes=watchChanges(path.join(bank,'runtime'));
   async function tick(){
     const entries=await readdir(path.join(bank,'runtime/client-tenants'),{withFileTypes:true})
       .catch(error=>{if(error.code==='ENOENT')return [];throw error;});
     for(const entry of entries){
-      if(controller.signal.aborted)return;
+      if(stopped)return;
       if(!entry.isDirectory() || !uuid.test(entry.name))continue;
-      await new Promise(resolve=>{
-        const python=process.env.SNC_PYTHON || (process.platform==='win32'?'python':'python3');
-        const child=spawn(python,['-X','utf8',syncScript,bank,entry.name],{
-          stdio:'ignore',windowsHide:true,signal:controller.signal,env:{...process.env,SNC_SKILLS_SOURCE:clientSkillsRoot(root)},
-        });
-        child.once('error',resolve);
-        child.once('close',resolve);
-      });
+      const target=path.join(bank,'runtime/client-tenants',entry.name,'bank');
+      // A tenant bank must be the real directory, not a link to somewhere else.
+      if(await realpath(target).catch(()=>null)!==target)continue;
+      const status=path.join(target,'.local','sync-status.json');
+      const checkedAt=new Date().toISOString();
+      try{
+        const result=await indexBank({bank,root:target,scope:'tenant:'+entry.name,tenant:true});
+        await atomicJson(status,{status:'READY',store:'sqlite',checkedAt,completed:result.changed,records:result.records,scope:'tenant:'+entry.name});
+      }catch(error){
+        await atomicJson(status,{status:'ERROR',store:'sqlite',checkedAt,message:error.message}).catch(()=>{});
+      }
     }
   }
   const timer=setInterval(()=>{
-    pending??=tick().catch(error=>console.error('SNC OpenViking 동기화 오류',error.code||error.name))
+    if(pending)return;
+    pending=changes.due().then(due=>due?changes.pass(tick):undefined).catch(error=>console.error('SNC 로컬 검색 동기화 오류',error.code||error.name))
       .finally(()=>{pending=undefined;});
   },45000);
   timer.unref();
   return async()=>{
+    stopped=true;
     clearInterval(timer);
-    controller.abort();
+    changes.close();
     await pending;
   };
 }
 
-export async function startServer({bank=dataBank,bind='127.0.0.1',port=8897,tls,runtime=()=>ensureOpenViking({bank}),provider,licenseRoot=root,sync=false,legacyStorage=false,personal=false}={}){
+export async function startServer({bank=dataBank,bind='127.0.0.1',port=8897,tls,runtime=()=>ensureLocalIndex({bank}),provider,licenseRoot=root,sync=false,legacyStorage=false,personal=false}={}){
   if(bind!=='127.0.0.1' && !tls)throw new Error('외부 연결에는 TLS 인증서와 개인키가 필요합니다.');
   if(!Number.isInteger(port) || port<0 || port>65535)throw new Error('서버 포트를 확인하세요.');
   bank=await realpath(bank);

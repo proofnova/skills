@@ -75,7 +75,7 @@ test("출력 한도에서 잘린 답은 이어 쓰기로 완성하고 기본 모
 
 test("검토 실패·취소·초안 오류는 받은 답과 상태를 그대로 보존한다", async () => {
   // Without a review the failed table check alone still asks for one rewrite.
-  let run = scripted({ ANALYZING_REQUIREMENTS: [{ error: "PROVIDER_HTTP_500" }], DRAFTING: ["답"], REVIEWING: [{ error: "PROVIDER_REQUEST_LIMIT" }], REVISING: [{ error: "PROVIDER_REQUEST_LIMIT" }] });
+  let run = scripted({ ANALYZING_REQUIREMENTS: [{ error: "PROVIDER_HTTP_500" }], DRAFTING: ["답"], REVIEWING: [{ error: "PROVIDER_HTTP_500" }], REVISING: [{ error: "PROVIDER_HTTP_500" }] });
   let result = await runQualityPipeline({ messages: base, call: run.call });
   assert.equal(result.quality.status, "REVIEW_UNAVAILABLE");
   assert.equal(result.content, "답");
@@ -142,4 +142,37 @@ test('simple requests take the fast pass; work requests and /꼼꼼히 keep the 
     assert.equal(requestSpeed(text).quick, false, text);
   assert.deepEqual(requestSpeed('/빠르게 결제 취소 시나리오 설계해줘'), { quick: true, prompt: '결제 취소 시나리오 설계해줘' });
   assert.deepEqual(requestSpeed('/꼼꼼히 담당자 알려줘'), { quick: false, prompt: '담당자 알려줘' });
+});
+
+test("요청 한도(429)를 받으면 더 호출하지 않고 받은 답으로 끝낸다", async () => {
+  // A review refused by the rate limit: the draft goes out, no rewrite is asked for.
+  let run = scripted({ ANALYZING_REQUIREMENTS: ['{"requirements":["a"]}'], DRAFTING: ["답"], REVIEWING: [{ error: "PROVIDER_HTTP_429" }] });
+  let result = await runQualityPipeline({ messages: base, call: run.call });
+  assert.equal(result.quality.status, "RATE_LIMITED");
+  assert.equal(result.content, "답");
+  assert.deepEqual(run.calls.map(item => item.phase), ["ANALYZING_REQUIREMENTS", "DRAFTING", "REVIEWING"]);
+  // Refused before the checklist: one plain answer with the original messages.
+  run = scripted({ ANALYZING_REQUIREMENTS: [{ error: "PROVIDER_REQUEST_LIMIT" }], DRAFTING: ["바로 답"] });
+  result = await runQualityPipeline({ messages: base, call: run.call });
+  assert.equal(result.quality.status, "RATE_LIMITED");
+  assert.equal(result.content, "바로 답");
+  assert.deepEqual(run.calls[1].messages, base);
+  // A used-up plan: nothing more is asked.
+  run = scripted({ ANALYZING_REQUIREMENTS: [{ error: "PROVIDER_USAGE_LIMIT" }] });
+  result = await runQualityPipeline({ messages: base, call: run.call });
+  assert.equal(result.error, "PROVIDER_USAGE_LIMIT");
+  assert.equal(run.calls.length, 1);
+  // A rewrite refused: the reviewed answer stays.
+  run = scripted({ ANALYZING_REQUIREMENTS: ['{"requirements":["a"]}'], DRAFTING: ["초안"],
+    REVIEWING: ['{"results":[{"id":"R1","status":"missing","fix":"a 추가"}],"issues":[]}'], REVISING: [{ error: "PROVIDER_HTTP_429" }] });
+  result = await runQualityPipeline({ messages: base, call: run.call });
+  assert.equal(result.quality.status, "RATE_LIMITED");
+  assert.equal(result.content, "초안");
+  assert.equal(result.quality.rounds[0].revision, "RATE_LIMITED");
+  // Maximum: a draft refused stops drafting; the candidates already written are not reviewed further.
+  run = scripted({ ANALYZING_REQUIREMENTS: ['{"requirements":["a"]}'], DRAFTING: ["후보 1", { error: "PROVIDER_HTTP_429" }] });
+  result = await runQualityPipeline({ messages: base, call: run.call, mode: "maximum" });
+  assert.equal(result.quality.status, "RATE_LIMITED");
+  assert.equal(result.content, "후보 1");
+  assert.equal(run.calls.length, 3);
 });

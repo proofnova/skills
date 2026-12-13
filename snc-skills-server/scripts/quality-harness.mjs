@@ -231,6 +231,10 @@ function scoreOf(review, checks) {
 // Review and rewrite passes stop once another rewrite would not fit in this time: with a slow model the reviewed
 // answer is delivered instead of waiting many minutes for each further pass.
 export const qualityTimeBudgetMs = 20 * 60_000;
+// The provider still refusing after its own waits (429, the requests-per-minute limit, a used-up plan or balance):
+// more passes would only be refused too, and keep the limit from recovering. The loop ends with the answer it has.
+export const rateLimited = error => /^PROVIDER_(?:HTTP_429|REQUEST_LIMIT|USAGE_LIMIT|QUOTA_EXHAUSTED)$/u.test(error ?? "");
+const usedUp = error => /^PROVIDER_(?:USAGE_LIMIT|QUOTA_EXHAUSTED)$/u.test(error ?? "");
 export async function runQualityPipeline({ messages, call, mode = defaultQualityMode, onPhase = () => {}, criteria = [], verify = runChecks,
   budgetMs = qualityTimeBudgetMs, now = Date.now }) {
   const started = now();
@@ -277,6 +281,8 @@ export async function runQualityPipeline({ messages, call, mode = defaultQuality
     const result = await ask(attempt ? [...extractionInput, { role: "assistant", content: lastRaw },
       { role: "user", content: "That was not the required JSON object. Return only the JSON object." }] : extractionInput, "ANALYZING_REQUIREMENTS", false);
     if (result.error === "PROVIDER_CANCELLED") return done(result, "CANCELLED");
+    // Limited before anything was written: one plain answer (no checklist, review or rewrite), or none when the plan is used up.
+    if (rateLimited(result.error)) return done(usedUp(result.error) ? result : await complete(messages, "DRAFTING"), "RATE_LIMITED");
     if (result.error) break;
     lastRaw = clip(result.content ?? "", 4000);
     checklist = normalizeRequirements(parseJsonObject(result.content));
@@ -337,12 +343,15 @@ export async function runQualityPipeline({ messages, call, mode = defaultQuality
       const draft = await complete(guidedWith(draftAngles[index]), "DRAFTING", index === 0);
       draftMs = Math.max(draftMs, now() - drafting);
       if (draft.error === "PROVIDER_CANCELLED") return done(candidates[0]?.answer ?? draft, "CANCELLED");
+      if (rateLimited(draft.error)) { quality.limited = true; break; }
       if (draft.error || !draft.content) continue;
       candidates.push({ answer: draft, checks: check(draft.content) });
     }
-    if (!candidates.length) return done({ error: "PROVIDER_EMPTY_OUTPUT" }, "DRAFT_FAILED");
+    if (!candidates.length) return done({ error: quality.limited ? "PROVIDER_HTTP_429" : "PROVIDER_EMPTY_OUTPUT" }, quality.limited ? "RATE_LIMITED" : "DRAFT_FAILED");
     for (const candidate of candidates) {
+      if (quality.limited) { candidate.error = "RATE_LIMITED"; candidate.score = scoreOf(undefined, candidate.checks); continue; }
       const result = await review(candidate.answer, candidate.checks);
+      if (rateLimited(result.error)) quality.limited = true;
       if (result.error === "PROVIDER_CANCELLED") return done(candidates[0].answer, "CANCELLED");
       Object.assign(candidate, result, { score: scoreOf(result.review, candidate.checks) });
     }
@@ -353,7 +362,7 @@ export async function runQualityPipeline({ messages, call, mode = defaultQuality
     answer = best.answer; answerChecks = best.checks;
     pending = { review: best.review, error: best.error, checks: best.checks };
     const bestPassed = best.review?.passed && !failedOf(best.checks).length;
-    if (!bestPassed && candidates.length > 1) {
+    if (!bestPassed && candidates.length > 1 && !quality.limited) {
       const findingsOf = candidate => (candidate.review?.results ?? []).filter(item => !satisfied(item))
         .map(item => item.id + " (" + item.status + ")" + (item.fix ? ": " + item.fix : ""))
         .concat(candidate.review?.issues ?? [], failedOf(candidate.checks).map(item => "Automatic check: " + item.detail));
@@ -365,12 +374,14 @@ export async function runQualityPipeline({ messages, call, mode = defaultQuality
       const judged = judgeRewrite(answer, answerChecks, merged);
       quality.synthesis = judged.verdict;
       if (judged.verdict === "APPLIED") { answer = merged; answerChecks = judged.checks; pending = null; }
+      if (rateLimited(merged.error)) quality.limited = true;
     }
+    if (quality.limited) return done(answer, "RATE_LIMITED");
   } else {
     const drafting = now();
     answer = await complete(guided, "DRAFTING");
     draftMs = now() - drafting;
-    if (answer.error || !answer.content) return done(answer, answer.error === "PROVIDER_CANCELLED" ? "CANCELLED" : "DRAFT_FAILED");
+    if (answer.error || !answer.content) return done(answer, answer.error === "PROVIDER_CANCELLED" ? "CANCELLED" : rateLimited(answer.error) ? "RATE_LIMITED" : "DRAFT_FAILED");
     answerChecks = check(answer.content);
   }
 
@@ -379,6 +390,7 @@ export async function runQualityPipeline({ messages, call, mode = defaultQuality
     pending = null;
     if (result.error === "PROVIDER_CANCELLED") return done(answer, "CANCELLED");
     const failed = failedOf(result.checks);
+    if (rateLimited(result.error)) { quality.rounds.push({ review: null, error: result.error, checks: failed.map(({ id, detail }) => ({ id, detail })) }); return done(answer, "RATE_LIMITED"); }
     const entry = { review: result.review ?? null, ...(result.review ? {} : { error: result.error ?? "REVIEW_UNPARSED" }),
       checks: failed.map(({ id, detail }) => ({ id, detail })) };
     quality.rounds.push(entry);
@@ -394,6 +406,7 @@ export async function runQualityPipeline({ messages, call, mode = defaultQuality
     const revised = await complete([...guided, { role: "assistant", content: answer.content },
       { role: "user", content: revisePrompt + "\n\nFindings:\n" + findings.join("\n") }], "REVISING");
     if (revised.error === "PROVIDER_CANCELLED") return done(answer, "CANCELLED");
+    if (rateLimited(revised.error)) { entry.revision = "RATE_LIMITED"; return done(answer, "RATE_LIMITED"); }
     // Keep the earlier answer when the rewrite failed, got abbreviated, collapsed or broke checks; the rewrite is asked
     // for once more with the reason before the loop ends.
     let judged = judgeRewrite(answer, answerChecks, revised);

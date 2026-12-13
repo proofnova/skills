@@ -619,3 +619,41 @@ button.console-attachment:hover > svg:last-child { color: var(--console-ink); }
   background: color-mix(in srgb, var(--console-muted) 25%, transparent); }
 .console-work-level i { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: var(--level-color); }
 .console-work-route { margin: 0 0 6px; font-size: .76rem; color: var(--console-muted); }
+/* The time: the estimate and the budget, with the time used as a bar (orange once over the budget's estimate). */
+.console-work-time { --level-color: #f0a030; margin: 0 0 6px; font-size: .78rem; color: var(--console-muted); }
+.console-work-time > summary[data-state="over"] { color: #d0674f; }
+.console-work-time > .console-work-level { margin: 4px 0 0 16px; width: 140px; }
+.console-work-time > pre { margin: 4px 0 0; }
+
+/* The agent's own progress words, like Codex's chat: plain text lines between the compact action rows. */
+.console-step-list > li.console-step-say { display: block; margin: 6px 0 2px; color: var(--console-ink); font-size: .86rem; line-height: 1.6; }
+.console-step-list > li.console-step-say::before { content: none; }
+.console-step-list > li.console-step-say p { margin: 0; }
+.console-work-steps > .console-work-size, .console-work-steps > .console-work-route, .console-work-steps > .console-work-plan, .console-work-steps > .console-work-plan-fold { margin-top: 6px; }
+
+/* Codex-style work timeline: bullets for what the agent says and does, tree lines (└) for their details. */
+.console-feed { list-style: none; margin: 4px 0 8px; padding: 0; display: grid; gap: 8px; font-size: .86rem; line-height: 1.55; }
+.console-feed-item { position: relative; padding-left: 16px; min-width: 0; }
+.console-feed-item::before { content: "•"; position: absolute; left: 2px; top: 0; color: var(--console-muted); font-weight: 700; }
+.console-feed-item[data-kind="say"] { color: var(--console-ink); }
+.console-feed-item[data-kind="say"]::before { color: var(--console-ink); }
+.console-feed-item[data-state="current"]::before { color: var(--console-accent); }
+.console-feed-item[data-state="failed"]::before { content: "✕"; color: #d0674f; font-size: .75rem; top: .15em; }
+.console-feed-item[data-state="done"][data-kind="review"]::before { content: "✓"; color: #3d9c75; }
+.console-feed-head { font-weight: 650; overflow-wrap: anywhere; }
+.console-feed-item[data-kind="say"] .console-feed-head { font-weight: 400; }
+.console-feed-verb { font-weight: 650; }
+.console-feed-head code { font-weight: 500; font-size: .84em; background: none; padding: 0; overflow-wrap: anywhere; }
+.console-feed-tree { margin: 2px 0 0; padding-left: 4px; color: var(--console-muted); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .76rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.console-feed-tree > div { position: relative; padding-left: 18px; }
+.console-feed-tree > div::before { content: "│"; position: absolute; left: 0; opacity: .7; }
+.console-feed-tree > div:first-child::before { content: "└"; }
+.console-feed-item details > summary { list-style: none; cursor: pointer; }
+.console-feed-item details > summary::-webkit-details-marker { display: none; }
+.console-feed-item details > summary:hover .console-feed-head { text-decoration: underline; text-decoration-color: var(--console-line); }
+.console-feed-full { margin: 6px 0 0; max-height: 320px; overflow: auto; font-size: .74rem; }
+.console-feed-working { margin-top: 2px; }
+.console-feed-sep { display: flex; align-items: center; gap: 10px; margin: 6px 0 10px; font-size: .74rem; color: var(--console-muted); }
+.console-feed-sep::before, .console-feed-sep::after { content: ""; flex: 1; border-top: 1px solid var(--console-line); }
+.console-work-info { margin: 0 0 6px; font-size: .76rem; color: var(--console-muted); }
+.console-work-info > summary { cursor: pointer; }

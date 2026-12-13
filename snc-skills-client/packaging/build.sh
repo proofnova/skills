@@ -25,20 +25,28 @@ cleanup() {
 trap cleanup EXIT
 app="$stage/app"
 mkdir -p -- "$app"
-cp -r -- "$client/package.json" "$client/desktop.mjs" "$client/client-records.mjs" "$client/command-history.mjs" "$client/model-provider.mjs" "$client/integrations.mjs" "$client/integration-discovery.mjs" "$client/agent-browser.mjs" "$client/browser-endpoint.mjs" "$client/browser-agent.mjs" "$client/work-agent.mjs" "$client/e2e-modules" "$client/work-browser" "$client/agent-browser-pointer.mjs" "$client/playwright-fixture.mjs" "$client/file-changes.mjs" "$client/pdf-report.mjs" "$client/openviking.mjs" \
-  "$client/install-openviking.mjs" "$client/project-maps.mjs" "$client/project_map_scan.py" "$client/web" "$client/knowledge" "$app/"
+cp -r -- "$client/package.json" "$client/desktop.mjs" "$client/client-records.mjs" "$client/command-history.mjs" "$client/model-provider.mjs" "$client/integrations.mjs" "$client/integration-discovery.mjs" "$client/agent-browser.mjs" "$client/browser-endpoint.mjs" "$client/browser-agent.mjs" "$client/work-agent.mjs" "$client/e2e-modules" "$client/work-browser" "$client/agent-browser-pointer.mjs" "$client/playwright-fixture.mjs" "$client/file-changes.mjs" "$client/pdf-report.mjs" "$client/local-search.mjs" "$client/search-index.mjs" "$client/synonyms.json" "$client/semantic.mjs" \
+  "$client/project-maps.mjs" "$client/project_map_scan.py" "$client/web" "$client/knowledge" "$app/"
 # Playwright Test comes with the app (common required tool): E2E runs in the work browser, nothing is downloaded.
 for module in @playwright/test playwright playwright-core; do
   [[ -f "$client/node_modules/$module/package.json" ]] || { printf 'Missing node_modules/%s: run npm ci first.\n' "$module" >&2; exit 1; }
   mkdir -p -- "$app/node_modules/$(dirname -- "$module")"
   cp -r -- "$client/node_modules/$module" "$app/node_modules/$module"
 done
-# Playwright is a common requirement: E2E runs with the bundled runner in the work browser (no browser download).
-for module in @playwright/test playwright playwright-core; do
+# Meaning search (semantic.mjs): the model (npm run model:install) and the ONNX runtime for this platform only.
+[[ -f "$client/models/multilingual-e5-small/model.onnx" ]] || { printf 'Run npm run model:install first: the search model is missing.\n' >&2; exit 1; }
+mkdir -p -- "$app/models"
+cp -r -- "$client/models/multilingual-e5-small" "$app/models/"
+for module in onnxruntime-node onnxruntime-common @huggingface/tokenizers; do
   [[ -f "$client/node_modules/$module/package.json" ]] || { printf 'Run npm ci first: node_modules/%s is missing.\n' "$module" >&2; exit 1; }
   mkdir -p -- "$app/node_modules/$(dirname -- "$module")"
   cp -r -- "$client/node_modules/$module" "$app/node_modules/$module"
 done
+keep="$([[ "$platform" == windows ]] && echo win32 || echo linux)"
+for folder in "$app"/node_modules/onnxruntime-node/bin/napi-v*/*; do
+  [[ "$(basename -- "$folder")" == "$keep" ]] || rm -rf -- "$folder"
+done
+rm -rf -- "$app"/node_modules/onnxruntime-node/bin/napi-v*/"$keep"/arm64
 
 if [[ "$platform" == windows ]]; then
   [[ -f "$electron/electron.exe" ]]

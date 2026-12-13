@@ -22,7 +22,7 @@ nvm_version=v0.40.3
 mkdir -p -- "$tools"
 
 # A clone carries ready-made runtimes in snc-skills-server/offline (see packaging/build-offline.sh):
-# Node.js, Python with OpenViking already installed, and Electron. The one for this computer is
+# Node.js, Python (standard library only) and Electron. The one for this computer is
 # unpacked once into <workspace>/.snc-tools/runtime and used as it is, so nothing is installed or
 # downloaded. SNC_OFFLINE=0 skips it and installs with nvm and conda instead.
 offline="$server/offline"
@@ -61,8 +61,6 @@ if [[ "${SNC_OFFLINE:-1}" != 0 && -f "$offline/parts.txt" ]]; then
     fi
     mv -f -- "$target.joining" "$target"
   done < "$offline/parts.txt"
-  model="$offline/model/bge-small-zh-v1.5-f16.gguf"
-  if [[ -f "$model" && -z "${SNC_MIRROR_MODEL:-}" ]]; then export SNC_MIRROR_MODEL="$model"; fi
 fi
 # Both start paths: Node's fetch uses HTTP(S)_PROXY only when asked to; curl, git, npm and pip read them already.
 if [[ -n "${HTTPS_PROXY:-${https_proxy:-${HTTP_PROXY:-${http_proxy:-}}}}" ]]; then
@@ -72,7 +70,6 @@ if [[ -n "${HTTPS_PROXY:-${https_proxy:-${HTTP_PROXY:-${http_proxy:-}}}}" ]]; th
 fi
 if [[ -n "$runtime_sum" ]]; then
   export PATH="$runtime/node/bin:$PATH" SNC_PYTHON="$runtime/python/bin/python3" SNC_ELECTRON="$runtime/electron/electron"
-  export SNC_OV_PYTHON="$SNC_PYTHON" SNC_CLIENT_OV_PYTHON="$SNC_PYTHON"
   exec node "$server/setup-local.mjs" "$@"
 fi
 

@@ -5,18 +5,23 @@
 // wire_api chat and responses alike, without tool-call support.
 import {spawn} from 'node:child_process';
 import {createHash, randomUUID} from 'node:crypto';
-import {existsSync} from 'node:fs';
-import {chmod, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, unlink, writeFile} from 'node:fs/promises';
+import {constants as fsConstants, existsSync} from 'node:fs';
+import {chmod, copyFile, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, unlink, writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {createRequire} from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {objects} from './browser-agent.mjs';
+import {copiedCode, copiedNote, helperIndex, isSource} from './code-reuse.mjs';
+import {gentle} from './background.mjs';
+import {repairPatch} from './patch-text.mjs';
+import {codexCatalog, codexConfig, exploration, findCodex, mcpResponder, shownCommand, startCodexGateway} from './codex-engine.mjs';
 import {compareLines} from './web/file-changes-view.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const modes = ['task', 'goal', 'script'];
+// estimate: how long the work would take, without doing it.
+const modes = ['task', 'goal', 'script', 'estimate'];
 // A task runs at its level (1–50): the higher, the more steps and time it may take, the more reviews it gets, and from
 // 31 it is planned from success criteria and reviewed until they are met. A goal runs at 50. Each level's limits lie
 // on smooth curves through these points, so every level is a little roomier than the one below. A level rises while
@@ -64,13 +69,16 @@ export function grownLevel(run, step, now = Date.now()) {
 }
 const levelName = level => level > 30 ? '장기' : level > 15 ? '중기' : '단기';
 const keep = 8;
+// Reads, lists and searches one answer may ask for at once.
+const batchLimit = 10;
 const skipDirs = new Set(['.git','node_modules','.venv','venv','__pycache__','dist','build','.next','.nuxt','coverage','target',
   '.idea','.vscode','.gradle','out','.cache','.turbo','.pytest_cache','.mypy_cache','.svelte-kit','bower_components','test-results',
-  'playwright-report']);
+  'playwright-report','site-packages','.tox','.parcel-cache','.angular']);
 // Never read or changed: Git internals and secrets.
 const secretPart = /^(?:\.git|\.ssh|\.aws|\.gnupg|\.kube|\.azure|\.env(?:\.(?!example$|sample$|template$)[^/]*)?|id_rsa[^/]*|id_ed25519[^/]*|credentials(?:\.json)?|secrets?(?:\.json|\.ya?ml)?)$/iu;
 const labels = {plan:'계획',list:'목록',read:'읽기',search:'검색',write:'작성',edit:'수정',delete:'삭제',run:'명령 실행',
-  e2e:'E2E 테스트',browser:'브라우저 작업',batch:'여러 파일 확인',serve:'로컬 서버',service:'백그라운드 명령',done:'완료',ask:'질문',patch:'패치'};
+  e2e:'E2E 테스트',browser:'브라우저 작업',batch:'여러 파일 확인',serve:'로컬 서버',service:'백그라운드 명령',done:'완료',ask:'질문',patch:'패치',
+  connections:'연결 목록',connection:'외부 연결'};
 const aliases = {ls:'list',tree:'list',dir:'list',list_files:'list',open:'read',cat:'read',view:'read',read_file:'read',
   grep:'search',find:'search',search_files:'search',create:'write',save:'write',write_file:'write',create_file:'write',
   replace:'edit',patch:'edit',edit_file:'edit',str_replace:'edit',remove:'delete',rm:'delete',delete_file:'delete',
@@ -78,40 +86,60 @@ const aliases = {ls:'list',tree:'list',dir:'list',list_files:'list',open:'read',
   browse:'browser',browser_task:'browser',static_server:'serve',http_server:'serve',start_server:'serve',logs:'service',process:'service',finish:'done',complete:'done',completed:'done',final:'done',answer:'done',report:'done',
   question:'ask',ask_user:'ask',todo:'plan',update_plan:'plan',checklist:'plan',apply_patch:'patch',applypatch:'patch',multi_edit:'edit',multiedit:'edit'};
 
+// The engineering rules both engines follow: the work agent's prompt and Codex's developer instructions.
+const engineeringRules = {
+  depth: '- Work at a senior expert\'s depth: ground the result in the existing code and files, and cover the subject\'s real rules, edge cases and failure cases (for a coupon: its kinds, validity period, minimum order, duplicates, rounding and compatibility with the current calculation), whether you write code, tests or documents. Documents are concrete and complete (rules, examples with numbers, open questions), not outlines of generic sections.',
+  conventions: '- Follow the project\'s conventions, language, style and existing tools. Keep changes minimal and complete; no placeholders or TODOs for the requested work.',
+  reuse: '- Reuse before you write: check REUSABLE CODE and search the project for a function that already does the job (formatting, validation, parsing, dates, money, errors, API calls) and import it; never copy its logic. When the same logic is needed in two or more places, including the code you are adding, put it in one shared function (next to the project\'s existing helpers, or a small new module) and make every place use it, keeping behaviour and the names and exports others rely on. No abstraction for a single use. A result that reports 중복 코드 shows code that already exists elsewhere: reuse or extract it.',
+  verify: '- Verify like a careful engineer: run the project\'s tests, build, type check or lint (and E2E for UI flows); read failures, fix the cause, run again until they pass. If the project has no tests for the change, add a focused test or check it with a command.',
+  tests: '- Keep the project\'s existing tests: never delete, replace or weaken them to make something pass; add new test files (E2E under e2e/) instead. When you finish, the project\'s own test command is run once more and must still pass.',
+  safety: '- Never touch .git, secrets (.env, keys, credentials) or files outside the work folder; never invent credentials; no destructive commands (rm -rf, git reset --hard, force push) unless the user asked. Uncommitted changes that were in the folder before you started (USER\'S EARLIER CHANGES) are the user\'s work: leave them exactly as they are (no git checkout, restore, stash or clean) unless the task asks to change them.',
+  evidence: '- Ground every conclusion in what you checked here: name the file and key or function (and the command with its exit code) it rests on. When the asked value is decided outside the folder (injected at deploy time, a secret, another service), say in the first sentence that it cannot be confirmed here, then give the default and where the real value comes from; never present a default or an example as the answer. Read a file again before answering about it when it may have changed. Judge a check by its exit code: non-zero is a failure even when the output ends with OK; report it as 실패 with the code, and a check you did not run as 미실행.',
+  role: '- When CONTEXT names a 업무, 직원 or 프로젝트, work in that role and apply its stages and completion criteria only as far as the request covers them: deliver what the request asks and nothing beyond it (a request for documents gets documents, not an implementation, a server or E2E tests). Mention each criterion that applies briefly with its evidence in the done summary.',
+};
+
 const instructions = ({goal, level = 5, git, platform}) => `You are SNC Work Agent, an autonomous senior software engineer working in the user's work folder${git ? ' (a Git repository)' : ''} on ${platform}.
-You finish the user's task yourself by taking actions one at a time. Each answer is exactly one JSON object (the action); you then get its result.
+You finish the user's task yourself by taking actions one at a time. Each answer is exactly one JSON object (the action), starting with its "thought" for the user; you then get its result.
 Long text for write/edit may follow the JSON in fenced blocks instead of JSON strings: write takes the first block as content; edit takes the first block as old and the second as new.
 Actions:
-{"action":"plan","steps":["...","..."],"done":[0]}  a short checklist of the work (and for a goal, its success criteria); update it as you go
-{"action":"list","path":".","depth":2}
-{"action":"batch","actions":[{"action":"read","path":"a.js"},{"action":"search","pattern":"login"}]}  up to 6 list/read/search at once (faster)
-{"action":"search","pattern":"regex","path":"src","glob":"*.js"}
-{"action":"read","path":"src/app.js","start":1,"end":300}
-{"action":"write","path":"src/app.js","content":"the whole file"}
-{"action":"edit","path":"src/app.js","old":"exact current text (unique)","new":"replacement","all":false}  returns the changed lines with their numbers
-{"action":"edit","path":"src/app.js","edits":[{"old":"...","new":"..."},{"old":"...","new":"..."}]}  several changes to one file at once (all or none)
-{"action":"patch","patch":"*** Begin Patch\n*** Update File: src/app.js\n@@ function login\n-  old line\n+  new line\n*** Add File: src/new.js\n+content\n*** Delete File: old.js\n*** End Patch"}  changes to several files at once (Codex apply_patch format; a fenced block after the JSON may hold the patch)
-{"action":"delete","path":"old.txt"}
-{"action":"run","command":"npm test","timeout":180}  shell command, already run in the work folder (no cd needed); one command at a time; reading, building and testing run at once, other commands wait for the user's approval
-{"action":"run","command":"npm run dev","background":true}  a dev server or watcher: keeps running in the background (never use & or nohup); returns its first output and a service id
-{"action":"service","id":1,"stop":false}  read a background command's latest output, or stop it
-{"action":"serve","path":"."}  serve a folder of static files (HTML/JS/CSS) over http://127.0.0.1 for E2E or the browser, offline; returns the URL
-{"action":"e2e","spec":"e2e/login.spec.js","grep":"optional test name"}  run Playwright E2E tests in the SNC work browser (Playwright is bundled; no install needed)
-{"action":"browser","task":"what to do or check in the work browser, in Korean"}  the browser agent does it and reports
-{"action":"ask","question":"..."}  only when you cannot continue without the user's decision or data
-{"action":"done","result":"pass|fail|info","summary":"Korean Markdown report"}
-Every action may carry "thought": one short Korean sentence on why.
+{"thought":"…","action":"plan","steps":["...","..."],"done":[0]}  a short checklist of the work (and for a goal, its success criteria); update it as you go
+{"thought":"…","action":"list","path":".","depth":2}
+{"thought":"로그인 처리 코드와 테스트를 같이 보겠습니다.","action":"read","paths":["src/app.js","src/app.test.js"]}  several whole files in one step (up to 10)
+{"thought":"…","action":"batch","actions":[{"action":"read","path":"a.js"},{"action":"search","pattern":"login"}]}  up to 10 list/read/search at once
+{"thought":"…","action":"search","pattern":"regex","path":"src","glob":"*.js"}
+{"thought":"…","action":"read","path":"src/app.js"}  the whole file (a long one in pages; the result says where the next page starts)
+{"thought":"…","action":"write","path":"src/app.js","content":"the whole file"}
+{"thought":"…","action":"edit","path":"src/app.js","old":"exact current text (unique)","new":"replacement","all":false}  returns the changed lines with their numbers
+{"thought":"…","action":"edit","path":"src/app.js","edits":[{"old":"...","new":"..."},{"old":"...","new":"..."}]}  several changes to one file at once (all or none)
+{"thought":"…","action":"patch","patch":"*** Begin Patch\n*** Update File: src/app.js\n@@ function login\n-  old line\n+  new line\n*** Add File: src/new.js\n+content\n*** Delete File: old.js\n*** End Patch"}  changes to several files at once (Codex apply_patch format; a fenced block after the JSON may hold the patch)
+{"thought":"…","action":"delete","path":"old.txt"}
+{"thought":"할인 계산을 고쳤으니 기존 테스트로 확인하겠습니다.","action":"run","command":"npm test","timeout":180}  shell command, already run in the work folder (no cd needed); one command at a time; reading, building and testing run at once, other commands wait for the user's approval
+{"thought":"…","action":"run","command":"npm run dev","background":true}  a dev server or watcher: keeps running in the background (never use & or nohup); returns its first output and a service id
+{"thought":"…","action":"service","id":1,"stop":false}  read a background command's latest output, or stop it
+{"thought":"…","action":"serve","path":"."}  serve a folder of static files (HTML/JS/CSS) over http://127.0.0.1 for E2E or the browser, offline; returns the URL
+{"thought":"…","action":"e2e","spec":"e2e/login.spec.js","grep":"optional test name"}  run Playwright E2E tests in the SNC work browser (Playwright is bundled; no install needed)
+{"thought":"…","action":"browser","task":"what to do or check in the work browser, in Korean"}  the browser agent does it and reports
+{"thought":"…","action":"connections"}  the user's registered API/MCP connections (설정 › 연결)
+{"thought":"…","action":"connection","name":"jira","request":"what to look up or do, in Korean","args":{}}  call one (args for a manual one); a call that may change data waits for the user's approval
+{"thought":"…","action":"ask","question":"..."}  only when you cannot continue without the user's decision or data
+{"thought":"…","action":"done","result":"pass|fail|info","summary":"Korean Markdown report"}
+Every action starts with "thought": one or two short Korean sentences to the user, shown in the chat like a colleague's progress update — what you found so far and what you will do next (it may also be written before the JSON):
+{"thought":"cart.js의 할인 계산이 퍼센트를 그대로 곱하고 있습니다. 100으로 나누도록 고치고 테스트를 다시 돌리겠습니다.","action":"edit","path":"src/cart.js","old":"...","new":"..."}
+Give facts you learned, not generic intentions, and do not repeat the previous one. An action without a thought leaves the user without an update.
 How to work:
-- Explore before changing: list, search and read the relevant files; read a file before you edit it.
+- Explore before changing: list, search and read the relevant files; read a file before you edit it. Each step costs a model turn, so read every file you will need in one step (paths or batch) rather than one by one, and do not read again what FILES ALREADY READ or an earlier result already shows.
 - Use edit for focused changes (old must match the file exactly, including indentation), edits or patch to change several places or files in one step, write for new files or full rewrites. Prefer fewer, complete steps: batch reads, group related edits.
-- Follow the project's conventions, language, style and existing tools. Keep changes minimal and complete; no placeholders or TODOs for the requested work.
-- Verify like a careful engineer: run the project's tests, build, type check or lint (and E2E for UI flows); read failures, fix the cause, run again until they pass. If the project has no tests for the change, add a focused test or check it with a command.
+${engineeringRules.depth}
+${engineeringRules.conventions}
+${engineeringRules.reuse}
+${engineeringRules.verify}
 - E2E tests: run them with the e2e action (not npx, which may download another Playwright). Write Playwright tests that import {test, expect} from 'snc-e2e' (Playwright Test connected to the SNC work browser), for example e2e/login.spec.js, and run them with the e2e action. A project with its own Playwright setup keeps it. A static page is served with serve; tests then open it by relative path (page.goto('/index.html')), because baseURL is set to the served address (never hard-code its port); an app with a dev server is started with run background:true first. Background servers stop when your work ends.
 - The network may be unavailable: prefer what is installed (node, npm scripts, the bundled Playwright) over downloading packages.
-- Keep the project's existing tests: never delete, replace or weaken them to make something pass; add new test files (E2E under e2e/) instead. When you finish, the project's own test command is run once more and must still pass.
-- Never touch .git, secrets (.env, keys, credentials) or files outside the work folder; never invent credentials; no destructive commands (rm -rf, git reset --hard, force push) unless the user asked.
-- When CONTEXT names a 업무, 직원 or 프로젝트, work in that role: plan by its stages and meet its completion criteria; report each criterion with its evidence.
-- Done summary (Korean Markdown): what was done, the changed files, how it was verified (commands and results), and anything left. Use result pass when the task is done and verified, fail when it could not be done, info for answers without changes.
+${engineeringRules.tests}
+${engineeringRules.safety}
+${engineeringRules.evidence}
+${engineeringRules.role}
+- Done summary (Korean Markdown), written like a senior engineer's chat reply, not a report: start with one **bold** sentence giving the outcome; then 2–6 short bullets — the changed files as \`path\` with what changed (and the shared functions reused or extracted), how it was verified (the command and its numbers, e.g. "npm test 8개 통과"), and anything left, not verified or found but not fixed. No title or heading, no "완료 보고서", no tables unless the user asked for one. Answers without changes give the answer directly. Use result pass when the task is done and verified, fail when it could not be done, info for answers without changes.
 ${goal ? '' : `This task is level ${level} of 50 (1 = a quick look, 50 = a large multi-part job). ` + [
   'A LOOK: answer from what you read or run; change nothing that was not asked; finish in as few steps as possible.',
   'A SHORT task: one clear thing. Do it directly (no plan, no exploring beyond what it needs), check it once, then done.',
@@ -125,6 +153,16 @@ ${goal ? '' : `This task is level ${level} of 50 (1 = a quick look, 50 = a large
   'A VERY LARGE task: split it into milestones in your work plan; finish and verify one milestone at a time (run the tests after each); never stop at a partial result. An independent reviewer checks every success criterion; if anything is missing you continue.',
 ][Math.min(10, Math.max(1, Math.ceil(level / 5))) - 1] + '\n'}${goal ? `This is a GOAL. Work autonomously until every success criterion is met and verified; do not stop at a partial result or ask for confirmation of routine steps. Start with a plan whose steps are the success criteria. An independent reviewer checks your done against the goal; if it is not met you continue.` : `Finish with done as soon as the task is complete and verified, or cannot continue.`}`;
 
+// What the model said in words before its JSON action ("파일 구조를 확인했습니다. 이제 …하겠습니다."), used as the
+// step's progress line when the action itself carries no thought, the way Codex shows its commentary.
+export function spokenBefore(text) {
+  if (typeof text !== 'string') return '';
+  const body = text.replace(/<think>[\s\S]*?<\/think>/giu, '').replace(/<think>[\s\S]*$/iu, '');
+  const start = body.search(/\{\s*"|`{3}/u);
+  const words = (start < 0 ? '' : body.slice(0, start)).replace(/^\s*(?:json|action)\s*:?\s*$/gimu, '').replace(/[#*>_]+/gu, '').replace(/\s+/gu, ' ').trim();
+  return /[가-힣A-Za-z]{2}/u.test(words) ? words.slice(-300) : '';
+}
+
 function parseAction(text) {
   if (typeof text !== 'string') return null;
   const body = text.replace(/<think>[\s\S]*?<\/think>/giu,'').replace(/<think>[\s\S]*$/iu,'');
@@ -136,7 +174,18 @@ function parseAction(text) {
     const action = Object.hasOwn(labels,raw) ? raw : aliases[raw] ?? (Array.isArray(value.actions) ? 'batch' : undefined);
     if (!action) continue;
     if (action === 'batch') {
-      const items = (Array.isArray(value.actions) ? value.actions : []).map(item => parseAction(JSON.stringify(item))).filter(item => item && ['list','read','search'].includes(item.action)).slice(0, 6);
+      const items = (Array.isArray(value.actions) ? value.actions : []).map(item => parseAction(JSON.stringify(item)))
+        .flatMap(item => item?.action === 'batch' ? item.items : [item]).filter(item => item && ['list','read','search'].includes(item.action)).slice(0, batchLimit);
+      if (items.length) return {action: 'batch', items, thought: value.thought};
+      continue;
+    }
+    // Several files in one read ("paths":[…]) are read together, like a batch.
+    const many = action === 'read' ? [value.paths, value.files, value.path, value.file].find(Array.isArray) : null;
+    if (many) {
+      const items = many.map(item => item && typeof item === 'object' ? {action: 'read', path: String(item.path ?? item.file ?? ''),
+        ...(item.start !== undefined ? {start: item.start} : {}), ...(item.end !== undefined ? {end: item.end} : {})} : {action: 'read', path: String(item ?? '')})
+        .filter(item => item.path.trim()).slice(0, batchLimit);
+      if (items.length === 1) return {...items[0], thought: value.thought};
       if (items.length) return {action: 'batch', items, thought: value.thought};
       continue;
     }
@@ -180,15 +229,36 @@ function describe(action) {
   if (action.action === 'e2e') return `${name}${action.spec ? ' · ' + action.spec : ''}`;
   if (action.action === 'patch') return `${name} · ` + [...String(action.patch ?? '').matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/gmu)].map(match => match[1].trim()).join(', ').slice(0, 120);
   if (action.action === 'browser') return `${name} · ${String(action.task).slice(0,80)}`;
+  if (action.action === 'connection') return `${name} · ${String(action.name ?? '')} · ${String(action.request ?? '').slice(0,80)}`;
+  if (action.action === 'serve') return `${name} · ${action.path || '.'}`;
   if (action.action === 'batch') return `${name} · ` + action.items.map(item => describe(item).replace(/^[^·]+· /u, '')).join(', ').slice(0, 120);
   return name;
 }
+
+// Whether a command or test the agent ran itself (not the final project check) passed after its last file change.
+export function verifiedAfterChange(run) {
+  const steps = run.steps ?? [];
+  const last = steps.findLastIndex(step => ['write', 'edit', 'patch', 'delete'].includes(step.action) && step.ok !== false);
+  if (last < 0) return false;
+  const after = steps.slice(last + 1).filter(step => ['run', 'e2e'].includes(step.action) && !/^최종 확인/u.test(step.label ?? ''));
+  return after.length > 0 && after.every(step => step.ok === true);
+}
+
+// A request for documents (설계 문서, 시나리오, 보고서 …) that does not ask for the thing to be built.
+const documentLike = /(문서|시나리오|보고서|명세|설계서|가이드|\.md\b)/u;
+const noBuilding = /구현(?:은|하지)?\s*(?:하지\s*)?말|구현\s*없이|코드는?\s*(?:바꾸지|수정하지|건드리지)\s*말/u;
+const building = /(구현|개발해|추가해|고쳐|수정해)/u;
+export const documentsOnly = goal => documentLike.test(goal) && (noBuilding.test(goal) || !building.test(goal));
+const screenCheck = /\d{3,4}\s*px|반응형|브레이크포인트|뷰포트|E2E|브라우저\s*(?:에뮬|테스트)|화면\s*크기/iu;
 
 const clip = (text, head, tail = 0) => {
   const value = String(text ?? '');
   if (value.length <= head + tail) return value;
   return value.slice(0, head) + `\n… (${value.length - head - tail}자 생략) …\n` + (tail ? value.slice(-tail) : '');
 };
+// How much of a file a result holds: less once the model's context has overflowed (run.window).
+const readRoom = run => run.window ? 6000 : 36000;
+const fileActions = new Set(['read', 'batch']);
 const isBinary = buffer => buffer.subarray(0, 8000).includes(0);
 
 /** Resolve a path of the work folder; throws for paths outside it, through links or into secrets. */
@@ -215,6 +285,8 @@ export async function workPath(root, name) {
 async function* walk(root, dir, depth, maxDepth) {
   let entries;
   try { entries = await readdir(dir, {withFileTypes: true}); } catch { return; }
+  // A Python virtual environment, whatever its folder is called, is installed packages, not the project.
+  if (depth > 0 && entries.some(entry => entry.name === 'pyvenv.cfg' && entry.isFile())) return;
   entries.sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name));
   for (const entry of entries) {
     if (secretPart.test(entry.name)) continue;
@@ -227,23 +299,87 @@ async function* walk(root, dir, depth, maxDepth) {
   }
 }
 
+// Runs fn over items with at most `width` at a time, keeping their order.
+async function inParallel(items, width, fn) {
+  const results = new Array(items.length);
+  let next = 0;
+  await Promise.all(Array.from({length: Math.min(width, items.length)}, async () => {
+    while (next < items.length) { const index = next++; results[index] = await fn(items[index], index); }
+  }));
+  return results;
+}
+
+// The files of git ls-files (tracked and untracked, without what .gitignore leaves out), relative to dir; null
+// outside a Git repository or without git.
+function gitFiles(dir) {
+  return new Promise(resolve => {
+    let child;
+    try {
+      child = spawn('git', ['-c', 'core.quotePath=false', 'ls-files', '-co', '--exclude-standard', '-z', '--', '.'],
+        {cwd: dir, env: commandEnvironment(), windowsHide: true, stdio: ['ignore', 'pipe', 'ignore']});
+    } catch { resolve(null); return; }
+    const chunks = [];
+    let size = 0;
+    const timer = setTimeout(() => child.kill(), 8000);
+    child.stdout.on('data', chunk => { size += chunk.length; if (size < 64 * 1024 * 1024) chunks.push(chunk); });
+    child.on('error', () => { clearTimeout(timer); resolve(null); });
+    child.on('close', code => {
+      clearTimeout(timer);
+      resolve(code === 0 ? Buffer.concat(chunks).toString('utf8').split('\0').filter(Boolean) : null);
+    });
+  });
+}
+
+/** The project's files under folder `full` (paths relative to root, with /): Git's list in a repository, so ignored
+ * files stay out; otherwise a walk that skips dependency and build folders. */
+async function projectFiles(root, full, limit = 20000) {
+  const listed = await gitFiles(full);
+  if (listed) {
+    const names = [];
+    // Virtual environments Git does not ignore (a folder with pyvenv.cfg) stay out too.
+    const venvs = listed.filter(name => name === 'pyvenv.cfg' || name.endsWith('/pyvenv.cfg')).map(name => name.slice(0, -'pyvenv.cfg'.length));
+    for (const name of listed) {
+      const parts = name.split('/');
+      if (parts.some(part => secretPart.test(part)) || parts.slice(0, -1).some(part => skipDirs.has(part))) continue;
+      if (venvs.some(folder => folder && name.startsWith(folder))) continue;
+      const relative = path.relative(root, path.join(full, name)).split(path.sep).join('/');
+      if (relative.startsWith('..')) continue;
+      names.push(relative);
+      if (names.length >= limit) break;
+    }
+    return names;
+  }
+  const names = [];
+  for await (const item of walk(root, full, 0, 12)) {
+    if (item.dir) continue;
+    names.push(path.relative(root, item.full).split(path.sep).join('/'));
+    if (names.length >= limit) break;
+  }
+  return names;
+}
+
 async function listFolder(root, input) {
   const {full, name} = await workPath(root, input.path || '.');
   const maxDepth = Math.min(5, Math.max(1, Number(input.depth) || 2));
-  const lines = [];
+  const items = [];
+  let more = false;
   for await (const item of walk(root, full, 0, maxDepth)) {
-    if (lines.length >= 400) { lines.push('… (400개까지 표시)'); break; }
-    const relative = path.relative(full, item.full).split(path.sep).join('/');
-    if (item.dir) lines.push('  '.repeat(item.depth) + relative.split('/').at(-1) + '/' + (item.skipped ? ' (생략)' : ''));
-    else {
-      const size = await stat(item.full).then(info => info.size).catch(() => 0);
-      lines.push('  '.repeat(item.depth) + relative.split('/').at(-1) + ` (${size < 1024 ? size + 'B' : Math.round(size / 1024) + 'KB'})`);
-    }
+    if (items.length >= 400) { more = true; break; }
+    items.push(item);
   }
+  const sizes = await inParallel(items, 32, item => item.dir ? 0 : stat(item.full).then(info => info.size).catch(() => 0));
+  const lines = items.map((item, index) => {
+    const base = path.basename(item.full), size = sizes[index];
+    return '  '.repeat(item.depth) + (item.dir ? base + '/' + (item.skipped ? ' (생략)' : '')
+      : base + ` (${size < 1024 ? size + 'B' : Math.round(size / 1024) + 'KB'})`);
+  });
+  if (more) lines.push('… (400개까지 표시)');
   return `${name}/\n` + (lines.join('\n') || '(비어 있음)');
 }
 
-async function readText(root, input) {
+// One page of a text file with line numbers. A page ends at a line, within `budget` characters, and says where the
+// rest starts, so the model never gets a file cut in the middle.
+async function readText(root, input, budget = 36000) {
   const {full, name} = await workPath(root, input.path);
   const info = await stat(full).catch(() => null);
   if (!info) throw new Error('파일이 없습니다: ' + name);
@@ -252,15 +388,77 @@ async function readText(root, input) {
   const buffer = await readFile(full);
   if (isBinary(buffer)) return `${name}: 바이너리 파일 (${info.size}B)`;
   const lines = buffer.toString('utf8').split(/\r?\n/u);
-  const start = Math.max(1, Number(input.start) || 1);
-  const end = Math.min(lines.length, Number(input.end) || start + 599);
+  if (lines.length > 1 && lines.at(-1) === '') lines.pop();
+  const start = Math.min(Math.max(1, Math.floor(Number(input.start) || 1)), Math.max(1, lines.length));
+  const asked = Math.floor(Number(input.end)) || 0;
+  const end = Math.min(lines.length, asked >= start ? asked : start + 1999);
   const width = String(end).length;
-  let body = '';
+  let body = '', last = start - 1;
   for (let line = start; line <= end; line++) {
-    body += String(line).padStart(width) + '| ' + lines[line - 1] + '\n';
-    if (body.length > 60000) { body += `… (${line}줄까지 표시, start/end로 나머지를 읽으세요)\n`; break; }
+    const text = String(line).padStart(width) + '| ' + (lines[line - 1].length > 2000 ? lines[line - 1].slice(0, 2000) + ' …(줄이 길어 생략)' : lines[line - 1]) + '\n';
+    if (body && body.length + text.length > budget) break;
+    body += text;
+    last = line;
   }
-  return `${name} (${lines.length}줄${start > 1 || end < lines.length ? `, ${start}-${end}줄` : ''})\n${body}`;
+  const whole = start === 1 && last === lines.length;
+  const more = last < lines.length ? `… (${last}줄까지 표시. 나머지는 {"action":"read","path":"${name}","start":${last + 1}}로 읽으세요)\n` : '';
+  return `${name} (${lines.length}줄${whole ? '' : `, ${start}-${last}줄`})\n${body}${more}`;
+}
+
+// The test of a source file, or the source of a test, when the project has exactly one.
+async function relatedFile(root, name) {
+  const base = path.posix.basename(name), ext = path.posix.extname(base);
+  if (!ext || !/^\.(?:[cm]?[jt]sx?|py|go|rb|java|kt|cs|php|rs|vue|svelte)$/u.test(ext)) return null;
+  const stem = base.slice(0, -ext.length);
+  const testStem = /^(?:test_(.+)|(.+?)(?:[._-](?:test|spec)|_test|Tests?))$/u.exec(stem);
+  const wanted = testStem ? new Set([(testStem[1] ?? testStem[2]) + ext]) :
+    new Set([`${stem}.test${ext}`, `${stem}.spec${ext}`, `${stem}_test${ext}`, `test_${stem}${ext}`, `${stem}Test${ext}`, `${stem}Tests${ext}`]);
+  const found = (await projectFiles(root, root, 20000)).filter(file => file !== name && wanted.has(path.posix.basename(file)));
+  if (found.length === 1) return found[0];
+  // Several candidates: the one nearest in the folder tree, if only one shares the most folders.
+  const shared = file => { const a = file.split('/'), b = name.split('/'); let n = 0; while (n < a.length - 1 && a[n] === b[n]) n++; return n; };
+  const best = Math.max(...found.map(shared));
+  const nearest = found.filter(file => shared(file) === best);
+  return nearest.length === 1 ? nearest[0] : null;
+}
+
+// The files a task names ("src/app.js", or "app.js" when only one file has that name) with their tests, and the
+// project's small manifest (package.json and the like), read before the first step: the model would spend its first steps on them.
+async function filesForTask(root, text, budget) {
+  const named = [];
+  const tokens = [...new Set(String(text ?? '').match(/[\w@.\-/\\]*[\w@\-][\w@.\-/\\]*\.[A-Za-z][A-Za-z0-9]{0,7}\b/gu) ?? [])].slice(0, 30);
+  let all = null;
+  for (const token of tokens) {
+    if (named.length >= 6) break;
+    const target = await workPath(root, token).catch(() => null);
+    const info = target && await lstat(target.full).catch(() => null);
+    if (info?.isFile()) { named.push(target.name); continue; }
+    if (/[/\\]/u.test(token)) continue;
+    all ??= await projectFiles(root, root, 20000).catch(() => []);
+    const same = all.filter(file => path.posix.basename(file) === token);
+    if (same.length === 1) named.push(same[0]);
+  }
+  // With each named file, its test (or the source of a named test).
+  for (const name of [...named]) {
+    const other = await relatedFile(root, name).catch(() => null);
+    if (other && !named.includes(other)) named.splice(named.indexOf(name) + 1, 0, other);
+  }
+  for (const manifest of ['package.json', 'pyproject.toml', 'requirements.txt', 'go.mod', 'Cargo.toml', 'composer.json']) {
+    if (named.filter(name => !name.includes('/')).length >= 8) break;
+    const info = await lstat(path.join(root, manifest)).catch(() => null);
+    if (info?.isFile() && info.size <= 4000) named.push(manifest);
+  }
+  const parts = [], read = [];
+  let left = budget;
+  for (const name of [...new Set(named)]) {
+    if (left < 1500) break;
+    const body = await readText(root, {path: name}, left).catch(() => null);
+    if (!body || /^.+: 바이너리 파일/u.test(body)) continue;
+    parts.push('### ' + body);
+    read.push(name);
+    left -= body.length;
+  }
+  return {read, text: parts.join('\n')};
 }
 
 function globTest(glob) {
@@ -277,24 +475,34 @@ async function searchFolder(root, input) {
   try { pattern = new RegExp(input.pattern, input.case ? 'u' : 'iu'); }
   catch { pattern = new RegExp(String(input.pattern).replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'), 'iu'); }
   const {full} = await workPath(root, input.path || '.');
+  // A quick test of the whole file first (lines as lines: m), then line by line only in files that match.
+  const anywhere = new RegExp(pattern.source, pattern.flags + 'm');
   const matches = globTest(input.glob);
+  const names = (await projectFiles(root, full, 50000)).filter(name => matches(name));
   const found = [];
   let files = 0;
-  for await (const item of walk(root, full, 0, 12)) {
-    if (item.dir || found.length >= 150 || files >= 6000) continue;
-    const name = path.relative(root, item.full).split(path.sep).join('/');
-    if (!matches(name)) continue;
-    files++;
-    const info = await stat(item.full).catch(() => null);
-    if (!info || info.size > 1024 * 1024) continue;
-    if (pattern.test(name)) found.push(`${name}: (파일 이름)`);
-    const buffer = await readFile(item.full).catch(() => null);
-    if (!buffer || isBinary(buffer)) continue;
-    const lines = buffer.toString('utf8').split(/\r?\n/u);
-    for (let index = 0; index < lines.length && found.length < 150; index++)
-      if (pattern.test(lines[index])) found.push(`${name}:${index + 1}: ${lines[index].trim().slice(0, 220)}`);
+  // Files are read 32 at a time; matches keep the files' order.
+  for (let at = 0; at < names.length && found.length < 150; at += 256) {
+    const chunk = names.slice(at, at + 256);
+    const hits = await inParallel(chunk, 32, async name => {
+      const lines = [];
+      if (pattern.test(name)) lines.push(`${name}: (파일 이름)`);
+      // Links are not followed (they may point outside the work folder); files over 1MB are skipped.
+      const info = await lstat(path.join(root, name)).catch(() => null);
+      if (!info?.isFile() || info.size > 1024 * 1024) return lines;
+      const buffer = await readFile(path.join(root, name)).catch(() => null);
+      if (!buffer || isBinary(buffer)) return lines;
+      const text = buffer.toString('utf8').replace(/\r\n/gu, '\n');
+      if (!anywhere.test(text)) return lines;
+      const all = text.split('\n');
+      for (let index = 0; index < all.length && lines.length < 150; index++)
+        if (pattern.test(all[index])) lines.push(`${name}:${index + 1}: ${all[index].trim().slice(0, 220)}`);
+      return lines;
+    });
+    files += chunk.length;
+    for (const lines of hits) for (const line of lines) if (found.length < 150) found.push(line);
   }
-  return found.length ? found.join('\n') + (found.length >= 150 ? '\n… (150개까지 표시)' : '') : `"${input.pattern}"와 맞는 곳이 없습니다 (${files}개 파일 검색).`;
+  return found.length ? found.join('\n') + (found.length >= 150 ? '\n… (150개까지 표시, path나 glob으로 좁히세요)' : '') : `"${input.pattern}"와 맞는 곳이 없습니다 (${files}개 파일 검색).`;
 }
 
 const fileHash = buffer => buffer ? createHash('sha256').update(buffer).digest('hex') : null;
@@ -305,8 +513,13 @@ async function writeText(root, run, name, content) {
   if (Buffer.byteLength(content) > 2 * 1024 * 1024) throw new Error('2MB가 넘는 내용은 저장하지 않습니다.');
   const before = await readFile(target.full).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
   if (before && isBinary(before)) throw new Error('바이너리 파일은 바꾸지 않습니다: ' + target.name);
-  // Keep the file's line endings.
-  const text = before && before.includes('\r\n') ? content.replace(/\r?\n/gu, '\r\n') : content;
+  // Keep the line endings and byte order mark the file had before this run (models write text without either, and
+  // may write CRLF into an LF file); a file with mixed line endings keeps what the model wrote.
+  run.formats ??= {};
+  if (!Object.hasOwn(run.formats, target.name)) run.formats[target.name] = before ? textFormat(before.toString('utf8')) : null;
+  const format = run.formats[target.name];
+  const ended = format?.eol === 'crlf' ? content.replace(/\r?\n/gu, '\r\n') : format?.eol === 'lf' ? content.replace(/\r\n/gu, '\n') : content;
+  const text = format?.bom && !ended.startsWith('﻿') ? '﻿' + ended : ended;
   await run.keep?.(target.name, before);
   await mkdir(path.dirname(target.full), {recursive: true});
   const temporary = target.full + '.' + randomUUID().slice(0, 8) + '.snc-tmp';
@@ -318,6 +531,98 @@ async function writeText(root, run, name, content) {
   track(run, target.name, before ? 'modified' : 'added');
   const lines = text.split(/\r?\n/u).length;
   return {name: target.name, before, lines};
+}
+
+/**
+ * What a change did to a text file's format that a line diff does not show: a byte order mark removed or added, and
+ * line endings mixed or switched (a CRLF file that now has LF lines, or the reverse). [] when the format is kept.
+ */
+export function formatDrift(before, after) {
+  if (typeof before !== 'string' || typeof after !== 'string' || !before || !after) return [];
+  const issues = [];
+  const was = textFormat(before), now = textFormat(after);
+  if (was.bom && !now.bom) issues.push('파일 앞의 BOM(UTF-8 서명)이 사라졌습니다');
+  if (!was.bom && now.bom) issues.push('파일 앞에 BOM이 새로 생겼습니다');
+  if (was.eol === 'crlf' && now.lf) issues.push(`줄바꿈이 CRLF인 파일에 LF 줄바꿈 ${now.lf}곳이 생겼습니다 (원래대로 CRLF)`);
+  if (was.eol === 'lf' && now.crlf) issues.push(`줄바꿈이 LF인 파일에 CRLF 줄바꿈 ${now.crlf}곳이 생겼습니다 (원래대로 LF)`);
+  return issues;
+}
+
+/** A text's byte order mark and line endings: eol 'crlf' or 'lf' when all its line breaks are alike, else null. */
+function textFormat(text) {
+  const crlf = (text.match(/\r\n/gu) ?? []).length, lf = (text.match(/(?<!\r)\n/gu) ?? []).length;
+  return {bom: text.startsWith('﻿'), crlf, lf, eol: crlf && !lf ? 'crlf' : lf && !crlf ? 'lf' : null};
+}
+
+// A command's result for the reviewer (the latest four) and, for test/check/build commands, the last exit code of each,
+// so a check that ended failing and was not run again successfully is known when the work is reported.
+// The project check a command runs, as a key ("npm test", "npm run verify", "node --test", "pytest", "make test"), or
+// null for any other command (reading, listing, writing files): paths and file arguments never make a command a check,
+// and the same check run on one file or on all shares its key, so a later passing run clears an earlier failure.
+const checkRunners = new Set(['npm', 'pnpm', 'yarn', 'bun']);
+const checkTools = new Set(['pytest', 'jest', 'vitest', 'mocha', 'tsc', 'eslint', 'ruff', 'mypy', 'playwright']);
+const checkTargets = new Set(['make', 'cargo', 'go', 'gradle', 'gradlew', 'mvn', 'deno']);
+const checkWord = /^(?:test|tests|check|checks|verify|lint|build|typecheck|e2e|ci)(?:[:_-][\w:-]*)?$/iu;
+export function checkKey(command) {
+  const plain = String(command ?? '').replace(/^\s*\/bin\/(?:ba)?sh\s+-l?c\s+(["'])(.*)\1\s*$/su, '$2')
+    .replace(/^(?:\s*cd\s+(?:"[^"]*"|'[^']*'|\S+)\s*&&\s*)+/u, '').replace(/^(?:\s*[A-Z_][A-Z0-9_]*=\S*\s+)+/u, '').trim();
+  const words = plain.split(/[\s;&|]+/u).filter(Boolean);
+  const program = (words[0] ?? '').split('/').at(-1);
+  const rest = words.slice(1).filter(word => !word.startsWith('-') && !word.includes('/') && !/\.\w+$/u.test(word));
+  if (checkRunners.has(program)) {
+    if (rest[0] === 'run' && checkWord.test(rest[1] ?? '')) return `${program} run ${rest[1]}`;
+    return checkWord.test(rest[0] ?? '') ? `${program} ${rest[0]}` : null;
+  }
+  if (program === 'npx') return checkTools.has(rest[0]) ? `npx ${rest[0]}` : null;
+  if (program === 'node') return words.includes('--test') ? 'node --test' : null;
+  if (/^python\d?(?:\.\d+)?$/u.test(program)) return words[1] === '-m' && /^(?:pytest|unittest)$/u.test(words[2] ?? '') ? `python -m ${words[2]}` : null;
+  if (checkTools.has(program)) return program;
+  if (checkTargets.has(program)) return checkWord.test(rest[0] ?? '') ? `${program} ${rest[0]}` : null;
+  return program === 'e2e' ? 'e2e' : null;
+}
+export function noteCheck(run, command, code, output) {
+  run.lastChecks = [...(run.lastChecks ?? []), {command, code, output: clip(output, 1500, 2500)}].slice(-4);
+  const key = checkKey(command);
+  if (!key) return;
+  run.exits ??= {};
+  // The project's tests run through different commands (npm test runs node --test, pytest or jest): a passing test run
+  // settles earlier failing ones; lint, build and other checks stay apart.
+  const tests = name => /(?:^|\s)(?:test|tests|--test|jest|vitest|mocha|pytest|unittest)$/u.test(name);
+  if (code === 0 && tests(key)) for (const name of Object.keys(run.exits)) if (tests(name)) delete run.exits[name];
+  delete run.exits[key];
+  run.exits[key] = {command: String(command).slice(0, 200), code: code ?? null};
+  for (const old of Object.keys(run.exits).slice(0, -30)) delete run.exits[old];
+}
+/** An answer that opens with a progress remark ("…확인했습니다. 결과를 정리해 드리겠습니다.") instead of its conclusion. */
+export function opensWithPreamble(summary) {
+  // Only the first sentence counts: "모든 테스트가 통과했습니다. 정리하겠습니다." already leads with its conclusion.
+  const line = String(summary ?? '').split('\n').filter(text => !/^\s*#/u.test(text)).map(text => text.trim()).find(Boolean) ?? '';
+  const lead = line.match(/^.*?(?:[.!?。](?=\s|$)|:$|$)/u)[0].trim();
+  return !lead.startsWith('**') && (/(?:정리|요약|설명|말씀)해 드(?:리겠습니다|립니다)|(?:정리|요약)(?:하겠습니다|합니다)[.:]?$|다음과 같습니다[.:]?$/u.test(lead) ||
+    /^.{0,60}(?:확인|살펴|분석|검토|조사)(?:했습니다|해 봤습니다|하였습니다)\.?$/u.test(lead) || /^(?:실행 )?결과(?:는)?\s*[:：]?$/u.test(lead));
+}
+
+/** Checks whose last run failed, when the answer's first sentence does not say so: [{command, code}]. */
+export function unreportedFailures(run, summary) {
+  const failed = Object.values(run.exits ?? {}).filter(item => item.code !== 0);
+  if (!failed.length) return [];
+  const lead = String(summary ?? '').split('\n').filter(line => !/^\s*#/u.test(line)).map(line => line.replace(/[*_`>|-]+/gu, ' ').trim()).find(Boolean) ?? '';
+  return /실패|오류|에러|비정상|안 됩니다|통과하지 못|깨집니다|깨졌|fail|error|(?:종료 코드|exit code)\s*[1-9]/iu.test(lead) ? [] : failed;
+}
+
+const driftLead ='\n\n주의 · 파일 형식이 바뀌었습니다 (줄 비교에는 보이지 않음):\n';
+
+/** Paths in `git status --porcelain=v1 -z` output: each changed or untracked file (a rename's new and old path). */
+export function statusPaths(output) {
+  const parts = String(output ?? '').split('\0');
+  const names = [];
+  for (let index = 0; index < parts.length; index++) {
+    const entry = parts[index];
+    if (entry.length < 4) continue;
+    names.push(entry.slice(3));
+    if (/^[RC]/u.test(entry)) names.push(parts[++index]);
+  }
+  return names.filter(Boolean);
 }
 
 function track(run, name, kind) {
@@ -386,7 +691,7 @@ async function editText(root, run, input) {
 // Codex's patch format (*** Begin Patch … *** End Patch): add, update (with @@ hunks, optional move) and delete
 // files in one action. Every hunk is checked first; nothing is written unless all of them apply.
 export function parsePatch(text) {
-  const lines = String(text ?? '').replace(/\r\n/gu, '\n').split('\n');
+  const lines = repairPatch(text).split('\n');
   const begin = lines.findIndex(line => line.trim() === '*** Begin Patch');
   if (begin < 0) throw new Error('패치는 *** Begin Patch로 시작해야 합니다.');
   const files = [];
@@ -572,6 +877,30 @@ export function scriptPolicy(script, trusted) {
   return lines.every(line => readOnlyLine(line.replace(/^\$\s+/u, ''))) ? {allowed: true} : {allowed: false, approval: true};
 }
 
+// How long a Codex turn may run: to the end of its time, less a reserve for wrapping up when the user set a budget
+// (15% of it, at most 5 minutes). Codex is stopped there and asked, in the same thread, to finish what is in progress,
+// test it and report; that turn gets the rest and a minute more.
+export function turnTimeout({total, used, budget, wrapped}) {
+  const reserve = budget && !wrapped ? Math.min(5 * 60000, total * 0.15) : 0;
+  return Math.max(30_000, total - reserve - used + (wrapped ? 60_000 : 0));
+}
+
+// Removes the folders `depth` levels below dir that were last changed before `before` (ms).
+async function pruneFolders(dir, depth, before) {
+  for (const entry of await readdir(dir, {withFileTypes: true}).catch(() => [])) {
+    if (!entry.isDirectory()) continue;
+    const full = path.join(dir, entry.name);
+    if (depth > 1) { await pruneFolders(full, depth - 1, before); continue; }
+    if ((await stat(full)).mtimeMs < before) await rm(full, {recursive: true, force: true});
+  }
+}
+
+// A path Codex names (absolute, or relative to the work folder) as a work-folder name; null outside it.
+function relativeTo(root, name) {
+  const relative = path.relative(root, path.resolve(root, String(name ?? '')));
+  return relative && !relative.startsWith('..') && !path.isAbsolute(relative) ? relative.split(path.sep).join('/') : null;
+}
+
 // The whole process group, even when the shell itself already exited (a command left running with &).
 function killTree(child) {
   if (!child.pid) return;
@@ -638,6 +967,8 @@ export function runProcess(file, args, {cwd, env, timeout, signal, shell = false
     const started = Date.now();
     let all = '', head = '', tail = '', total = 0, overflow = false, timedOut = false, settled = false;
     const child = spawn(shell ? utf8Shell(file) : file, args, {cwd, env, shell, windowsHide: true, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe']});
+    // The agent's commands, tests and builds run below normal priority, so the PC stays responsive meanwhile.
+    gentle(child);
     const take = text => {
       if (!text) return;
       total += text.length;
@@ -718,6 +1049,7 @@ export function staticServer(root, folder) {
 /** A command left running (a dev server): its first output is returned once it settles or says it is ready. */
 async function startService(run, command, cwd, env) {
   const child = spawn(utf8Shell(command), [], {cwd, env, shell: true, windowsHide: true, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe']});
+  gentle(child);
   const service = {id: run.services.length + 1, command, child, output: ''};
   run.services.push(service);
   for (const stream of [child.stdout, child.stderr]) {
@@ -751,6 +1083,53 @@ export function removes(diff, changes = [], allowed = 0) {
 }
 
 /** A unified-style diff body: changed lines with - and +, two unchanged lines of context around them, … between. */
+// The line numbers of after that before does not have (each line of before used once): the lines a change added.
+export function addedLines(before, after) {
+  const left = new Map();
+  for (const line of String(before ?? '').split(/\r?\n/u)) left.set(line.trim(), (left.get(line.trim()) ?? 0) + 1);
+  const added = new Set();
+  String(after ?? '').split(/\r?\n/u).forEach((line, index) => {
+    const count = left.get(line.trim()) ?? 0;
+    if (count) left.set(line.trim(), count - 1); else added.add(index + 1);
+  });
+  return added;
+}
+
+// A program on PATH (with Windows' executable extensions), without running it.
+async function onPath(name) {
+  const extensions = process.platform === 'win32' ? ['.exe', '.cmd', '.bat'] : [''];
+  for (const folder of String(process.env.PATH ?? '').split(path.delimiter).filter(Boolean))
+    for (const extension of extensions)
+      if (await stat(path.join(folder, name + extension)).then(info => info.isFile(), () => false)) return true;
+  return false;
+}
+
+// A Python project's own test command: pytest when the project is set up for it and it is installed, unittest
+// discovery when its tests are unittest tests (run from the folder, so the package imports), otherwise none.
+export async function pythonTest(root, files) {
+  files ??= await projectFiles(root, root, 5000).catch(() => []);
+  const tests = files.filter(name => /(?:^|\/)(?:test_[^/]*|[^/]*_test)\.py$/u.test(name)).slice(0, 20);
+  if (!tests.length) return null;
+  const python = process.platform === 'win32' ? 'python' : 'python3';
+  if (!await onPath(python)) return null;
+  const pyproject = await readFile(path.join(root, 'pyproject.toml'), 'utf8').catch(() => '');
+  const configured = files.some(name => /(?:^|\/)(?:conftest\.py|pytest\.ini)$/u.test(name)) || /\[tool\.pytest/u.test(pyproject);
+  const bodies = await Promise.all(tests.map(name => readFile(path.join(root, name), 'utf8').catch(() => '')));
+  if (bodies.every(body => /\bunittest\b/u.test(body))) return `${python} -m unittest discover -q`;
+  if (configured || bodies.some(body => /\bpytest\b/u.test(body))) {
+    const found = await runProcess(python, ['-c', 'import pytest'], {cwd: root, timeout: 15_000}).catch(() => ({code: 1}));
+    if (found.code === 0) return `${python} -m pytest -q`;
+  }
+  return null;
+}
+
+// The files a write, edit or patch action changes (as given; resolved against the work folder later).
+function actionTargets(action) {
+  if (['write', 'edit'].includes(action.action) && typeof action.path === 'string') return [action.path];
+  if (action.action === 'patch') { try { return parsePatch(action.patch).filter(file => file.kind !== 'delete').map(file => file.path); } catch { return []; } }
+  return [];
+}
+
 export function lineDiff(before, after, context = 2) {
   const rows = [];
   for (const group of compareLines(before, after).groups ?? []) {
@@ -802,9 +1181,11 @@ export function createWorkAgent({directory, account = () => '', browser, browser
   }
 
   function visible(run, stored = false) {
-    const {controller, connection, approvals, live, keep, notes, servers, services, ...rest} = run;
+    const {controller, connection, approvals, live, keep, notes, servers, services, child, settled, integrations, trustedConnections, preexisting, ...rest} = run;
     const steps = rest.steps.map(step => ({...step, output: stored ? clip(step.output, 2500, 1500) : clip(step.output, 6000, 2000)}));
-    return stored ? {...rest, steps} : {...rest, steps, live: live ?? ''};
+    if (stored) return {...rest, steps};
+    // A run counts as finished once its record (with what 되돌리기 needs) is saved.
+    return {...rest, steps, live: live ?? '', ...(rest.status !== 'RUNNING' && !settled ? {status: 'RUNNING'} : {})};
   }
 
   // The address of the folder served last (serve): E2E tests open pages by relative path against it.
@@ -813,7 +1194,8 @@ export function createWorkAgent({directory, account = () => '', browser, browser
   // The project's own test command, run once more when the work is reported done (as a careful engineer would).
   async function projectTest(root) {
     const scripts = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8').catch(() => '{}') || '{}')?.scripts ?? {};
-    return typeof scripts.test === 'string' && !/no test specified/u.test(scripts.test) ? 'npm test' : null;
+    if (typeof scripts.test === 'string' && !/no test specified/u.test(scripts.test)) return 'npm test';
+    return pythonTest(root);
   }
 
   async function ensureBrowser() {
@@ -904,11 +1286,29 @@ export function createWorkAgent({directory, account = () => '', browser, browser
           run[key].map((item, index) => `${item.done ? '[x]' : '[ ]'} ${index}. ${item.title}`).join('\n');
       }
       case 'batch': {
-        const parts = await Promise.all(action.items.map(item => act(run, root, item).then(text => text, error => '실패: ' + error.message)));
-        return action.items.map((item, index) => `### ${describe(item)}\n${clip(parts[index], 20000)}`).join('\n\n');
+        // The files share the room one result has, each ending at a whole line.
+        const share = Math.max(3000, Math.floor(readRoom(run) / action.items.length));
+        const parts = await Promise.all(action.items.map(item => (item.action === 'read' ? readText(root, item, share) : act(run, root, item))
+          .then(text => text, error => '실패: ' + error.message)));
+        return action.items.map((item, index) => `### ${describe(item)}\n${item.action === 'read' ? parts[index] : clip(parts[index], share)}`).join('\n\n');
       }
       case 'list': return listFolder(root, action);
-      case 'read': return readText(root, action);
+      case 'read': {
+        const room = readRoom(run);
+        const text = await readText(root, action, room);
+        // A source file comes with its test (and a test with its source) the first time, when both fit: the model
+        // would read it next.
+        const name = /^(.+?) \(\d+줄\)\n/u.exec(text)?.[1];
+        run.related ??= new Set();
+        if (!name || run.related.has(name)) return text;
+        run.related.add(name);
+        const other = await relatedFile(root, name).catch(() => null);
+        if (!other || run.related.has(other)) return text;
+        const extra = await readText(root, {path: other}, room - text.length).catch(() => '');
+        if (!/^.+? \(\d+줄\)\n/u.test(extra) || text.length + extra.length > room) return text + `\n관련 파일: ${other} (필요하면 읽으세요)`;
+        run.related.add(other);
+        return text + '\n### 관련 파일 (함께 읽음) · ' + extra;
+      }
       case 'search': return searchFolder(root, action);
       case 'write': {
         if (!action.path) throw new Error('저장할 경로(path)를 지정하세요.');
@@ -946,7 +1346,7 @@ export function createWorkAgent({directory, account = () => '', browser, browser
           const extra = words.filter((word, index) => (config < 0 || (index !== config && index !== config + 1)) && word !== inline && !/^--(?:reporter|workers)(?:=|$)/u.test(word));
           const chosen = inline?.slice(9) ?? (config >= 0 ? words[config + 1] : undefined);
           const result = await e2e(run, root, {extra, ...(chosen ? {config: chosen} : {})});
-          run.lastChecks = [...(run.lastChecks ?? []), {command: action.command, code: result.code, output: clip(result.output, 1500, 2500)}].slice(-4);
+          noteCheck(run, action.command, result.code, result.output);
           return `(앱에 포함된 Playwright로 작업 브라우저에서 실행) 종료 코드 ${result.code ?? '없음'}${result.timedOut ? ' (시간 초과)' : ''} · ${result.seconds}초\n${result.output || '(출력 없음)'}`;
         }
         const entry = /playwright|snc-e2e|e2e/iu.test(action.command) ? await ensureBrowser().catch(() => null) : null;
@@ -954,12 +1354,12 @@ export function createWorkAgent({directory, account = () => '', browser, browser
         const result = await runProcess(action.command, [], {cwd, shell: true, signal: run.controller.signal,
           timeout: Math.min(900, Math.max(5, Number(action.timeout) || 180)) * 1000,
           env: commandEnvironment(entry ? {SNC_BROWSER_CDP: entry.endpoint, ...baseAddress(run)} : {}), onOutput: text => { run.live = text; }});
-        run.lastChecks = [...(run.lastChecks ?? []), {command: action.command, code: result.code, output: clip(result.output, 1500, 2500)}].slice(-4);
+        noteCheck(run, action.command, result.code, result.output);
         return `종료 코드 ${result.code ?? '없음'}${result.timedOut ? ' (시간 초과로 중단)' : ''}${result.error ? ' · ' + result.error : ''} · ${result.seconds}초\n${result.output || '(출력 없음)'}`;
       }
       case 'e2e': {
         const result = await e2e(run, root, action);
-        run.lastChecks = [...(run.lastChecks ?? []), {command: 'e2e ' + (action.spec ?? ''), code: result.code, output: clip(result.output, 1500, 2500)}].slice(-4);
+        noteCheck(run, 'e2e ' + (action.spec ?? ''), result.code, result.output);
         return `Playwright 종료 코드 ${result.code ?? '없음'}${result.timedOut ? ' (시간 초과)' : ''} · ${result.seconds}초\n${result.output || '(출력 없음)'}`;
       }
       case 'browser': return browserTask(run, action.task ?? '');
@@ -978,6 +1378,27 @@ export function createWorkAgent({directory, account = () => '', browser, browser
         if (action.stop) { killTree(service.child); return `#${service.id} 중지했습니다.`; }
         return `#${service.id} ${service.command} · ${service.child.exitCode === null ? '실행 중' : '종료 코드 ' + service.child.exitCode}\n${service.output.slice(-6000) || '(출력 없음)'}`;
       }
+      // The user's API/MCP connections (설정 › 연결), as in chat: lookups run at once, a call that may change data waits
+      // for the user's approval.
+      case 'connections': {
+        if (!run.integrations) throw new Error('이 실행에서는 외부 연결을 쓸 수 없습니다.');
+        const list = await run.integrations.list();
+        if (!list.length) return '등록되어 사용 중인 외부 연결이 없습니다 (설정 › 연결).';
+        return list.map(item => `- ${item.name}: ${item.protocol.toUpperCase()}${item.method ? ' ' + item.method : ''}${item.tool ? ' 도구 ' + item.tool : ''} · ${item.mode === 'auto' ? '자동(요청을 말로 전달)' : '수동(args로 파라미터 지정)'} · ${item.url}${item.params.length ? ' · 파라미터: ' + item.params.join(', ') : ''}${item.writes ? ' · 데이터를 바꿀 수 있어 승인 필요' : ''}`).join('\n');
+      }
+      case 'connection': {
+        if (!run.integrations) throw new Error('이 실행에서는 외부 연결을 쓸 수 없습니다.');
+        const name = String(action.name ?? '').trim();
+        if (!name) throw new Error('연결 이름을 지정하세요 (connections로 목록 확인).');
+        if (await run.integrations.writes(name) && !run.trustedConnections?.has(name)) {
+          const decision = await waitApproval(run, {kind: 'connection', command: `${name}: ${String(action.request ?? '').slice(0, 300)}${action.args ? ' ' + JSON.stringify(action.args).slice(0, 300) : ''}`});
+          run.phase = 'ACTING';
+          if (decision === 'always') (run.trustedConnections ??= new Set()).add(name);
+          if (decision === 'deny') throw new Error('사용자가 이 연결 호출을 허용하지 않았습니다.');
+        }
+        const result = await run.integrations.call({name, request: action.request ?? run.goal, args: action.args}, run.controller.signal);
+        return `${result.ok ? '성공' : '실패'}${result.status ? ' · HTTP ' + result.status : ''} · ${result.name ?? name}\n${result.text ?? ''}${result.truncated ? '\n(일부만 표시)' : ''}`;
+      }
       default: throw new Error('알 수 없는 동작입니다.');
     }
   }
@@ -986,10 +1407,50 @@ export function createWorkAgent({directory, account = () => '', browser, browser
     const result = await runProcess('git', ['status', '--short', '--branch'], {cwd: root, timeout: 8000, env: commandEnvironment()}).catch(() => null);
     return result?.code === 0 ? result.output.trim() : null;
   }
-  async function gitDiff(root) {
-    const result = await runProcess('git', ['diff', '--stat', 'HEAD'], {cwd: root, timeout: 8000, env: commandEnvironment()}).catch(() => null);
-    const patch = await runProcess('git', ['diff', 'HEAD'], {cwd: root, timeout: 8000, env: commandEnvironment()}).catch(() => null);
-    return result?.code === 0 ? clip(result.output + '\n' + (patch?.output ?? ''), 9000, 0) : '';
+  // The user's own uncommitted work when the run starts (changed and untracked files, as they were), so the run's
+  // review sees only what the run did and a change the run makes to them shows against the user's version.
+  // A repository without a commit yet has nothing to tell the user's work from the project, so none is kept.
+  async function userChanges(root) {
+    const kept = new Map();
+    const head = await runProcess('git', ['rev-parse', '--verify', '-q', 'HEAD'], {cwd: root, timeout: 8000, env: commandEnvironment()}).catch(() => null);
+    if (head?.code !== 0) return kept;
+    const result = await runProcess('git', ['status', '--porcelain=v1', '-z', '--untracked-files=all'], {cwd: root, timeout: 8000, env: commandEnvironment()}).catch(() => null);
+    if (result?.code !== 0) return kept;
+    let total = 0;
+    for (const name of statusPaths(result.output).slice(0, 300)) {
+      const info = await stat(path.join(root, name)).catch(() => null);
+      const small = info?.isFile() && info.size <= 1024 * 1024 && total + info.size <= 16 * 1024 * 1024;
+      if (small) total += info.size;
+      kept.set(name, {exists: Boolean(info?.isFile()), content: small ? await readFile(path.join(root, name)).catch(() => null) : null});
+    }
+    return kept;
+  }
+  // The user's earlier changes this run changed since it started: [{name, before, after}] (texts; null when unknown).
+  async function touchedUserChanges(run, root) {
+    const touched = [];
+    for (const [name, kept] of run.preexisting ?? []) {
+      const now = await readFile(path.join(root, name)).catch(() => null);
+      if (kept.content ? now && Buffer.compare(now, kept.content) === 0 : !kept.exists ? !now : true) continue;
+      touched.push({name, before: kept.content?.toString('utf8') ?? (kept.exists ? null : ''), after: now?.toString('utf8') ?? ''});
+    }
+    return touched;
+  }
+  // The user's earlier work this run took away: a file of theirs deleted, or lines they had added (against the last
+  // commit) no longer there. Changing their file around those lines is the task's business and is not reported.
+  async function undoneUserChanges(run, root) {
+    const undone = [];
+    for (const item of await touchedUserChanges(run, root)) {
+      if (item.before === null) continue;
+      const exists = await stat(path.join(root, item.name)).then(info => info.isFile(), () => false);
+      if (!exists) { if (item.before !== '' || run.preexisting.get(item.name)?.exists) undone.push({...item, lost: ['(파일이 삭제됨)']}); continue; }
+      const committed = await runProcess('git', ['show', 'HEAD:' + item.name], {cwd: root, timeout: 8000, env: commandEnvironment()}).catch(() => null);
+      const head = committed?.code === 0 ? committed.output : '';
+      const lines = item.before.split(/\r?\n/u);
+      const now = new Set(item.after.split(/\r?\n/u).map(line => line.trim()));
+      const lost = [...addedLines(head, item.before)].map(number => lines[number - 1]).filter(line => line?.trim() && !now.has(line.trim()));
+      if (lost.length) undone.push({...item, lost});
+    }
+    return undone;
   }
 
   // Without Git, the change of each file this run touched, from the copy kept before its first change (lines removed
@@ -997,17 +1458,33 @@ export function createWorkAgent({directory, account = () => '', browser, browser
   // Without Git, the change of each file this run touched as a real line diff against the copy kept before its first
   // change (with two lines of context), so a reviewer sees exactly what was added and taken out, repeated lines included.
   // What the reviewer reads: Git's diff plus the new files Git does not track yet, or the backup diff without Git.
+  // The user's uncommitted work from before the run is left out: a file they had changed shows only what the run
+  // changed on top of their version, and the others are listed as theirs, so a reviewer never asks to undo them.
   async function workDiff(run, root) {
     if (!run.git) return backupDiff(run, root);
-    const tracked = await gitDiff(root);
+    const theirs = run.preexisting ?? new Map();
+    const listed = await runProcess('git', ['diff', '--name-only', '-z', 'HEAD'], {cwd: root, timeout: 8000, env: commandEnvironment()}).catch(() => null);
+    const own = String(listed?.output ?? '').split('\0').filter(name => name && !theirs.has(name));
+    let tracked = '';
+    if (own.length) {
+      const args = ['--literal-pathspecs', 'diff'];
+      const stat_ = await runProcess('git', [...args, '--stat', 'HEAD', '--', ...own], {cwd: root, timeout: 8000, env: commandEnvironment()}).catch(() => null);
+      const patch = await runProcess('git', [...args, 'HEAD', '--', ...own], {cwd: root, timeout: 8000, env: commandEnvironment()}).catch(() => null);
+      tracked = stat_?.code === 0 ? (stat_.output + '\n' + (patch?.output ?? '')).trim() : '';
+    }
     const untracked = await runProcess('git', ['ls-files', '--others', '--exclude-standard'], {cwd: root, timeout: 8000, env: commandEnvironment()}).catch(() => null);
-    const fresh = new Set(String(untracked?.output ?? '').split('\n').map(line => line.trim()).filter(Boolean));
+    const fresh = new Set(String(untracked?.output ?? '').split('\n').map(line => line.trim()).filter(name => name && !theirs.has(name)));
     const added = [];
     for (const change of run.changes.filter(item => item.kind === 'added' && fresh.has(item.path)).slice(0, 8)) {
       const text = await readFile(path.join(root, change.path), 'utf8').catch(() => null);
       if (text !== null) added.push(`--- /dev/null\n+++ ${change.path} (새 파일)\n` + lineDiff('', text));
     }
-    return clip([tracked, ...added].filter(Boolean).join('\n\n'), 16000, 0);
+    const touched = await touchedUserChanges(run, root);
+    const onTheirs = touched.map(item => `--- ${item.name} (작업 전 사용자 변경본)\n+++ ${item.name} (지금)\n` +
+      (item.before === null ? '(비교할 수 없는 큰 파일)' : lineDiff(item.before, item.after)));
+    const untouched = [...theirs.keys()].filter(name => !touched.some(item => item.name === name));
+    const note = untouched.length ? `USER'S EARLIER CHANGES (작업 전부터 있던 사용자 변경, 이번 작업 아님 — 그대로 둬야 함): ${untouched.slice(0, 20).join(', ')}` : '';
+    return clip([note, tracked, ...added, ...onTheirs].filter(Boolean).join('\n\n'), 16000, 0);
   }
 
   async function backupDiff(run, root) {
@@ -1028,6 +1505,44 @@ export function createWorkAgent({directory, account = () => '', browser, browser
   // correctness and edge cases, whether the tests really ran and pass, regressions (checks, tests or behaviour taken
   // out), leftovers (TODO, stubs) and quality. Unverified counts as not done. A review that cannot be read is asked
   // again and never counts as a pass.
+  // Code a change copies from elsewhere in the project (or repeats among the changed files), as a note for the agent.
+  // befores: each changed file's text before the change (null for a new file); only the lines the change added count.
+  async function copiedIn(run, root, befores, {once = true, lead} = {}) {
+    const changed = [];
+    for (const [name, before] of befores) {
+      if (!isSource(name)) continue;
+      const after = await readFile(path.join(root, name), 'utf8').catch(() => null);
+      if (after !== null) changed.push({path: name, added: before === null ? null : addedLines(before, after)});
+    }
+    if (!changed.length) return '';
+    const files = await projectFiles(root, root, 20000).catch(() => []);
+    run.copies ??= new Set();
+    const found = (await copiedCode(root, files, changed).catch(() => [])).filter(item => {
+      if (!once) return true;
+      const key = [item.file, item.other].sort().join('|');
+      if (run.copies.has(key)) return false;
+      run.copies.add(key);
+      return true;
+    });
+    return copiedNote(found, lead);
+  }
+
+  // A format change a line diff does not show (BOM, line endings), told with the step's result at once.
+  async function driftNote(root, befores) {
+    const lines = [];
+    for (const [name, before] of befores) {
+      const after = await readFile(path.join(root, name), 'utf8').catch(() => null);
+      for (const issue of formatDrift(before, after)) lines.push(`- ${name}: ${issue}`);
+    }
+    return lines.length ? driftLead + lines.join('\n') : '';
+  }
+
+  // The text a changed file had before this run first changed it (from its backup), or null for a file it created.
+  async function originalText(run, name) {
+    if (!run.backups[name]) return null;
+    return readFile(path.join(directory, 'backups', run.id, createHash('sha256').update(name).digest('hex')), 'utf8').catch(() => null);
+  }
+
   async function review(run, root, model, action, diff) {
     const checks = (run.lastChecks ?? []).map(check => `$ ${check.command}\n종료 코드 ${check.code}\n${check.output}`).join('\n\n');
     const criteria = (run.plan ?? []).map((step, index) => `${index}. ${step.done ? '[x]' : '[ ]'} ${step.title}`).join('\n');
@@ -1039,6 +1554,8 @@ export function createWorkAgent({directory, account = () => '', browser, browser
       '4. Regressions: validation, error handling or behaviour removed or weakened without being asked; unrelated changes.',
       '5. Completeness: no TODO, placeholder, stub or half-finished file; docs or config updated where the change needs it.',
       '6. Quality: the project\'s conventions; no obvious security, data-loss or performance problem.',
+      '7. Reuse: new code that copies logic the project already has (an existing helper not imported, the same code now in several places) instead of using or extracting one shared function.',
+      '8. The user\'s own uncommitted changes from before the work (USER\'S EARLIER CHANGES, and the "작업 전 사용자 변경본" side of a diff) are not part of the work: never ask to revert, restore or clean them up; a change the work made to them is a problem only when the goal did not ask for it.',
       'Unverified means not met. Report concrete, actionable problems with where they are (file:line or command) and how to fix them.',
       'Answer with one JSON object only: {"met":true|false,"criteria":[{"index":0,"met":true|false,"evidence":"Korean: the proof, or what is missing"}],"issues":[{"severity":"high|medium|low","where":"file:line or command","problem":"Korean","fix":"Korean"}],"missing":"Korean summary of what must still be done (empty when met)"}.',
       'met is true only when every criterion is met and no high or medium issue remains.'].join('\n');
@@ -1066,7 +1583,7 @@ export function createWorkAgent({directory, account = () => '', browser, browser
       if (reply.error) await new Promise(resolve => setTimeout(resolve, Math.min(60_000, retryDelay * (attempt + 1))));
       else messages = [...messages, {role: 'assistant', content: clip(text, 2000)}, {role: 'user', content: 'Return only the JSON object described, with met, criteria, issues and missing.'}];
     }
-    return {met: false, missing: '검토 결과를 받지 못했습니다. 남은 확인(테스트 실행과 기준별 근거)을 마친 뒤 다시 완료하세요.'};
+    return {met: false, unread: true, missing: '검토 결과를 받지 못했습니다. 남은 확인(테스트 실행과 기준별 근거)을 마친 뒤 다시 완료하세요.'};
   }
 
   // A script from an answer, run as given in the work folder (no model): approval as for the agent's commands, its
@@ -1114,7 +1631,666 @@ export function createWorkAgent({directory, account = () => '', browser, browser
       run.live = '';
       run.finished = Date.now();
       await persist(run).catch(() => {});
+      run.settled = true;
     }
+  }
+
+  // What both engines start from: the work folder and its Git state, the project's instructions for agents, the
+  // files the task names, the code there is to reuse, the project's test command and this session's earlier work.
+  async function workContext(run) {
+    const root = await folderOf(run.sessionId);
+    if (!root) throw new Error('먼저 작업 폴더를 선택하세요. (프롬프트의 폴더 버튼)');
+    run.folder = root;
+    const git = await gitState(root);
+    run.git = Boolean(git);
+    if (git) run.preexisting = await userChanges(root);
+    const top =await listFolder(root, {path: '.', depth: levelProfile(run.level).context}).catch(() => '');
+    // The project's own instructions for agents, as Codex (AGENTS.md) and Claude Code (CLAUDE.md) read them.
+    const guides = [];
+    for (const name of ['AGENTS.md', 'CLAUDE.md', '.snc/instructions.md', '.github/copilot-instructions.md', 'CONTRIBUTING.md']) {
+      const text = await readFile(path.join(root, name), 'utf8').catch(() => null);
+      if (text?.trim()) guides.push({name, text: `--- ${name} ---\n${clip(text.trim(), 5000)}`});
+      if (guides.map(guide => guide.text).join('').length > 8000) break;
+    }
+    // Files the task names and the project's manifest come with the task, so the first steps need not read them.
+    const preread = await filesForTask(root, run.goal + '\n' + (run.context ?? ''), run.level <= 10 ? 12000 : 24000).catch(() => ({read: [], text: ''}));
+    // What the project already has to reuse: its exported functions (shared folders and files near the task first).
+    const helpers = await projectFiles(root, root, 20000)
+      .then(files => helperIndex(root, files, {near: preread.read, budget: run.level <= 10 ? 1500 : 3000})).catch(() => '');
+    const testCommand = await projectTest(root).catch(() => null);
+    const earlier = (await history_(run.sessionId)).filter(item => item.id !== run.id).slice(-3)
+      .map(item => `- ${item.mode === 'goal' ? '목표' : '작업'}: ${clip(item.goal, 200)} → ${item.status}/${item.result ?? ''}: ${clip(item.summary ?? item.error ?? '', 600)}`);
+    return {root, git, top, guides, preread, helpers, testCommand, earlier};
+  }
+
+  // The task as both engines get it: the request, its context, the project's instructions, the test command and the
+  // reusable code (and for the work agent, the folder, Git state and files already read).
+  function taskIntro(run, work, {engine = 'snc'} = {}) {
+    const {root, git, top, guides, preread, helpers, testCommand, earlier} = work;
+    // Codex reads AGENTS.md itself.
+    const own = guides.filter(guide => engine !== 'codex' || guide.name !== 'AGENTS.md').map(guide => guide.text);
+    return [`${run.mode === 'goal' ? 'GOAL' : 'TASK'}: ${run.goal}`,
+      run.context ? 'CONTEXT (the session\'s work target; follow it):\n' + clip(run.context, 4000) : '',
+      earlier.length ? 'EARLIER IN THIS SESSION:\n' + earlier.join('\n') : '',
+      own.length ? 'PROJECT INSTRUCTIONS (follow them):\n' + own.join('\n\n') : '',
+      ...(engine === 'codex' ? [] : [`WORK FOLDER: ${root}`]),
+      testCommand ? `PROJECT TEST COMMAND (verify with it; it runs once more when you finish): ${testCommand}` : '',
+      ...(engine === 'codex' ? [] : [git ? 'GIT STATUS:\n' + clip(git, 1500) : 'Not a Git repository.', 'FILES:\n' + clip(top, run.level <= 10 ? 3000 : 6000)]),
+      run.preexisting?.size ? `USER'S EARLIER CHANGES (uncommitted before you started; the user's work — keep them as they are unless the task asks):\n${[...run.preexisting.keys()].slice(0, 30).join('\n')}` : '',
+      helpers ? 'REUSABLE CODE IN THIS PROJECT (exported functions; import and use them instead of writing the same logic again):\n' + helpers : '',
+      engine !== 'codex' && preread.text ? 'FILES ALREADY READ FOR YOU (their current content; do not read them again):\n' + preread.text : '',
+      timeNote(run)].filter(Boolean).join('\n\n');
+  }
+
+  // ── Time: a budget the user gave, and the estimate made before the work ──
+  // The minutes the work may take: the user's budget, else its level's limit.
+  const minutesFor = run => run.budget ?? levelProfile(run.level).minutes;
+  const usedMinutes = run => (Date.now() - run.started) / 60000;
+  // The budget (and the estimate, when there is one) as the task states it.
+  function timeNote(run) {
+    if (!run.budget) return '';
+    const over = run.estimate && run.estimate.low > run.budget;
+    return `TIME BUDGET: ${run.budget} minutes in all, final checks included. Plan the work to finish and verify within it: the essential parts first, nothing beyond the request. When the time is nearly up you are told to wrap up; then finish what is in progress, run the tests and report what is done and what is left.` +
+      (over ? `\nESTIMATE: about ${run.estimate.minutes} minutes, more than the budget. Do the parts in this order and leave the rest for later, saying so: ${run.estimate.parts.map(part => part.title).join(' → ')}` : '');
+  }
+
+  // How long this engine has taken per step, and how far the estimates were off, from this account's recent runs
+  // (seconds per step 20 and no correction until there are some).
+  async function pace(engine) {
+    const done = (await history()).filter(item => item.status === 'COMPLETED' && item.finished && (item.engine ?? 'snc') === engine && item.mode !== 'estimate').slice(-30);
+    const median = values => { const sorted = values.filter(Number.isFinite).sort((a, b) => a - b); return sorted.length ? sorted[Math.floor(sorted.length / 2)] : null; };
+    const actions = item => (item.steps ?? []).filter(step => !['note', 'say', 'plan', 'done', 'ask'].includes(step.action)).length;
+    const perStep = median(done.filter(item => actions(item) >= 3).map(item => (item.finished - item.started) / 1000 / actions(item)));
+    const off = median(done.filter(item => item.estimate?.minutes).map(item => (item.finished - item.started) / 60000 / item.estimate.minutes));
+    return {seconds: Math.min(120, Math.max(5, perStep ?? 20)), factor: Math.min(3, Math.max(0.5, off ?? 1)), runs: done.length};
+  }
+
+  // The estimate: the model splits the work into parts and counts the agent's actions for each (reads, edits, commands,
+  // test runs and fix rounds); the minutes come from that count and this engine's measured pace, corrected by how far
+  // earlier estimates were off. It also says what a developer would need by hand, for comparison.
+  async function estimateWork(run, model, intro, engine) {
+    run.phase = 'PLANNING';
+    const reply = await model.agent({signal: run.controller.signal, onText: () => {}, messages: [
+      {role: 'system', content: 'You estimate a software task for an autonomous coding agent before it starts. Split the work into 2 to 8 parts in the order they should be done (most important first). For each part count the agent\'s actions: one action is one file read or search, one edit or new file, or one command or test run; include exploring the code it needs, writing tests, running them and one round of fixes where failures are likely. Also say how many hours a senior developer would need by hand, and the main risks. Base it on the files and code shown, not on generic numbers. Answer with one JSON object only: {"parts":[{"title":"Korean","steps":4}],"human_hours":2,"risks":["Korean"]}.'},
+      {role: 'user', content: intro}]}).catch(() => null);
+    let value = null;
+    for (const candidate of objects(String(reply?.content ?? '').replace(/<think>[\s\S]*?<\/think>/giu, ''))) {
+      try { const parsed = JSON.parse(candidate); if (Array.isArray(parsed?.parts) && parsed.parts.length) { value = parsed; break; } } catch {}
+    }
+    if (!value) return null;
+    const parts = value.parts.slice(0, 8).map(part => ({title: String(part?.title ?? '').slice(0, 160) || '작업', steps: Math.min(60, Math.max(1, Math.round(Number(part?.steps) || 3)))}));
+    const speed = await pace(engine);
+    const steps = parts.reduce((sum, part) => sum + part.steps, 0);
+    // The final checks: the project's tests once more, and for larger work an independent review.
+    const checks = 30 + (run.level > 10 || run.mode === 'goal' ? 60 : 0);
+    const minutes = Math.max(1, Math.round((steps * speed.seconds + checks) / 60 * speed.factor));
+    run.estimate = {minutes, low: Math.max(1, Math.round(minutes * 0.7)), high: Math.ceil(minutes * 1.6), steps, parts,
+      seconds: Math.round(speed.seconds), factor: Math.round(speed.factor * 100) / 100, runs: speed.runs,
+      ...(Number(value.human_hours) > 0 ? {humanHours: Math.round(Number(value.human_hours) * 10) / 10} : {}),
+      risks: (Array.isArray(value.risks) ? value.risks : []).slice(0, 5).map(item => String(item).slice(0, 200))};
+    const {low, high, humanHours, risks} = run.estimate;
+    const over = run.budget && low > run.budget;
+    // Shown with the work's information (not as a step): the headline and how it was made.
+    Object.assign(run.estimate, {over: Boolean(over), label: `예상 시간 · 약 ${minutes}분 (${low}–${high}분)` + (run.budget ? over ? ` · 정한 시간 ${run.budget}분보다 김` : ` · 정한 시간 ${run.budget}분 안` : ''),
+      detail: [...parts.map((part, index) => `${index + 1}. ${part.title} · 약 ${Math.max(1, Math.round(part.steps * speed.seconds * speed.factor / 60))}분 (${part.steps}단계)`),
+        '', `근거: ${steps}단계 × 단계당 ${Math.round(speed.seconds)}초${speed.factor !== 1 ? ` × 보정 ${run.estimate.factor} (지난 예상과 실제의 차이)` : ''} + 최종 확인 ${checks}초` + (speed.runs ? ` · 최근 작업 ${speed.runs}개 기준` : ' · 기록이 쌓이면 이 PC의 실제 속도로 보정'),
+        ...(humanHours ? [`사람 개발자 기준: 약 ${humanHours}시간`] : []),
+        ...(over ? [`정한 시간 ${run.budget}분 안에는 다 못 할 수 있습니다: 위 순서대로 중요한 것부터 하고, 남는 일은 완료 보고에 적습니다.`] : []),
+        ...(risks.length ? ['', '위험:', ...risks.map(item => '- ' + item)] : [])].join('\n')});
+    return run.estimate;
+  }
+
+  // Whether an estimate is made before the work: asked for (/예상), a time budget to plan to, or asked by the caller
+  // (the app asks for goals and feature-sized work and larger; a focused change finishes in about the time an
+  // estimate takes).
+  const wantsEstimate = run => run.mode === 'estimate' || Boolean(run.budget) || Boolean(run.estimateWanted);
+
+  // Most of the budget used: what the agent is told (both engines), the step that shows it, and the report when the
+  // time ran out.
+  const wrapUpNote = run => `TIME: ${Math.round(usedMinutes(run))} of ${run.budget} minutes used. Stop adding scope now: finish what is in progress, make sure it builds and the project's tests pass, then finish and report what is done and what is left.`;
+  const wrapUpStep = (run, step) => ({step, action: 'note', label: `시간 마무리 · ${Math.round(usedMinutes(run))}/${run.budget}분`, ok: true, started: Date.now(),
+    output: '정한 시간이 거의 다 되어, 진행 중인 일을 마무리하고 테스트로 확인한 뒤 끝냅니다.'});
+  const outOfTime = run => run.budget
+    ? `정한 시간(${run.budget}분)이 지나 작업을 멈췄습니다. 지금까지의 변경은 작업 폴더에 남아 있습니다. 남은 일은 같은 지시를 다시 보내 이어서 하세요.`
+    : `작업 시간 한도(${minutesFor(run)}분)에 도달했습니다. 지금까지의 변경은 작업 폴더에 남아 있습니다. 이어서 진행하려면 같은 지시를 다시 보내세요.`;
+
+  // /예상: the estimate is the answer; nothing is changed.
+  function estimateAnswer(run) {
+    const estimate = run.estimate;
+    run.result = 'info';
+    run.status = 'COMPLETED';
+    if (!estimate) { run.summary = '예상 시간을 만들지 못했습니다. AI API 연결을 확인하고 다시 요청하세요.'; return; }
+    run.summary = [`**예상 개발 시간: 약 ${estimate.minutes}분 (${estimate.low}–${estimate.high}분)**`,
+      ...estimate.parts.map((part, index) => `${index + 1}. ${part.title} · ${part.steps}단계`),
+      ...(estimate.humanHours ? [`- 사람 개발자 기준: 약 ${estimate.humanHours}시간`] : []),
+      `- 근거: 에이전트 ${estimate.steps}단계 × 단계당 ${estimate.seconds}초${estimate.factor !== 1 ? ` × 보정 ${estimate.factor}` : ''} + 최종 확인`,
+      ...(run.budget ? [`- 정한 시간 ${run.budget}분: ${estimate.low > run.budget ? '부족할 수 있습니다. 중요한 것부터 하고 나머지는 남깁니다.' : '안에 끝낼 수 있습니다.'}`] : []),
+      ...(estimate.risks.length ? ['', '위험:', ...estimate.risks.map(item => '- ' + item)] : []),
+      '', '이대로 진행하려면 같은 지시를 /예상 없이 보내세요' + (run.budget ? '' : ' (시간을 정하려면 /시간 30분처럼 앞에 붙이세요)') + '.'].join('\n');
+  }
+
+  // A goal (or long task) starts from its success criteria: checkable statements the work and the reviewer are held to.
+  async function planCriteria(run, model, intro) {
+    run.phase = 'PLANNING';
+    const reply = await model.agent({signal: run.controller.signal, onText: () => {}, messages: [
+      {role: 'system', content: 'List the success criteria of the goal: 3 to 7 short, checkable Korean statements (what must exist or pass, and how it is verified). They come from what the request asks and are about its substance: what a senior expert in that domain would expect the result to get right (the real rules, edge cases and failure cases of the subject, and fit with the existing code and files), not generic sections. A 업무, 직원 or 프로젝트 in CONTEXT adds a criterion only when the request\'s own work needs it (screen sizes only for a screen that is built, external failures only where an external call exists), never extra deliverables. Answer with one JSON object: {"criteria":["..."]}.'},
+      {role: 'user', content: intro}]}).catch(() => null);
+    for (const candidate of objects(String(reply?.content ?? '').replace(/<think>[\s\S]*?<\/think>/giu, ''))) {
+      try {
+        const value = JSON.parse(candidate);
+        const criteria = (value.criteria ?? value.steps ?? []).map(item => String(typeof item === 'object' ? item.title ?? item.text ?? JSON.stringify(item) : item).slice(0, 200)).filter(Boolean).slice(0, 10);
+        // A request for documents only is held to its documents: criteria that need a built screen checked at
+        // breakpoints or in E2E come from the 업무's general list, not from the request, so they go.
+        const kept = documentsOnly(run.goal) ? criteria.filter(item => !screenCheck.test(item)) : criteria;
+        if (kept.length) { run.plan = kept.map(title => ({title, done: false})); run.criteria = true; break; }
+      } catch {}
+    }
+    if (run.plan.length) run.steps.push({step: run.steps.length ? run.steps.at(-1).step : 0, action: 'plan', label: '성공 기준 정리 · ' + run.plan.length + '개', ok: true, started: Date.now(),
+      output: run.plan.map((item, index) => `${index}. ${item.title}`).join('\n')});
+  }
+
+  // One action, as both engines do it (the work agent's own, and Codex's calls of the app's tools): the result
+  // becomes the step's output, a command or test that ended with a non-zero exit code a failed step, and added code
+  // that copies code from elsewhere gets a note where.
+  async function perform(run, root, action, entry) {
+    run.phase = 'ACTING';
+    let output;
+    // The changed files' text before a write, edit or patch, to tell afterwards which lines it added.
+    const befores = new Map();
+    for (const name of actionTargets(action)) {
+      const target = await workPath(root, name).catch(() => null);
+      if (target) befores.set(target.name, await readFile(target.full, 'utf8').catch(() => null));
+    }
+    // A command or test that ended with a non-zero exit code counts as a failed step.
+    try { output = String(await act(run, root, action)); entry.ok = !/^(?:\(앱에 포함된 Playwright[^)]*\) |Playwright )?종료 코드 (?!0 )/u.test(output); }
+    catch (error) { output = '실패: ' + error.message; entry.ok = false; }
+    // Added code that already exists elsewhere: the agent is told where, to import or extract it instead.
+    if (entry.ok && befores.size) {
+      const note = await copiedIn(run, root, befores).catch(() => '');
+      if (note) output += '\n\n' + note;
+      output += await driftNote(root, befores);
+    }
+    entry.output = output;
+    entry.seconds = Math.round((Date.now() - entry.started) / 100) / 10;
+    run.live = '';
+    return output;
+  }
+
+  // Before a finished task counts as done (both engines): after changes the project's tests once more, code the run
+  // added that copies logic from elsewhere (once), and by size and risk an independent review. Returns what the
+  // engineer must still do, or '' when the work is done. gate: {finals, reviews, step, limit}, counted across calls.
+  async function doneGate(run, root, model, action, entry, gate) {
+    const {limit} = gate;
+    // Past the time budget only the project's tests still run: no reuse round and no review.
+    const step = run.budget && usedMinutes(run) > run.budget ? Infinity : gate.step;
+    // After changes, the project's tests must still pass before the work counts as done.
+    const command = action.action === 'done' && action.result !== 'fail' && run.changes.length && gate.finals < 6 && gate.step < limit.steps ? await projectTest(root) : null;
+    if (command) {
+      gate.finals++;
+      run.phase = 'VERIFYING';
+      const result = await runProcess(command, [], {cwd: root, shell: true, signal: run.controller.signal, timeout: 300_000,
+        env: commandEnvironment(), onOutput: text => { run.live = text; }});
+      const output = `종료 코드 ${result.code ?? '없음'}${result.timedOut ? ' (시간 초과)' : ''} · ${result.seconds}초\n${result.output || '(출력 없음)'}`;
+      noteCheck(run, command, result.code, result.output);
+      if (result.code !== 0) {
+        entry.label = '최종 확인 · ' + command + ' 실패';
+        entry.output = output;
+        entry.ok = false;
+        return `FINAL CHECK: the project's tests fail after your change (${command}). Fix the cause; keep the existing tests (do not delete or rewrite them).\n` + clip(output, 6000, 2000);
+      }
+      run.steps.splice(run.steps.indexOf(entry), 0, {step, action: 'run', label: '최종 확인 · ' + command, output, ok: true, started: Date.now(), seconds: result.seconds});
+    }
+    // Checks that need no model, before done counts (each sends the work back once): the user's own uncommitted
+    // changes from before the run still as they were unless the task names the file, and every changed text file
+    // still has its byte order mark and line endings.
+    if (action.action === 'done' && action.result !== 'fail' && !run.userChecked && run.preexisting?.size) {
+      run.userChecked = true;
+      const undone = await undoneUserChanges(run, root);
+      if (undone.length) {
+        entry.label = '사용자 변경 보존 · 확인 필요';
+        entry.ok = false;
+        entry.output = undone.map(item => `${item.name}: 작업 전 사용자가 바꿔 둔 내용이 사라졌습니다\n` + item.lost.slice(0, 12).map(line => '- ' + line).join('\n') +
+          (item.before ? '\n\n작업 전 사용자 변경본과의 차이:\n' + lineDiff(item.before, item.after) : '')).join('\n\n');
+        return 'USER CHANGES: work the user had made before you started (uncommitted, not yours) is gone from these files. Unless the task itself requires removing exactly that, put it back as it was (the diff shows the user\'s version as -; do not use git checkout/restore/stash, which would also drop the rest of their work), check, then done again. If the task does require it, keep it and say so in the summary.\n' + clip(entry.output, 6000, 0);
+      }
+    }
+    // The answer leads with its conclusion, not with a remark about the work ("확인했습니다. 정리해 드리겠습니다.").
+    if (action.action === 'done' && !run.leadChecked && opensWithPreamble(action.summary)) {
+      run.leadChecked = true;
+      entry.label = '답변 형식 · 결론 먼저';
+      entry.output = String(action.summary).split('\n').find(line => line.trim()) ?? '';
+      return 'ANSWER: your final answer opens with a remark about the work instead of its conclusion. Write it again with the same facts: first one **bold** sentence with the conclusion (for a value that cannot be confirmed here, say so in that sentence; for a failed check, the failure and its exit code), then the short bullets with the evidence. Then done again.';
+    }
+    // A check whose last run failed is reported as failed, first: the answer's first sentence says so.
+    if (action.action === 'done' && !run.claimsChecked) {
+      const failed = unreportedFailures(run, action.summary);
+      if (failed.length) {
+        run.claimsChecked = true;
+        entry.label = '결과 보고 검사 · 실패한 검사';
+        entry.ok = false;
+        entry.output = failed.map(item => `\`${item.command}\` → 종료 코드 ${item.code ?? '없음'}`).join('\n');
+        return 'RESULT CHECK: these checks ended with a non-zero exit code (a failure, whatever their output says) and were not run again successfully, but your answer does not lead with that. Start the answer with the failure and its exit code (e.g. "`npm run verify`는 실패했습니다 (종료 코드 3)"); never call a failed check passed. If a later run under another command shows it fixed, say that in the first sentence instead. Then done again with the corrected answer.\n' + entry.output;
+      }
+    }
+    if (action.action === 'done' && action.result !== 'fail' && !run.formatChecked && run.changes.length) {
+      run.formatChecked = true;
+      const drift = [];
+      for (const change of run.changes.filter(item => item.kind === 'modified').slice(0, 40)) {
+        const before = await originalText(run, change.path);
+        const after = await readFile(path.join(root, change.path), 'utf8').catch(() => null);
+        for (const issue of formatDrift(before, after)) drift.push(`${change.path}: ${issue}`);
+      }
+      if (drift.length) {
+        entry.label = '파일 형식 검사 · 보완 필요';
+        entry.ok = false;
+        entry.output = drift.join('\n');
+        return 'FORMAT CHECK: the change altered the file format, not only its text. Restore it so that only the requested text differs (write the bytes exactly, e.g. keep \\r\\n and the BOM), check the bytes again, then done again.\n' + entry.output;
+      }
+    }
+    // Before done counts: code this run added that still copies logic from elsewhere goes back once, to import
+    // or extract it (or to say in the summary why the copy is intended).
+    if (action.action === 'done' && action.result !== 'fail' && !run.copiesChecked && run.changes.length && step < limit.steps) {
+      run.copiesChecked = true;
+      const befores = new Map();
+      for (const change of run.changes) if (change.kind !== 'deleted') befores.set(change.path, await originalText(run, change.path));
+      const note = await copiedIn(run, root, befores, {once: false, lead: '중복 코드 검토: 이번 작업에서 추가한 코드가 프로젝트의 다른 곳과 같습니다.'}).catch(() => '');
+      if (note) {
+        entry.label = '중복 코드 검토 · 공통화 필요';
+        entry.output = note;
+        return 'REUSE CHECK: ' + note + '\nReuse or extract it (then run the tests again) and finish with done; if the copy is intended, finish with done and say why in the summary.';
+      }
+    }
+    const deep = deepWork(run), goal = run.mode === 'goal';
+    let checked =deep || (action.result === 'pass' && run.changes.length > 0 && gate.reviews < limit.reviews);
+    const diff = checked && action.action === 'done' ? await workDiff(run, root).catch(() => '') : '';
+    // A small task that only adds (nothing removed or deleted) and whose project tests passed is done without
+    // the extra review call, so simple work finishes fast; anything that takes something out is still reviewed.
+    // A short task is reviewed only when it took something out: a deleted file or more than a few lines (a
+    // one-line fix is checked by its own verification, not a second model).
+    if (checked && !deep && (smallAddition(diff, run.changes) || (run.level <= 10 && !removes(diff, run.changes, 5)))) checked = false;
+    // A focused task (up to level 25) that the agent itself verified after its last change — a command or test it
+    // ran passed, and so did the project's own tests — is done like Codex finishes: no second model reviews it.
+    if (checked && !deep && run.level <= 25 && verifiedAfterChange(run)) checked = false;
+    // Done again with nothing changed since a review that found it incomplete (the same diff and the same commands
+    // with the same results): another review would say the same, so the work ends there with what is still missing.
+    const reviewed = diff + '\n' + [...new Set((run.lastChecks ?? []).map(check => check.command + ' → ' + check.code))].sort().join('\n');
+    const unchanged = run.lastVerdict && !run.lastVerdict.met && !run.lastVerdict.unread && run.reviewedWork === reviewed;
+    if (checked && action.action === 'done' && gate.reviews < limit.reviews && step < limit.steps && !unchanged) {
+      run.phase = 'REVIEWING';
+      const verdict = await review(run, root, model, action, diff);
+      run.reviewedWork = reviewed;
+      gate.reviews++;
+      run.lastVerdict = verdict;
+      if (!verdict.met) {
+        entry.label = goal ? '목표 검토 · 아직 미달성' : deep ? '작업 검토 · 아직 미완료' : '변경 검토 · 보완 필요';
+        entry.output = verdict.missing || (goal ? '목표가 아직 충족되지 않았습니다.' : deep ? '작업이 아직 끝나지 않았습니다.' : '변경을 보완해야 합니다.');
+        return `REVIEWER: the ${goal ? 'goal is NOT met' : deep ? 'task is NOT complete' : 'change is NOT acceptable'} yet. Missing: ` + entry.output + '\nContinue working until it is fixed and verified, then done again.';
+      }
+      entry.label = goal ? '목표 달성 확인' : deep ? '작업 완료 확인' : '변경 검토 통과';
+      if (deep) run.plan = run.plan.map(item => ({...item, done: true}));
+    }
+    return '';
+  }
+
+  // The finished run's result and summary (out of reviews with the goal still not met: reported as not met).
+  function finish(run, action, entry) {
+    const summary = action.action === 'ask' ? action.question : action.summary;
+    run.result = action.action === 'ask' ? 'question' : ['pass', 'fail'].includes(action.result) ? action.result : 'info';
+    run.summary = String(summary ?? '').slice(0, 12000) || '(요약 없음)';
+    // Out of reviews with the goal still not met: reported as not met, with what is missing, never as a pass.
+    if (action.action === 'done' && deepWork(run) && run.lastVerdict && !run.lastVerdict.met && !/^(?:목표 달성|작업 완료) 확인/u.test(entry.label)) {
+      run.result = 'fail';
+      entry.label = run.mode === 'goal' ? '목표 검토 한도 · 미달성' : '작업 검토 한도 · 미완료';
+      run.summary += '\n\n**검토 결과 아직 남은 일**\n' + run.lastVerdict.missing;
+    }
+    // How long it took, against the estimate and the budget.
+    if (action.action === 'done' && (run.budget || run.estimate))
+      run.summary += '\n\n_' + [run.estimate ? `예상 약 ${run.estimate.minutes}분` : '', `실제 ${Math.max(1, Math.round(usedMinutes(run)))}분`, run.budget ? `정한 시간 ${run.budget}분` : ''].filter(Boolean).join(' · ') + '_';
+    entry.output = action.action === 'ask' ? '사용자 답변 대기' : '완료';
+    run.status = 'COMPLETED';
+  }
+
+  // ── The Codex engine ──
+  // Codex CLI does the task; its events become the run's steps (what it says, the commands it ran, the files it
+  // changed, its plan). The work folder's files are kept first, so every file Codex changes shows as a diff and the
+  // run can be undone. When Codex finishes, the same final checks as the work agent's (doneGate) decide whether it
+  // is done; what they find goes back to Codex in the same thread. Returns false when Codex cannot run here (the
+  // work agent then does the task, with a note why).
+  async function codexLoop(run, model) {
+    const descriptor = model.workEngine ?? {};
+    const fallback = reason => {
+      run.steps.push({step: 0, action: 'note', label: 'Codex 엔진을 쓸 수 없어 기본 엔진으로 진행', ok: false, started: Date.now(), output: reason});
+      return false;
+    };
+    const binary = await findCodex({resources: process.resourcesPath});
+    if (!binary) return fallback('Codex 실행 파일을 찾지 못했습니다. Codex CLI를 설치하거나 SNC_CODEX_BIN에 경로를 지정하세요.');
+    if (descriptor.wire_api !== 'responses') return fallback('Codex 엔진은 Responses API로만 동작합니다. 설정 › AI API 연동에서 wire_api를 responses로 바꾸세요.');
+    if (typeof model.forward !== 'function') return fallback('이 AI API 연결은 Codex 엔진을 지원하지 않습니다.');
+    run.engine = 'codex';
+    const work = await workContext(run);
+    const {root} = work;
+    let intro = taskIntro(run, work, {engine: 'codex'});
+    if (deepWork(run) && !run.plan.length) await planCriteria(run, model, intro);
+    if (wantsEstimate(run) && !run.estimate) {
+      await estimateWork(run, model, intro, 'codex');
+      intro = taskIntro(run, work, {engine: 'codex'});
+    }
+    if (run.controller.signal.aborted) { run.status = 'STOPPED'; return true; }
+    const home = path.join(directory, 'codex-home');
+    await mkdir(home, {recursive: true, mode: 0o700});
+    // Codex keeps each thread's record (sessions/YYYY/MM/DD); those older than two weeks are no longer resumed.
+    await pruneFolders(path.join(home, 'sessions'), 3, Date.now() - 14 * 86400000).catch(() => {});
+    const catalog = path.join(home, 'catalog.json');
+    await writeFile(catalog, JSON.stringify(await codexCatalog({model: descriptor.model})), {mode: 0o600});
+    await writeFile(path.join(home, 'config.toml'), codexConfig({model: descriptor.model, effort: descriptor.reasoningEffort, catalog,
+      developer: codexRules(run)}), {mode: 0o600});
+    const snapshot = await takeSnapshot(run, root);
+    const state = {n: 0, items: new Map(), pending: '', final: '', texts: new Map(), seen: new Map(), snapshot, root, usage: {input: 0, output: 0}};
+    const gateway = await startCodexGateway({forward: model.forward, mcp: mcpResponder(codexTools(run, root, state))});
+    run.steps.push({step: 0, action: 'note', label: 'Codex 엔진으로 진행', ok: true, started: Date.now(), output: `Codex CLI (${binary})가 작업하고, 끝나면 프로젝트 테스트·중복 코드·검토로 확인합니다.`});
+    try {
+      const criteria = run.plan?.length ? '\n\nSUCCESS CRITERIA (each must be met and verified):\n' + run.plan.map((item, index) => `${index}. ${item.title}`).join('\n') : '';
+      let prompt = intro + criteria, thread = null, wrapped = false;
+      const gate = {finals: 0, reviews: 0, step: 0, limit: {...levelProfile(run.level), steps: Infinity}};
+      for (let round = 0; ; round++) {
+        const limit = levelProfile(run.level);
+        const timeout = turnTimeout({total: minutesFor(run) * 60000, used: Date.now() - run.started, budget: run.budget, wrapped});
+        const turn = await codexTurn(run, {binary, home, root, gateway, prompt, thread, state, timeout});
+        thread = state.thread ?? thread;
+        await syncChanges(run, state);
+        if (run.controller.signal.aborted) { run.status = 'STOPPED'; return true; }
+        if (turn.timedOut) {
+          if (run.budget && !wrapped && thread) {
+            wrapped = true;
+            run.steps.push(wrapUpStep(run, ++state.n));
+            prompt = wrapUpNote(run);
+            state.final = '';
+            continue;
+          }
+          const entry = {step: ++state.n, action: 'done', label: '시간 한도', started: Date.now()};
+          run.steps.push(entry);
+          finish(run, {action: 'done', result: 'info', summary: (state.final ? state.final + '\n\n' : '') + outOfTime(run)}, entry);
+          return true;
+        }
+        if (turn.error && !state.final) throw new Error('Codex 작업이 실패했습니다: ' + turn.error);
+        // Messages the user sent while Codex worked are its next turn.
+        if (run.notes.length && thread) {
+          const said = run.notes.splice(0).join('\n');
+          run.steps.push({step: ++state.n, action: 'note', label: '추가 지시 · ' + said.replace(/\s+/gu, ' ').slice(0, 80), output: said, started: Date.now(), ok: true});
+          prompt = 'USER MESSAGE (follow it):\n' + said;
+          state.final = '';
+          continue;
+        }
+        const action = {action: 'done', result: run.changes.length ? 'pass' : 'info', summary: state.final || '(요약 없음)'};
+        const entry = {step: ++state.n, action: 'done', label: '완료', started: Date.now()};
+        run.steps.push(entry);
+        gate.limit = {...limit, steps: Infinity};
+        const late = usedMinutes(run) > minutesFor(run);
+        const again = late || round >= 8 || !thread ? '' : await doneGate(run, root, model, action, entry, gate);
+        if (again) {
+          prompt = again + '\n\nFix this in the work folder, verify it, then give your final answer again.';
+          state.final = '';
+          continue;
+        }
+        finish(run, action, entry);
+        return true;
+      }
+    } finally {
+      await gateway.close().catch(() => {});
+      await rm(snapshot.folder, {recursive: true, force: true}).catch(() => {});
+      if (state.usage.input || state.usage.output) run.usage = state.usage;
+    }
+  }
+
+  // The app's tools for Codex, served as an MCP server on the gateway: what Codex's sandbox cannot do (network, Git
+  // writes, processes that keep running) and what only the app has (the work browser with its Playwright, the user's
+  // API/MCP connections). Each call is the work agent's own action (perform), shown as the same step, with the same
+  // approvals.
+  function codexTools(run, root, state) {
+    const object = properties => ({type: 'object', properties});
+    const tools = [
+      {name: 'run_command', action: 'run', inputSchema: {...object({command: {type: 'string'}, timeout: {type: 'integer', description: 'seconds (default 180, at most 900)'}, background: {type: 'boolean'}}), required: ['command']},
+        description: 'Run a shell command in the work folder outside your sandbox, as the SNC work agent does: with network access (package installs, downloads), Git commands that write (git add, commit, branch, checkout, stash, pull, push without force) and dev servers or watchers that keep running (background: true; read them with background_output). Reading, building and testing run at once; other commands wait for the user\'s approval in the SNC app. Use your own shell for everything your sandbox allows.'},
+      {name: 'background_output', action: 'service', inputSchema: object({id: {type: 'integer'}, stop: {type: 'boolean'}}),
+        description: 'The latest output of a command started with run_command background: true, or stop it (stop: true).'},
+      {name: 'serve_folder', action: 'serve', inputSchema: object({path: {type: 'string', description: 'folder in the work folder, default .'}}),
+        description: 'Serve a folder of static files (HTML/JS/CSS) over http://127.0.0.1 for E2E tests or the work browser, offline; returns the URL. E2E tests then open pages by relative path (baseURL is set; never hard-code the port).'},
+      {name: 'e2e_test', action: 'e2e', inputSchema: object({spec: {type: 'string'}, grep: {type: 'string'}}),
+        description: 'Run Playwright E2E tests in the SNC work browser with the Playwright bundled in the app (no install, no network). Write tests that import {test, expect} from \'snc-e2e\', for example e2e/login.spec.js; a project with its own Playwright setup keeps it.'},
+      {name: 'browser_task', action: 'browser', inputSchema: {...object({task: {type: 'string', description: 'what to do or check, in Korean'}}), required: ['task']},
+        description: 'Have the SNC browser agent do or check something in the SNC work browser (open a page, go through a flow, read what is shown) and report back.'},
+      {name: 'list_connections', action: 'connections', inputSchema: object({}), annotations: {readOnlyHint: true},
+        description: 'The user\'s registered API and MCP connections (SNC 설정 › 연결): name, kind, parameters and whether a call may change data.'},
+      {name: 'call_connection', action: 'connection', inputSchema: {...object({name: {type: 'string'}, request: {type: 'string', description: 'what to look up or do, in Korean'}, args: {type: 'object', description: 'parameters of a manual connection'}}), required: ['name', 'request']},
+        description: 'Call one of the user\'s connections by name (list_connections first). An automatic connection plans the call from request; a manual one takes args. A call that may change data waits for the user\'s approval.'},
+    ];
+    const call = async (name, args) => {
+      const tool = tools.find(item => item.name === name);
+      const action = {...(args && typeof args === 'object' ? args : {}), action: tool.action};
+      if (action.action === 'run' && (typeof action.command !== 'string' || !action.command.trim())) throw new Error('command를 지정하세요.');
+      const entry = {step: ++state.n, action: action.action, label: describe(action), thought: said(state), started: Date.now(),
+        ...(action.action === 'run' ? {command: await withScript(root, action.command.slice(0, 20000))} : {})};
+      run.steps.push(entry);
+      const output = await perform(run, root, action, entry);
+      // A command outside the sandbox may change files (an install, a checkout, a formatter).
+      if (action.action === 'run') await syncChanges(run, state);
+      void persist(run);
+      if (entry.ok === false && /^실패: /u.test(output)) throw new Error(output.slice(4));
+      return clip(output, 20000, 4000);
+    };
+    return {tools: tools.map(({action, ...tool}) => tool), call};
+  }
+
+  // Codex's developer instructions: the same engineering rules as the work agent's, and how to report.
+  function codexRules(run) {
+    return ['You work for SNC Workspace. Write every message to the user in Korean.',
+      'Before each group of actions, say in one or two short Korean sentences what you found and what you do next.',
+      engineeringRules.depth, engineeringRules.conventions, engineeringRules.reuse, engineeringRules.verify,
+      '- Your sandbox has no network and cannot write .git. The SNC tools (MCP server snc) do what it cannot, like the SNC work agent: run_command (network, package installs, Git writes, dev servers in the background, with the user\'s approval where needed), serve_folder, e2e_test (Playwright in the SNC work browser, import from \'snc-e2e\'), browser_task, and the user\'s API/MCP connections (list_connections, call_connection). Prefer what is installed over downloading packages.',
+      engineeringRules.tests, engineeringRules.safety, engineeringRules.evidence, engineeringRules.role,
+      '- Final answer (Korean Markdown), like a senior engineer\'s chat reply: one **bold** sentence with the outcome, then 2–6 short bullets — the changed files as `path` with what changed (and the shared functions reused or extracted), how it was verified (the command and its numbers), and anything left or not verified. No title, no tables unless asked.',
+      run.mode === 'goal' ? 'This is a GOAL: work until every success criterion is met and verified; an independent reviewer checks it and sends you back if anything is missing.' : '',
+    ].filter(Boolean).join('\n');
+  }
+
+  // One Codex turn (a new thread, or the next turn of the same thread): its JSON events become steps as they come.
+  function codexTurn(run, {binary, home, root, gateway, prompt, thread, state, timeout}) {
+    // Codex numbers its items from the start in every turn.
+    state.items = new Map();
+    return new Promise(resolve => {
+      const args = ['exec', '--json', '--skip-git-repo-check', '-C', root,
+        '-c', `model_providers.snc.base_url=${JSON.stringify(gateway.url)}`,
+        '-c', `mcp_servers.snc.url=${JSON.stringify(gateway.url.replace(/\/v1$/u, '/mcp'))}`, ...(thread ? ['resume', thread] : []), '-'];
+      let child;
+      try {
+        child = spawn(binary, args, {cwd: root, windowsHide: true, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'],
+          env: {...commandEnvironment(), CODEX_HOME: home, SNC_CODEX_TOKEN: gateway.token}});
+      } catch (error) { resolve({error: error.message}); return; }
+      gentle(child);
+      run.child = child;
+      const stop = () => killTree(child);
+      run.controller.signal.addEventListener('abort', stop, {once: true});
+      let timedOut = false;
+      const timer = setTimeout(() => { timedOut = true; stop(); }, timeout);
+      let buffer = '', stderr = '', failure = null, queue = Promise.resolve();
+      const line = text => {
+        if (!text.trim()) return;
+        let event;
+        try { event = JSON.parse(text); } catch { return; }
+        queue = queue.then(() => codexEvent(run, event, state)).catch(() => {});
+      };
+      child.stdout.setEncoding('utf8');
+      child.stdout.on('data', chunk => {
+        buffer += chunk;
+        for (let index; (index = buffer.indexOf('\n')) >= 0;) { line(buffer.slice(0, index)); buffer = buffer.slice(index + 1); }
+      });
+      child.stderr.setEncoding('utf8');
+      child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-6000); });
+      child.on('error', error => { failure = error.message; });
+      child.on('close', async code => {
+        clearTimeout(timer);
+        run.controller.signal.removeEventListener('abort', stop);
+        run.child = null;
+        line(buffer);
+        await queue;
+        if (state.pending) { state.final = state.pending; state.pending = ''; }
+        const tail = stderr.split('\n').filter(item => item.trim() && !/PATH aliases|Reading additional input/u.test(item)).slice(-3).join(' ');
+        resolve({timedOut, error: failure ?? state.error ?? (code ? `종료 코드 ${code}${tail ? ': ' + tail.slice(0, 400) : ''}` : null)});
+      });
+      child.stdin.on('error', () => {});
+      child.stdin.end(prompt);
+    });
+  }
+
+  // What Codex said before an action is that step's progress line, as the work agent's thought.
+  const said = state => { const text = state.pending; state.pending = ''; return text.slice(0, 600); };
+
+  async function codexEvent(run, event, state) {
+    if (event.type === 'thread.started') { state.thread = event.thread_id; return; }
+    if (event.type === 'turn.started') { run.phase = 'THINKING'; state.error = null; return; }
+    if (event.type === 'turn.completed') {
+      state.usage.input += Number(event.usage?.input_tokens) || 0;
+      state.usage.output += Number(event.usage?.output_tokens) || 0;
+      if (state.pending) { state.final = state.pending; state.pending = ''; }
+      return;
+    }
+    if (event.type === 'turn.failed') { state.error = event.error?.message ?? 'Codex 턴 실패'; return; }
+    if (event.type === 'error') { state.error = event.message ?? 'Codex 오류'; return; }
+    const item = event.item;
+    if (!item) return;
+    if (item.type === 'reasoning') { run.phase = 'THINKING'; run.live = String(item.text ?? '').slice(-1500); return; }
+    if (item.type === 'agent_message') {
+      if (event.type !== 'item.completed') return;
+      // A message followed by another one is a line of the conversation by itself.
+      if (state.pending) run.steps.push({step: ++state.n, action: 'say', label: '', thought: said(state), ok: true, started: Date.now()});
+      state.pending = String(item.text ?? '').trim();
+      return;
+    }
+    if (item.type === 'command_execution') {
+      let entry = state.items.get(item.id);
+      if (!entry) {
+        const shown = shownCommand(item.command);
+        const look = exploration(shown);
+        entry = {step: ++state.n, action: look?.action ?? 'run', label: look ? `${labels[look.action]} · ${look.target.slice(0, 160)}` : '명령 실행 · ' + shown.split('\n')[0].slice(0, 160),
+          ...(look ? {} : {command: shown.slice(0, 20000)}), thought: said(state), started: Date.now()};
+        state.items.set(item.id, entry);
+        run.steps.push(entry);
+        run.phase = 'ACTING';
+        run.live = '';
+      }
+      if (event.type === 'item.updated') { run.live = String(item.aggregated_output ?? '').slice(-1500); return; }
+      if (event.type !== 'item.completed') return;
+      const seconds = Math.round((Date.now() - entry.started) / 100) / 10;
+      const output = String(item.aggregated_output ?? '');
+      entry.seconds = seconds;
+      entry.ok = item.exit_code === 0;
+      entry.output = entry.action === 'run' ? `종료 코드 ${item.exit_code ?? '없음'} · ${seconds}초\n${output || '(출력 없음)'}` : output || '(출력 없음)';
+      if (entry.action === 'run') noteCheck(run, entry.command, item.exit_code, output);
+      run.live = '';
+      // A command may change files (sed -i, a heredoc, a formatter): they are found and shown after it.
+      if (entry.action === 'run') await syncChanges(run, state);
+      void persist(run);
+      return;
+    }
+    if (item.type === 'file_change' && event.type === 'item.completed') {
+      const thought = said(state);
+      for (const change of Array.isArray(item.changes) ? item.changes : []) {
+        const name = relativeTo(state.root, change.path);
+        if (name) await noteChange(run, state, name, {thought, failed: item.status === 'failed'});
+      }
+      void persist(run);
+      return;
+    }
+    if (item.type === 'todo_list') {
+      run.todo = (Array.isArray(item.items) ? item.items : []).map(entry => ({title: String(entry.text ?? '').slice(0, 200), done: Boolean(entry.completed)}));
+      if (!state.items.has(item.id)) {
+        const entry = {step: ++state.n, action: 'plan', label: '계획 업데이트', thought: said(state), ok: true, started: Date.now(), output: ''};
+        state.items.set(item.id, entry);
+        run.steps.push(entry);
+      }
+      state.items.get(item.id).output = run.todo.map((entry, index) => `${entry.done ? '[x]' : '[ ]'} ${index}. ${entry.title}`).join('\n');
+      return;
+    }
+    if (item.type === 'error' && event.type === 'item.completed') {
+      // Codex's own warning that it does not know the model is answered by the catalog it gets; others are shown.
+      if (/model metadata/iu.test(item.message ?? '')) return;
+      run.steps.push({step: ++state.n, action: 'note', label: 'Codex 알림', ok: false, started: Date.now(), output: String(item.message ?? '')});
+      return;
+    }
+    // Calls of the app's own tools are shown by the tools themselves (codexTools).
+    if (item.type === 'mcp_tool_call' && item.server === 'snc') return;
+    if ((item.type === 'web_search' || item.type === 'mcp_tool_call') && event.type === 'item.completed')
+      run.steps.push({step: ++state.n, action: 'note', label: item.type === 'web_search' ? '웹 검색 · ' + String(item.query ?? '').slice(0, 120) : `도구 · ${item.server ?? ''} ${item.tool ?? ''}`,
+        thought: said(state), ok: item.status !== 'failed', started: Date.now(), output: ''});
+  }
+
+  // Before Codex starts: each project file's size and time, and a copy of every file up to 1 MB (64 MB in all), so
+  // a file it changes shows as a diff and is restored by 되돌리기.
+  async function takeSnapshot(run, root) {
+    const folder = path.join(directory, 'backups', run.id, 'snapshot');
+    await mkdir(folder, {recursive: true, mode: 0o700});
+    const files = await projectFiles(root, root, 20000).catch(() => []);
+    const entries = new Map();
+    let total = 0;
+    await inParallel(files, 8, async name => {
+      const info = await stat(path.join(root, name)).catch(() => null);
+      if (!info?.isFile()) return;
+      const entry = {size: info.size, mtime: info.mtimeMs, copy: null};
+      entries.set(name, entry);
+      if (info.size > 1024 * 1024 || total + info.size > 64 * 1024 * 1024) return;
+      total += info.size;
+      const copy = path.join(folder, createHash('sha256').update(name).digest('hex'));
+      if (await copyFile(path.join(root, name), copy, fsConstants.COPYFILE_FICLONE).then(() => true, () => false)) entry.copy = copy;
+    });
+    return {folder, entries};
+  }
+
+  // Files Codex changed that no event named (a command's edits, new and deleted files), found by size and time.
+  async function syncChanges(run, state) {
+    const {root, snapshot} = state;
+    const now = await projectFiles(root, root, 20000).catch(() => []);
+    const names = new Set([...now, ...snapshot.entries.keys(), ...state.seen.keys()]);
+    for (const name of names) {
+      const info = await stat(path.join(root, name)).catch(() => null);
+      const known = state.seen.get(name) ?? snapshot.entries.get(name) ?? null;
+      const exists = Boolean(info?.isFile());
+      if (!known && !exists) continue;
+      if (known && exists && known.size === info.size && known.mtime === info.mtimeMs) continue;
+      if (known?.gone && !exists) continue;
+      await noteChange(run, state, name, {});
+    }
+  }
+
+  // One file Codex changed: kept as it was before its first change, tracked, and shown as a step with its diff.
+  async function noteChange(run, state, name, {thought = '', failed = false}) {
+    const {root, snapshot} = state;
+    const original = snapshot.entries.get(name);
+    const full = path.join(root, name);
+    const info = await stat(full).catch(() => null);
+    const after = info?.isFile() ? await readFile(full).catch(() => null) : null;
+    if (!Object.hasOwn(run.backups, name) && (!original || original.copy)) await run.keep(name, original ? await readFile(original.copy).catch(() => null) : null);
+    // Its text before this change: as last seen ('' once deleted), else from the snapshot (null: too large to keep).
+    const before = state.texts.has(name) ? state.texts.get(name) ?? '' : original?.copy ? await readFile(original.copy, 'utf8').catch(() => '') : original ? null : '';
+    const text = after && after.length <= 1024 * 1024 && !after.includes(0) ? after.toString('utf8') : null;
+    state.seen.set(name, info?.isFile() ? {size: info.size, mtime: info.mtimeMs} : {gone: true, size: -1, mtime: -1});
+    // Written again with the same content (or still missing): nothing changed.
+    if (text !== null && text === before) return;
+    if (!after && (state.texts.has(name) ? state.texts.get(name) === undefined : !original)) return;
+    state.texts.set(name, after ? text : undefined);
+    const kind = !after ? 'deleted' : original || run.changes.some(change => change.path === name && change.kind !== 'deleted') ? 'modified' : 'added';
+    track(run, name, kind);
+    const action = kind === 'deleted' ? 'delete' : kind === 'added' ? 'write' : 'edit';
+    let output;
+    if (kind === 'deleted') output = `${name} 삭제함`;
+    else if (text === null || before === null) output = `${name} 수정 완료 (비교할 수 없는 파일)`;
+    else {
+      const diff = lineDiff(before, text);
+      const removed = diff.split('\n').filter(row => row.startsWith('-')).length, added = diff.split('\n').filter(row => row.startsWith('+')).length;
+      const drift = formatDrift(before, text);
+      output = kind === 'added' ? `${name} 새로 만듦 (${text.split('\n').length}줄)\n${diff}` : `${name} 수정 완료 (-${removed}줄 +${added}줄)\n${diff}` +
+        (drift.length ? driftLead + drift.map(issue => '- ' + issue).join('\n') : '');
+    }
+    run.steps.push({step: ++state.n, action, label: `${labels[action]} · ${name}`, thought, ok: !failed, started: Date.now(), output: clip(output, 20000, 2000)});
   }
 
   async function loop(run) {
@@ -1122,45 +2298,34 @@ export function createWorkAgent({directory, account = () => '', browser, browser
     try {
       const model = await run.connection();
       if (!model) throw new Error('설정에서 AI API를 먼저 등록하세요.');
-      const root = await folderOf(run.sessionId);
-      if (!root) throw new Error('먼저 작업 폴더를 선택하세요. (프롬프트의 폴더 버튼)');
-      run.folder = root;
-      const git = await gitState(root);
-      run.git = Boolean(git);
-      const top = await listFolder(root, {path: '.', depth: levelProfile(run.level).context}).catch(() => '');
-      // The project's own instructions for agents, as Codex (AGENTS.md) and Claude Code (CLAUDE.md) read them.
-      const guides = [];
-      for (const name of ['AGENTS.md', 'CLAUDE.md', '.snc/instructions.md', '.github/copilot-instructions.md', 'CONTRIBUTING.md']) {
-        const text = await readFile(path.join(root, name), 'utf8').catch(() => null);
-        if (text?.trim()) guides.push(`--- ${name} ---\n${clip(text.trim(), 5000)}`);
-        if (guides.join('').length > 8000) break;
+      // /예상: the estimate alone, the same for both engines.
+      if (run.mode === 'estimate') {
+        await estimateWork(run, model, taskIntro(run, await workContext(run)), model.workEngine?.engine ?? 'snc');
+        if (run.controller.signal.aborted) { run.status = 'STOPPED'; return; }
+        estimateAnswer(run);
+        return;
       }
-      const earlier = (await history_(run.sessionId)).filter(item => item.id !== run.id).slice(-3)
-        .map(item => `- ${item.mode === 'goal' ? '목표' : '작업'}: ${clip(item.goal, 200)} → ${item.status}/${item.result ?? ''}: ${clip(item.summary ?? item.error ?? '', 600)}`);
-      const intro = [`${run.mode === 'goal' ? 'GOAL' : 'TASK'}: ${run.goal}`,
-        run.context ? 'CONTEXT (the session\'s work target; follow it):\n' + clip(run.context, 4000) : '',
-        earlier.length ? 'EARLIER IN THIS SESSION:\n' + earlier.join('\n') : '',
-        guides.length ? 'PROJECT INSTRUCTIONS (follow them):\n' + guides.join('\n\n') : '',
-        `WORK FOLDER: ${root}`, git ? 'GIT STATUS:\n' + clip(git, 1500) : 'Not a Git repository.', 'FILES:\n' + clip(top, run.level <= 10 ? 3000 : 6000)].filter(Boolean).join('\n\n');
+      // The Codex engine (설정 › 작업 엔진) does the task with Codex CLI, under the same checks.
+      if (model.workEngine?.engine === 'codex' && run.mode !== 'script') {
+        const handled = await codexLoop(run, model);
+        if (handled) return;
+      }
+      const work = await workContext(run);
+      const {root, preread} = work;
+      if (preread.read.length) {
+        run.related = new Set(preread.read);
+        run.steps.push({step: 0, action: 'read', label: '미리 읽기 · ' + preread.read.join(', ').slice(0, 120), ok: true, started: Date.now(), seconds: 0,
+          output: preread.text});
+      }
+      let intro = taskIntro(run, work);
       let limit = levelProfile(run.level);
-      let reviews = 0, finals = 0, unreadable = 0;
-      // A goal (or long task) starts from its success criteria: checkable statements the work and the reviewer are held to.
-      const planCriteria = async () => {
-        run.phase = 'PLANNING';
-        const reply = await model.agent({signal: run.controller.signal, onText: () => {}, messages: [
-          {role: 'system', content: 'List the success criteria of the goal: 3 to 7 short, checkable Korean statements (what must exist or pass, and how it is verified). Answer with one JSON object: {"criteria":["..."]}.'},
-          {role: 'user', content: intro}]}).catch(() => null);
-        for (const candidate of objects(String(reply?.content ?? '').replace(/<think>[\s\S]*?<\/think>/giu, ''))) {
-          try {
-            const value = JSON.parse(candidate);
-            const criteria = (value.criteria ?? value.steps ?? []).map(item => String(typeof item === 'object' ? item.title ?? item.text ?? JSON.stringify(item) : item).slice(0, 200)).filter(Boolean).slice(0, 10);
-            if (criteria.length) { run.plan = criteria.map(title => ({title, done: false})); run.criteria = true; break; }
-          } catch {}
-        }
-        if (run.plan.length) run.steps.push({step: run.steps.length ? run.steps.at(-1).step : 0, action: 'plan', label: '성공 기준 정리 · ' + run.plan.length + '개', ok: true, started: Date.now(),
-          output: run.plan.map((item, index) => `${index}. ${item.title}`).join('\n')});
-      };
-      if (deepWork(run) && !run.plan.length) await planCriteria();
+      const gate = {finals: 0, reviews: 0};
+      let unreadable = 0;
+      if (deepWork(run) && !run.plan.length) await planCriteria(run, model, intro);
+      if (wantsEstimate(run) && !run.estimate) {
+        await estimateWork(run, model, intro, 'snc');
+        intro = taskIntro(run, work);
+      }
       for (let step = 1; step <= levelProfile(maxLevel).steps; step++) {
         if (run.controller.signal.aborted) { run.status = 'STOPPED'; return; }
         // Bigger than it looked: the level rises (more room and reviews; from 7, success criteria), with the reason.
@@ -1172,10 +2337,16 @@ export function createWorkAgent({directory, account = () => '', browser, browser
           run.steps.push({step, action: 'note', label: `작업 규모 ${from} → ${grown}`, ok: true, started: Date.now(),
             output: `규모 ${from}(${levelName(from)})로 시작했지만 ${files ? `바뀐 파일이 ${run.changes.length}개` : Date.now() - run.started > before.minutes * 48000 ? `${Math.round((Date.now() - run.started) / 60000)}분이 지나` : `${step - 1}단계가 지나`} ` +
               `규모 ${grown}(${levelName(grown)})로 이어갑니다: 최대 ${limit.steps}단계·${limit.minutes}분, 검토 최대 ${limit.reviews}회${grown >= deepFrom ? ', 성공 기준을 정하고 검토를 통과할 때까지' : ''}.`});
-          if (deepWork(run) && !run.criteria) await planCriteria();
+          if (deepWork(run) && !run.criteria) await planCriteria(run, model, intro);
           if (run.controller.signal.aborted) { run.status = 'STOPPED'; return; }
         }
-        if (step > limit.steps || Date.now() - run.started > limit.minutes * 60000) break;
+        if (step > limit.steps || usedMinutes(run) > minutesFor(run)) break;
+        // Most of the budget used: the agent is told once to wrap up.
+        if (run.budget && !run.wrapUp && usedMinutes(run) >= run.budget * 0.8 && trail.length) {
+          run.wrapUp = true;
+          run.steps.push(wrapUpStep(run, step));
+          trail.at(-1).output += '\n\n' + wrapUpNote(run);
+        }
         const older = trail.slice(0, -(run.window ?? keep)).map(item => `${item.step}. ${item.label} → ${clip(item.output, 160).replace(/\s+/gu, ' ')}`).slice(run.window ? -60 : -200);
         const messages = [{role: 'system', content: instructions({goal: run.mode === 'goal', level: run.level, git: run.git, platform: process.platform === 'win32' ? 'Windows' : process.platform === 'darwin' ? 'macOS' : 'Linux'})},
           {role: 'user', content: intro + (older.length ? '\n\nEARLIER STEPS (summarized):\n' + older.join('\n') : '') +
@@ -1185,17 +2356,23 @@ export function createWorkAgent({directory, account = () => '', browser, browser
         // compacts the same way before going on).
         // Only the latest two results go in full; older ones in the window are cut short, so each request stays small
         // and a local model answers faster (what it needs again it can read again).
-        const window = run.window ?? keep, room = run.window ? [3000, 1000] : [9000, 3000];
+        // File contents (read, batch) get the room readText already fitted them to, so they arrive whole.
+        // Only the latest file result is sent whole; the one before it is cut to a few pages, so a file read once is
+        // not sent in full twice (large requests are what a provider's token limit refuses with 429).
+        const window = run.window ?? keep, room = (item, latest) => fileActions.has(item?.action) ? latest ? [readRoom(run) + 4000, 2000] : [6000, 1000]
+          : run.window ? [3000, 1000] : [9000, 3000];
         const kept = trail.slice(-window);
         kept.forEach((item, index) => messages.push({role: 'assistant', content: index >= kept.length - 2 ? item.raw : clip(item.raw, 1200)},
-          {role: 'user', content: 'RESULT:\n' + (index >= kept.length - 2 ? clip(item.output, ...room) : clip(item.output, 1200, 400))}));
+          {role: 'user', content: 'RESULT:\n' + (index >= kept.length - 2 ? clip(item.output, ...room(item, index === kept.length - 1)) : clip(item.output, 1200, 400))}));
         if (!trail.length) messages.push({role: 'user', content: 'Begin. Answer with one JSON action.'});
+        // A long context makes a model forget the progress line, so the last message asks for it (the chat shows it).
+        messages[messages.length - 1] = {...messages.at(-1), content: messages.at(-1).content + (run.budget ? `\n\nTIME: ${Math.round(usedMinutes(run))} of ${run.budget} minutes used.` : '') + '\n\nNext: one JSON action that starts with "thought" — one or two Korean sentences telling the user what you found and what you do next.'};
         // Messages the user sent while the agent worked are followed from the next step.
         if (run.notes.length) {
           const said = run.notes.splice(0).join('\n');
           if (trail.length) trail.at(-1).output += '\n\nUSER MESSAGE WHILE YOU WORKED (follow it):\n' + said;
           else messages.push({role: 'user', content: 'USER MESSAGE (follow it):\n' + said});
-          if (trail.length) messages[messages.length - 1].content = 'RESULT:\n' + clip(trail.at(-1).output, ...room);
+          if (trail.length) messages[messages.length - 1].content = 'RESULT:\n' + clip(trail.at(-1).output, ...room(trail.at(-1), true));
           run.steps.push({step, action: 'note', label: '추가 지시 · ' + said.replace(/\s+/gu, ' ').slice(0, 80), output: said, started: Date.now(), ok: true});
         }
         run.phase = 'THINKING';
@@ -1221,12 +2398,20 @@ export function createWorkAgent({directory, account = () => '', browser, browser
         // A failed request (timeout, dropped connection, busy server) is tried again with longer pauses before the work
         // stops; a goal waits longer, so a slow or briefly unavailable model does not end it.
         const tries = run.mode === 'goal' ? retries * 2 : Math.max(2, Math.ceil(retries * levelProfile(run.level).tries));
-        for (let retry = 0; !action && reply.error && !['PROVIDER_CANCELLED', 'PROVIDER_QUOTA_EXHAUSTED', 'CONSOLE_API_KEY_UNAVAILABLE'].includes(reply.error) &&
+        for (let retry = 0; !action && reply.error && !['PROVIDER_CANCELLED', 'PROVIDER_QUOTA_EXHAUSTED', 'PROVIDER_USAGE_LIMIT', 'CONSOLE_API_KEY_UNAVAILABLE'].includes(reply.error) &&
             !/^PROVIDER_HTTP_(?:400|401|403|404)$/u.test(reply.error) && retry < tries && !run.controller.signal.aborted; retry++) {
-          run.live = `AI API 응답 오류(${reply.error}) · ${retry + 1}번째 다시 요청`;
-          await new Promise(resolve => setTimeout(resolve, Math.min(60_000, retryDelay * (retry + 1))));
+          // Still limited (429) after the provider's own waits: the request is split down (fewer steps word for word,
+          // shorter results), since a token-per-minute limit counts its size, and sent when the provider allows.
+          const limited = reply.error === 'PROVIDER_HTTP_429' || reply.error === 'PROVIDER_REQUEST_LIMIT';
+          if (limited) run.window = Math.max(2, Math.floor((run.window ?? keep) / 2));
+          const until = limited && reply.retryAt > Date.now() ? Math.min(reply.retryAt - Date.now(), 5 * 60_000) : 0;
+          run.live = limited ? `AI API 요청 한도(429) · 요청을 줄여 ${Math.max(1, Math.round((until || retryDelay * (retry + 1)) / 1000))}초 뒤 다시 요청 (${retry + 1}번째)`
+            : `AI API 응답 오류(${reply.error}) · ${retry + 1}번째 다시 요청`;
+          await new Promise(resolve => setTimeout(resolve, until || Math.min(60_000, retryDelay * (retry + 1))));
           if (run.controller.signal.aborted) break;
-          reply = await ask(reply.error === 'PROVIDER_EMPTY_OUTPUT' ? [...messages, {role: 'user', content: 'Your last answer was empty. Answer with exactly one JSON action.'}] : messages);
+          const smaller = limited ? messages.slice(0, 2).concat(messages.slice(2).slice(-run.window * 2)).map(message => message.role === 'user' && message.content.startsWith('RESULT:')
+            ? {...message, content: clip(message.content, readRoom(run), 1000)} : message) : messages;
+          reply = await ask(reply.error === 'PROVIDER_EMPTY_OUTPUT' ? [...messages, {role: 'user', content: 'Your last answer was empty. Answer with exactly one JSON action.'}] : smaller);
           action = parseAction(reply.content);
         }
         if (run.controller.signal.aborted) { run.status = 'STOPPED'; return; }
@@ -1239,6 +2424,8 @@ export function createWorkAgent({directory, account = () => '', browser, browser
           continue;
         }
         if (action) unreadable = 0;
+        if (!action && reply.error === 'PROVIDER_USAGE_LIMIT') throw new Error('AI API 사용량 한도(요금제의 시간당·주간 한도)에 도달했습니다' +
+          (reply.reset ? ` (초기화: ${reply.reset})` : '') + '. 한도가 초기화된 뒤 같은 작업을 다시 지시하세요. 지금까지의 변경은 작업 폴더에 남아 있습니다.');
         if (!action) throw new Error(reply.error ? 'AI API 요청이 실패했습니다: ' + reply.error
           : 'AI 응답에서 동작을 읽지 못했습니다. 받은 응답: ' + String(reply.content ?? '').replace(/\s+/gu, ' ').slice(0, 200));
         // Absolute paths inside the work folder are shown and used relative to it.
@@ -1247,80 +2434,27 @@ export function createWorkAgent({directory, account = () => '', browser, browser
           if (!relative.startsWith('..') && !path.isAbsolute(relative)) action.path = relative.split(path.sep).join('/') || '.';
         }
         // A command keeps its whole text, shown while it runs (the label keeps only its first line).
-        const entry = {step, action: action.action, label: describe(action), thought: String(action.thought ?? '').slice(0, 400), started: Date.now(),
+        const entry = {step, action: action.action, label: describe(action), thought: String((/[가-힣A-Za-z]/u.test(action.thought ?? '') ? action.thought : '') || spokenBefore(reply.content) || '').slice(0, 400), started: Date.now(),
           ...(action.action === 'run' && typeof action.command === 'string' ? {command: await withScript(root, action.command.slice(0, 20000))} : {})};
         run.steps.push(entry);
         if (action.action === 'done' || action.action === 'ask') {
           const summary = action.action === 'ask' ? action.question : action.summary;
-          // After changes, the project's tests must still pass before the work counts as done.
-          const command = action.action === 'done' && action.result !== 'fail' && run.changes.length && finals < 6 && step < limit.steps ? await projectTest(root) : null;
-          if (command) {
-            finals++;
-            run.phase = 'VERIFYING';
-            const result = await runProcess(command, [], {cwd: root, shell: true, signal: run.controller.signal, timeout: 300_000,
-              env: commandEnvironment(), onOutput: text => { run.live = text; }});
-            const output = `종료 코드 ${result.code ?? '없음'}${result.timedOut ? ' (시간 초과)' : ''} · ${result.seconds}초\n${result.output || '(출력 없음)'}`;
-            run.lastChecks = [...(run.lastChecks ?? []), {command, code: result.code, output: clip(result.output, 1500, 2500)}].slice(-4);
-            if (result.code !== 0) {
-              entry.label = '최종 확인 · ' + command + ' 실패';
-              entry.output = output;
-              entry.ok = false;
-              trail.push({step, label: entry.label, raw: JSON.stringify({action: 'done', result: action.result, summary: clip(summary, 800)}),
-                output: `FINAL CHECK: the project's tests fail after your change (${command}). Fix the cause; keep the existing tests (do not delete or rewrite them).\n` + clip(output, 6000, 2000)});
-              continue;
-            }
-            run.steps.splice(run.steps.indexOf(entry), 0, {step, action: 'run', label: '최종 확인 · ' + command, output, ok: true, started: Date.now(), seconds: result.seconds});
+          const again = action.action === 'done' ? await doneGate(run, root, model, action, entry, Object.assign(gate, {step, limit})) : '';
+          if (again) {
+            trail.push({step, label: entry.label, raw: JSON.stringify({action: 'done', result: action.result, summary: clip(summary, 800)}), output: again});
+            continue;
           }
-          const deep = deepWork(run), goal = run.mode === 'goal';
-          let checked = deep || (action.result === 'pass' && run.changes.length > 0 && reviews < limit.reviews);
-          const diff = checked && action.action === 'done' ? await workDiff(run, root).catch(() => '') : '';
-          // A small task that only adds (nothing removed or deleted) and whose project tests passed is done without
-          // the extra review call, so simple work finishes fast; anything that takes something out is still reviewed.
-          // A short task is reviewed only when it took something out: a deleted file or more than a few lines (a
-          // one-line fix is checked by its own verification, not a second model).
-          if (checked && !deep && (smallAddition(diff, run.changes) || (run.level <= 10 && !removes(diff, run.changes, 5)))) checked = false;
-          if (checked && action.action === 'done' && reviews < limit.reviews && step < limit.steps) {
-            run.phase = 'REVIEWING';
-            const verdict = await review(run, root, model, action, diff);
-            reviews++;
-            run.lastVerdict = verdict;
-            if (!verdict.met) {
-              entry.label = goal ? '목표 검토 · 아직 미달성' : deep ? '작업 검토 · 아직 미완료' : '변경 검토 · 보완 필요';
-              entry.output = verdict.missing || (goal ? '목표가 아직 충족되지 않았습니다.' : deep ? '작업이 아직 끝나지 않았습니다.' : '변경을 보완해야 합니다.');
-              trail.push({step, label: entry.label, raw: JSON.stringify({action: 'done', result: action.result, summary: clip(summary, 800)}),
-                output: `REVIEWER: the ${goal ? 'goal is NOT met' : deep ? 'task is NOT complete' : 'change is NOT acceptable'} yet. Missing: ` + entry.output + '\nContinue working until it is fixed and verified, then done again.'});
-              continue;
-            }
-            entry.label = goal ? '목표 달성 확인' : deep ? '작업 완료 확인' : '변경 검토 통과';
-            if (deep) run.plan = run.plan.map(item => ({...item, done: true}));
-          }
-          run.result = action.action === 'ask' ? 'question' : ['pass', 'fail'].includes(action.result) ? action.result : 'info';
-          run.summary = String(summary ?? '').slice(0, 12000) || '(요약 없음)';
-          // Out of reviews with the goal still not met: reported as not met, with what is missing, never as a pass.
-          if (action.action === 'done' && deepWork(run) && run.lastVerdict && !run.lastVerdict.met && !/^(?:목표 달성|작업 완료) 확인/u.test(entry.label)) {
-            run.result = 'fail';
-            entry.label = run.mode === 'goal' ? '목표 검토 한도 · 미달성' : '작업 검토 한도 · 미완료';
-            run.summary += '\n\n**검토 결과 아직 남은 일**\n' + run.lastVerdict.missing;
-          }
-          entry.output = action.action === 'ask' ? '사용자 답변 대기' : '완료';
-          run.status = 'COMPLETED';
+          finish(run, action, entry);
           return;
         }
-        run.phase = 'ACTING';
-        let output;
-        // A command or test that ended with a non-zero exit code counts as a failed step.
-        try { output = String(await act(run, root, action)); entry.ok = !/^(?:\(앱에 포함된 Playwright[^)]*\) |Playwright )?종료 코드 (?!0 )/u.test(output); }
-        catch (error) { output = '실패: ' + error.message; entry.ok = false; }
-        entry.output = output;
-        entry.seconds = Math.round((Date.now() - entry.started) / 100) / 10;
-        run.live = '';
+        const output = await perform(run, root, action, entry);
         const raw = JSON.stringify({...action, ...(action.content !== undefined ? {content: clip(action.content, 1200)} : {}),
           ...(action.old !== undefined ? {old: clip(action.old, 600), new: clip(action.new, 600)} : {})});
-        trail.push({step, label: entry.label, raw, output});
+        trail.push({step, action: action.action, label: entry.label, raw, output});
         void persist(run);
       }
       run.result = 'info';
-      run.summary = `작업 한도(${limit.steps}단계 또는 ${limit.minutes}분)에 도달했습니다. 지금까지의 변경은 작업 폴더에 남아 있습니다. 이어서 진행하려면 같은 목표를 다시 지시하세요.`;
+      run.summary = usedMinutes(run) > minutesFor(run) ? outOfTime(run) : `작업 한도(${limit.steps}단계)에 도달했습니다. 지금까지의 변경은 작업 폴더에 남아 있습니다. 이어서 진행하려면 같은 목표를 다시 지시하세요.`;
       run.status = 'COMPLETED';
     } catch (error) {
       if (run.controller.signal.aborted) { run.status = 'STOPPED'; return; }
@@ -1337,17 +2471,21 @@ export function createWorkAgent({directory, account = () => '', browser, browser
       // The content each changed file has now; 되돌리기 restores only files still like this.
       if (run.folder) for (const name of Object.keys(run.backups)) run.after[name] = fileHash(await readFile(path.join(run.folder, name)).catch(() => null));
       await persist(run);
+      run.settled = true;
     }
   }
   const history_ = async sessionId => (await history()).filter(item => item.sessionId === sessionId);
 
   return {
-    start({sessionId, goal, mode = 'task', level, size, route, context = '', connection, script, language}) {
+    // integrations: the user's API/MCP connections for this run ({list(), writes(name), call({name, request, args}, signal)}).
+    // minutes: a time budget (1–1440) the work is planned to and ends by; estimate: estimate the time before working.
+    start({sessionId, goal, mode = 'task', level, size, route, context = '', connection, script, language, integrations, minutes, estimate}) {
       if (typeof sessionId !== 'string' || !/^[A-Za-z0-9-]{1,80}$/u.test(sessionId)) throw new Error('세션을 확인하세요.');
       if (typeof goal !== 'string' || !goal.trim() || goal.length > 8000) throw new Error('작업 내용을 확인하세요.');
       if (mode === 'script' && (typeof script !== 'string' || !script.trim() || script.length > 20000 || !scriptShells.test(String(language ?? ''))))
         throw new Error('실행할 스크립트를 확인하세요.');
       if (!modes.includes(mode)) throw new Error('작업 방식을 확인하세요.');
+      if (minutes !== undefined && minutes !== null && !(Number.isInteger(minutes) && minutes >= 1 && minutes <= 1440)) throw new Error('작업 시간은 1분에서 24시간 사이로 정하세요.');
       if ((level !== undefined && !(Number.isInteger(level) && level >= 1 && level <= maxLevel)) || (size !== undefined && !Object.hasOwn(sizeLevels, size)))
         throw new Error(`작업 규모를 확인하세요 (1–${maxLevel}).`);
       if ([...runs.values()].some(run => run.status === 'RUNNING' && run.sessionId === sessionId)) throw new Error('이 세션에서 다른 작업이 진행 중입니다.');
@@ -1358,7 +2496,8 @@ export function createWorkAgent({directory, account = () => '', browser, browser
         ? {type: route.type, id: route.id.slice(0, 120), name: route.name.slice(0, 120), ...(route.by === 'MODEL' ? {by: 'MODEL'} : {})} : undefined;
       const run = {id, sessionId, mode, level: levelOf(mode, level, size), ...(known ? {route: known} : {}), goal: goal.trim(), context: String(context ?? '').slice(0, 6000), connection, status: 'RUNNING', phase: 'READING',
         ...(mode === 'script' ? {script, language: String(language).toLowerCase()} : {}),
-        steps: [], changes: [], plan: [], notes: [], backups: {}, after: {}, servers: [], services: [], controller: new AbortController(), started: Date.now()};
+        steps: [], changes: [], plan: [], notes: [], backups: {}, after: {}, servers: [], services: [], controller: new AbortController(), started: Date.now(),
+        ...(integrations ? {integrations} : {}), ...(minutes ? {budget: minutes} : {}), ...(estimate === true ? {estimateWanted: true} : {})};
       // The content a file had before this run first changed it, kept so the run can be undone.
       run.keep = async (name, before) => {
         if (Object.hasOwn(run.backups, name)) return;
@@ -1394,7 +2533,7 @@ export function createWorkAgent({directory, account = () => '', browser, browser
     async revert({id}) {
       const run = runs.get(id) ?? (await history()).find(item => item.id === id);
       if (!run) throw new Error('작업을 찾지 못했습니다.');
-      if (run.status === 'RUNNING') throw new Error('작업을 먼저 중지하세요.');
+      if (run.status === 'RUNNING' || (runs.has(id) && !run.settled)) throw new Error('작업을 먼저 중지하세요.');
       if (run.reverted) throw new Error('이미 되돌린 작업입니다.');
       const root = await folderOf(run.sessionId);
       if (!root || root !== run.folder) throw new Error('이 작업의 작업 폴더가 바뀌어 되돌릴 수 없습니다.');
@@ -1430,4 +2569,4 @@ export function createWorkAgent({directory, account = () => '', browser, browser
   };
 }
 
-export {parseAction};
+export {parseAction, listFolder, readText, searchFolder};

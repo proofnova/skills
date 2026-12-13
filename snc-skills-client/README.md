@@ -1,11 +1,11 @@
 # SNC Workspace Client
 
-사용자 PC에는 이 폴더를 설치한다. Electron 앱에서 SNC 서버에 접속해 업무, 프로젝트, 직원, 업무 지도, Wiki, 이력, 명령 프롬프트를 사용한다. 이 폴더에는 화면, API 연결, 로컬 OpenViking 준비 코드, 공개 Wiki 및 조각 스킬 원문이 들어 있다.
+사용자 PC에는 이 폴더를 설치한다. Electron 앱에서 SNC 서버에 접속해 업무, 프로젝트, 직원, 업무 지도, Wiki, 이력, 명령 프롬프트를 사용한다. 이 폴더에는 화면, API 연결, 로컬 검색 색인 코드, 공개 Wiki 및 조각 스킬 원문이 들어 있다.
 
 ## 배포 파일로 설치
 
-- **Windows x64**에서는 `snc-workspace-client-1.0.17-windows-x64.exe`를 열고 **바로 실행** 또는 **설치**를 선택한다. 배포된 EXE는 최초 실행 시 공식 Electron을 내려받아 SHA-256을 확인하므로 인터넷이 필요하다. 바로 실행은 사용자 캐시에 런타임을 준비하고 앱을 연다. 설치하면 시작 메뉴의 **SNC Workspace Client**에서 다시 열 수 있다. 로컬 지식 검색은 같은 메뉴의 **Install OpenViking**에서 준비한다.
-- **Ubuntu 24.04 amd64**에서는 `sudo apt install ./snc-workspace-client_1.0.17_amd64.deb`로 설치한 뒤 앱 메뉴에서 **SNC Workspace Client**를 연다. 로컬 지식 검색을 준비하려면 터미널에서 `snc-workspace-client --install-openviking`을 실행한다.
+- **Windows x64**에서는 `snc-workspace-client-1.0.17-windows-x64.exe`를 열고 **바로 실행** 또는 **설치**를 선택한다. 배포된 EXE는 최초 실행 시 공식 Electron을 내려받아 SHA-256을 확인하므로 인터넷이 필요하다. 바로 실행은 사용자 캐시에 런타임을 준비하고 앱을 연다. 설치하면 시작 메뉴의 **SNC Workspace Client**에서 다시 열 수 있다. 로컬 지식 검색은 따로 설치하지 않아도 된다.
+- **Ubuntu 24.04 amd64**에서는 `sudo apt install ./snc-workspace-client_1.0.17_amd64.deb`로 설치한 뒤 앱 메뉴에서 **SNC Workspace Client**를 연다. 로컬 지식 검색은 따로 설치하지 않아도 된다.
 
 두 배포 파일에는 앱이 사용하는 조각 스킬 및 공개 Wiki가 들어 있다. Ubuntu 패키지는 Electron도 포함한다. 일반 실행 모드에서는 첫 실행 시 SNC 서버 주소와 일반 라이선스를 입력한다.
 
@@ -24,7 +24,6 @@ sudo apt install libgtk-3-0t64 libnss3 libnspr4 libatk1.0-0t64 libatk-bridge2.0-
 
 ```bash
 bash install-ubuntu.sh
-npm run runtime:install
 ```
 
 앱 메뉴에서 **SNC Workspace Client**를 연다. 터미널에서는 `bash start.sh`로 같은 앱을 열 수 있다. Ubuntu용 Electron은 `${XDG_DATA_HOME:-~/.local/share}/SNC-Workspace-Client/electron-linux`에 설치한다. Windows와 같은 체크아웃을 사용하는 WSL에서도 Ubuntu용 바이너리를 따로 유지한다. 앱 폴더를 이동하면 새 경로에서 설치 스크립트를 다시 실행해 메뉴 항목을 갱신한다.
@@ -39,26 +38,25 @@ Ubuntu가 AppArmor에서 Chromium 사용자 네임스페이스를 제한하는 �
 
 ## Windows 및 npm으로 직접 실행
 
-Node.js 22.13+와 OpenViking 및 llama-cpp-python 공식 바이너리 휠이 있는 Python을 설치한다. Windows에서는 `python`, Linux에서는 `python3`를 사용한다. 다른 Python을 사용할 때는 `SNC_PYTHON`에 실행기 경로를 지정한다. 아래 명령을 이 폴더에서 실행한다.
+Node.js 22.13+를 설치하고 아래 명령을 이 폴더에서 실행한다. 로컬 검색에는 Python이 필요하지 않다.
 
 ```text
 npm ci
 node node_modules/electron/install.js
-npm run runtime:install
 npm start
 ```
 
-최초 설치에서 OpenViking 0.5.5, 임베딩 라이브러리와 약 48 MB의 로컬 모델을 설치한다. 세 저장소를 클론해 서버의 `start-with-client`로 실행하면 설치하지 않고 [`snc-skills-server/offline`](../snc-skills-server/README.md#클론에-들어-있는-실행-환경설치-없이-바로-실행)의 미리 설치된 실행 환경(Python, OpenViking, Electron)과 모델을 그대로 쓴다. 이때 앱은 `SNC_CLIENT_OV_PYTHON` 또는 `<작업 공간>/.snc-tools/runtime`의 Python으로 OpenViking을 띄운다. 이 앱만 따로 설치하면서 다운로드가 막힌 곳에서는 `PIP_INDEX_URL`(pip 미러), `SNC_MIRROR_LLAMA`(llama-cpp-python 휠 색인 URL 또는 휠 폴더), `SNC_MIRROR_MODEL`(모델 URL 또는 파일, SHA-256 확인), `npm_config_registry`·`ELECTRON_MIRROR`(npm·Electron 미러)를 지정한다. 서버와 함께 실행하는 [`snc-skills-server/start-with-client`](../snc-skills-server/README.md#차단된-네트워크사내-미러)는 Node.js·Python 설치와 이 값들을 자동으로 묻고 저장한다. 이후에는 `npm start`로 앱을 열 때 이 사용자 전용 OpenViking을 자동으로 기동한다. 서버 접근과 색인 진행은 **설정 → 로컬 OpenViking**에서 확인한다. 색인은 중단한 지점부터 이어진다. OpenViking 기동 로그는 아래 데이터 폴더의 `openviking.log`다.
+로컬 검색은 Electron에 들어 있는 SQLite(`node:sqlite`, FTS5 전문 검색·BM25 순위)를 쓴다. 별도 프로세스, 임베딩 모델, Python이 없다. 공개 Wiki·조각 스킬 313개를 앱 시작 때 0.1초 안에 색인하고 바뀐 문서만 다시 색인한다. 한국어는 조사가 붙어도 찾도록 두 글자 조각으로 색인한다(예: "금액을"은 "금액"·"액을"). 이전 OpenViking 방식(중국어 임베딩 모델 bge-small-zh)과 같은 80개 질문으로 비교하면 1위 정답이 7개에서 65개로, 상위 10위 안 정답이 15개에서 80개로 늘었다. 검색 한 번은 1 ms 안팎이다. 색인 파일은 아래 데이터 폴더의 `search.db`이며, 손상되면 앱이 지우고 다시 만든다. 오류 기록은 같은 폴더의 `local-search.log`다. 이전 버전이 만든 `openviking-data`, `venv`, `models` 폴더는 더 쓰지 않으므로 지워도 된다. 색인 상태와 검색은 **설정 → 로컬 검색**에서 확인한다.
 
 `knowledge/skills`의 원문은 서버 실행과 Data Bank 검색에 함께 사용된다. 스킬 변경 후 인접 `snc-skills`에서 `node scripts/check.mjs --update`를 실행하고, `python3 ../ai-data-bank/scripts/bank.py refresh --skills-root .`로 Data Bank 목록을 갱신한 다음 `node ../snc-skills-server/export-client-knowledge.mjs`로 앱의 manifest를 갱신한다.
 
-한 번 등록한 뒤 SNC 서버 연결이 끊기면 **로컬 OpenViking 열기**에서 공개 Wiki와 조각 스킬을 검색하고 원문을 열 수 있다.
+한 번 등록한 뒤 SNC 서버 연결이 끊기면 **로컬 검색 열기**에서 공개 Wiki와 조각 스킬을 검색하고 원문을 열 수 있다.
 
 | 내용 | Windows | Linux |
 | --- | --- | --- |
 | 일반 라이선스·서버 주소 | `%APPDATA%/SNC Workspace Client/connection.json` | `${XDG_CONFIG_HOME:-~/.config}/SNC Workspace Client/connection.json` |
-| Git 체크아웃의 로컬 OpenViking 환경·DB | `snc-skills-client/ai-data-bank` | `snc-skills-client/ai-data-bank` |
-| 설치 패키지의 기본 로컬 OpenViking 환경·DB | `%LOCALAPPDATA%/SNC-Workspace-Client/ai-data-bank` | `${XDG_DATA_HOME:-~/.local/share}/SNC-Workspace-Client/ai-data-bank` |
+| Git 체크아웃의 로컬 검색 DB·기록 | `snc-skills-client/ai-data-bank` | `snc-skills-client/ai-data-bank` |
+| 설치 패키지의 기본 로컬 검색 DB·기록 | `%LOCALAPPDATA%/SNC-Workspace-Client/ai-data-bank` | `${XDG_DATA_HOME:-~/.local/share}/SNC-Workspace-Client/ai-data-bank` |
 | 조각 스킬 관리 원본 | `knowledge/skills/<id>/SKILL.md` | `knowledge/skills/<id>/SKILL.md` |
 
 Git으로 받은 클라이언트에서 실행하면 앱의 소스 폴더를 기준으로 `./ai-data-bank`를 만들며, 다른 폴더에서 실행해도 같은 경로를 쓴다. 이 폴더는 Git에서 제외된다. WSL에서 Windows 드라이브의 체크아웃을 공유할 때는 Ubuntu가 `./ai-data-bank/linux`를 사용한다. 기존 사용자 폴더의 데이터를 계속 사용하려면 `SNC_CLIENT_DATA_BANK`에 기존 경로를 절대 경로로 지정한다.
@@ -67,13 +65,10 @@ Git으로 받은 클라이언트에서 실행하면 앱의 소스 폴더를 기�
 
 ```bash
 export SNC_CLIENT_DATA_BANK=./ai-data-bank
-snc-workspace-client --install-openviking
 snc-workspace-client
 ```
 
-기존 SNC 서버의 ai-data-bank와 별도 경로를 사용한다. OpenViking은 이 PC의 루프백 주소에 열리고 앱에서 만든 로컬 접근 키를 사용한다. 이 키는 SNC 라이선스 키와 별개다.
-
-새로 설치할 때는 Python 의존성과 모델을 저장할 디스크 공간이 필요하다. 같은 PC에 호환되는 OpenViking 0.5.5 환경과 임베딩 모델이 이미 있으면 `SNC_CLIENT_OV_PYTHON`과 `SNC_CLIENT_OV_MODEL`에 각각 Python 실행기와 `bge-small-zh-v1.5-f16.gguf`의 절대 경로를 설정한 뒤 `npm start`를 실행할 수 있다. 클라이언트는 이 경우에도 사용자 전용 DB를 사용한다.
+기존 SNC 서버의 ai-data-bank와 별도 경로를 사용한다. 로컬 검색은 앱 안에서만 열리고 네트워크 포트를 열지 않는다.
 
 첫 실행 화면에 운영자가 제공한 HTTPS 주소와 등록된 일반 `.snc-license` 파일을 입력한다. 같은 PC의 개발 검증 주소는 `http://127.0.0.1:8897`이다. 등록 확인 후 설정을 사용자 폴더에 저장한다. 파일을 삭제하거나 라이선스가 만료·회수되면 등록 화면을 다시 연다. 주소 변경은 **SNC → 서버 연결 변경**에서 한다.
 
@@ -95,7 +90,7 @@ AI API 연결은 Codex의 모델 제공자 방식을 따른다. 서버 과부하
 
 **설정 → AI API 연동 → 응답 품질 모드**의 기본값은 **품질 강화**다. 요구사항 체크리스트 작성, 초안, 항목별 자체 검토, 최대 4회 전체 수정을 이 PC의 모델로 차례대로 호출한다. 업데이트된 SNC 서버에서만 동작하며, 이전 서버에는 품질 설정을 보내지 않고 1회 응답으로 처리한다. **최고 품질**은 독립 초안 3개를 비교·통합한 뒤 검토하며 최대 42회 호출한다. 최고 품질을 모르는 이전 서버에는 품질 강화로 낮춰 보낸다. 점검 결과는 대화의 **요구사항 점검** 항목에서 확인한다. 항목별 판정은 모델 자체 검토이고, 코드·JSON 구문과 표 형식 같은 자동 검사 결과는 따로 표시한다.
 
-저장된 기록은 이 PC의 OpenViking에서 계정별로 색인하며 **설정 → 로컬 OpenViking**에서 Wiki·스킬과 함께 검색할 수 있다.
+저장된 기록은 이 PC의 로컬 검색 DB에 계정별로 색인하며 **설정 → 로컬 검색**에서 Wiki·스킬과 함께 검색할 수 있다.
 
 ## 프로젝트 지도와 로그 캐시
 
@@ -125,6 +120,43 @@ AI API 연결은 Codex의 모델 제공자 방식을 따른다. 서버 과부하
 ### 에이전트와 목표
 
 입력창 옆 **처리 방식**에서 고른다. 지시 앞에 `/목표`, `/에이전트`, `/대화`를 붙이면 그 지시만 해당 방식으로 처리한다.
+
+#### 정한 시간과 예상 시간
+
+- **정한 시간**: 지시 앞에 `/시간 30분`(`/time 45m`, `/시간 1시간 30분`)을 붙이거나, 지시에 "30분 안에", "1시간 이내로"라고 쓰면 그 시간(1분–24시간) 안에 끝내도록 진행한다. 에이전트는 시간을 알고 중요한 것부터 하고, 80%가 지나면 마무리하라는 안내를 받아 진행 중인 일을 끝내고 테스트로 확인한 뒤 남은 일을 보고한다. Codex 엔진은 마지막 15%(최대 5분)를 남기고 멈춘 뒤 같은 대화로 마무리를 시킨다. 시간이 지나면 독립 검토와 중복 코드 보완은 건너뛰고 프로젝트 테스트만 한 번 더 실행하며, 정한 시간이 끝나면 멈추고 그때까지의 결과를 보고한다.
+- **예상 시간**: 목표, 규모 21 이상의 작업, 정한 시간이 있는 작업은 시작할 때 예상 시간을 만든다. 모델이 일을 순서대로 나누고 단계 수(파일 읽기·수정·명령·테스트 실행)를 세면, 앱이 이 PC에서 그 엔진이 최근 작업에서 쓴 단계당 시간을 곱하고 지난 예상과 실제의 차이로 보정한다. 작업 정보의 **⏱ 예상 약 N분**을 펼치면 단계별 시간, 근거, 사람 개발자 기준 시간, 위험이 보인다. 정한 시간보다 길면 중요한 순서대로 하고 남는 일을 보고한다. 끝나면 완료 보고에 예상·실제·정한 시간이 함께 적힌다.
+- **예상만 받기**: `/예상 결제 모듈 리팩터링`처럼 보내면 작업하지 않고 예상 시간과 단계별 시간만 답한다.
+
+#### 작업 엔진: SNC 작업 에이전트 또는 Codex CLI
+
+**설정 → AI API 연동 → 작업 엔진**에서 고른다. 기본값은 **SNC 작업 에이전트**다. **Codex CLI**를 고르면 에이전트·목표 작업을 이 PC의 Codex(`codex exec --json`)가 하고, 앱은 Codex가 말한 내용·실행한 명령·바꾼 파일(diff)·계획을 같은 대화 화면에 보여 준다. Codex가 끝나면 SNC 작업 에이전트와 같은 최종 확인을 거친다: 프로젝트 테스트를 한 번 더 실행하고, 이번에 추가한 코드가 프로젝트의 다른 곳을 복사했는지 보고(중복 코드 검토), 규모와 위험에 따라 독립 검토를 한다. 부족한 점은 같은 Codex 대화(resume)로 돌려보내 고치게 한다. 시작할 때 작업 폴더의 파일을 보관하므로 **되돌리기**도 같다.
+
+- Codex는 앱 안의 127.0.0.1 중계를 거쳐 이 AI API를 쓴다. 중계가 실행마다 새로 만든 토큰을 확인하고 실제 API 키를 붙여 보내므로 Codex는 API 키를 받지 않는다. wire_api는 `responses`여야 한다.
+- Codex의 파일 수정 도구(apply_patch)를 지원하지 않는 서버에서는 중계가 함수 도구로 바꿔 주고, 모델이 형식을 틀린 패치(Begin/End 누락, `@@ -1,6 +1,8 @@` 머리말, 접두사 없는 줄)는 바로잡아 Codex에 넘긴다. SNC 작업 에이전트의 patch 동작도 같은 보정을 쓴다.
+- Codex 설정은 앱 데이터의 `work-agent/codex-home`에 따로 두며(사용자의 `~/.codex`와 별개), 작업 폴더만 쓸 수 있는 샌드박스(workspace-write, 네트워크 없음)에서 승인 없이 실행한다. 2주가 지난 Codex 대화 기록은 지운다.
+- Codex 샌드박스는 네트워크가 없고 `.git`에 쓸 수 없다. 그래서 앱은 같은 중계에 MCP 서버(`snc`)를 열어 SNC 작업 에이전트의 기능을 Codex에 그대로 제공한다:
+  - `run_command`: 샌드박스 밖에서 명령 실행. 네트워크·패키지 설치·Git 쓰기(add·commit·branch·checkout·stash·pull·push, 강제 push 제외)와 백그라운드 개발 서버를 쓸 수 있다. 읽기·빌드·테스트는 바로 실행하고, 그 밖의 명령은 앱의 승인 카드에서 허용한 뒤 실행한다.
+  - `background_output`: 백그라운드 명령의 최근 출력을 읽거나 멈춘다.
+  - `serve_folder`: 정적 파일 폴더를 127.0.0.1 주소로 제공한다.
+  - `e2e_test`: 앱에 포함된 Playwright로 작업 브라우저에서 E2E 테스트를 실행한다(`snc-e2e`).
+  - `browser_task`: 브라우저 에이전트가 작업 브라우저에서 확인한다.
+  - `list_connections`·`call_connection`: **설정 → 연결**에 등록한 API·MCP 연결을 쓴다. 조회는 바로 하고, 데이터를 바꿀 수 있는 호출(수동 HTTP의 GET·HEAD 외 요청, 수동 MCP 도구)은 승인 후 보낸다.
+
+  각 호출은 SNC 작업 에이전트의 같은 동작으로 실행되어 같은 단계로 표시된다. SNC 작업 에이전트도 `connections`·`connection` 동작으로 같은 연결을 쓴다. Codex에 MCP 도구를 묶음(namespace)으로 보내는데 이를 모르는 서버에는 중계가 `mcp__snc__run_command` 같은 일반 함수로 풀어 보내고, 호출은 다시 MCP 서버로 돌려보낸다.
+- Codex 실행 파일은 `SNC_CODEX_BIN`, 앱에 포함된 파일, npm의 `@openai/codex`, PATH, ChatGPT 데스크톱 앱 안의 Codex 순서로 찾는다. 찾지 못하거나 wire_api가 `chat`이면 이유를 알리고 SNC 작업 에이전트로 진행한다.
+
+#### 두 엔진 공통 정확성 검사
+
+모델 없이 결정적으로 확인하고, 문제가 있으면 완료 전에 한 번 돌려보낸다.
+
+- **사용자의 미커밋 변경 보존**: 작업을 시작할 때 Git 작업 폴더에 이미 있던 사용자 변경(수정·새 파일)을 기억해 지시에 "USER'S EARLIER CHANGES"로 알린다. 독립 검토의 diff에서는 이 파일들을 빼고 "작업 전부터 있던 사용자 변경"으로만 표시하므로, 검토가 사용자 작업을 되돌리라고 요구하지 않는다. 작업이 사용자가 추가해 둔 줄이나 파일을 없앴다면 완료 전에 그 내용을 보여 주며 되살리게 한다(작업이 그 줄을 바꿔야 했다면 요약에 이유를 쓰고 끝낸다). 커밋이 하나도 없는 저장소는 구분할 수 없어 적용하지 않는다.
+- **파일 형식 유지**: `write`·`edit`·patch는 파일의 작업 전 BOM과 줄바꿈(CRLF/LF)을 그대로 지킨다. 셸 명령(sed 등)이나 Codex가 BOM을 지우거나 줄바꿈을 섞으면 그 단계에 "주의 · 파일 형식이 바뀌었습니다"를 표시하고, 완료 전에 원래 형식으로 고치게 한다(줄 비교에는 보이지 않는 변화).
+- **근거·미확정 값·종료 코드**: 결론마다 확인한 파일·키·명령(종료 코드)을 밝히고, 배포 때 주입되는 값처럼 폴더에서 확인할 수 없는 값은 첫 문장에서 확인할 수 없다고 말한 뒤 기본값과 실제 값의 출처를 따로 쓴다. 출력이 OK로 끝나도 종료 코드가 0이 아니면 실패로, 실행하지 않은 검사는 미실행으로 보고한다.
+- **결과 보고 검사**: 테스트·검사·빌드 명령의 마지막 실행이 0이 아닌 종료 코드로 끝났고 다시 성공하지 않았는데 답의 첫 문장이 실패를 말하지 않으면(예: "모든 규칙 통과"로 시작하고 아래에 종료 코드 3), 실패와 종료 코드를 첫 문장에 쓰게 돌려보낸다.
+- **결론 먼저**: 최종 답이 "파일을 확인했습니다. 결과를 정리해 드리겠습니다."처럼 진행 멘트로 시작하면 같은 내용을 결론 한 문장(굵게)부터 다시 쓰게 한다.
+- Codex 중계의 MCP 요청은 본문을 다 받은 뒤 한 번에 UTF-8로 읽으므로 나뉘어 온 한글 인자가 깨지지 않고, 중간에 끊긴 요청은 실행하지 않는다. 같은 호출(같은 id·도구·인자)이 다시 오면 다시 실행하지 않고 처음 결과를 돌려준다.
+
+에이전트가 실행하는 명령·테스트·빌드·Codex는 낮은 우선순위로 실행한다. 로컬 검색은 별도 프로세스 없이 앱 안의 SQLite로 처리한다. 그래서 작업 중에도 PC가 느려지지 않는다.
 
 ### 업무 자동 식별
 

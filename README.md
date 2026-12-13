@@ -4,6 +4,24 @@
 
 반영점은 최근 것부터 적었습니다.
 
+## 2026-12-14 01:10
+
+| 반영점 | 파일 |
+|---|---|
+| 로컬 검색을 OpenViking에서 SQLite(FTS5)로 교체: 별도 프로세스·Python·모델 없이 앱과 서버 안에서 색인·검색. 한글 2글자 조각과 영문·한글 경계 분리, 질문 덮음 재정렬, 동의어 사전, 문서별 예상 요청 | `snc-skills-client/search-index.mjs`, `snc-skills-client/local-search.mjs`, `snc-skills-client/synonyms.json`, `snc-skills-client/knowledge/expansions.json`, `snc-skills-client/desktop.mjs`, `snc-skills-client/web/app.js`, `snc-skills-server/scripts/local-index.mjs`, `snc-skills-server/server.mjs`, `ai-data-bank/scripts/bank.py` |
+| 의미 검색: 다국어 임베딩(multilingual-e5-small, int8 ONNX)을 앱·서버 안에서 1스레드로 실행. 번들 문서 벡터는 미리 계산해 포함, 모델은 첫 검색 때 올리고 90초 유휴 시 해제. 상위 결과에 관련 문서 표시. 모델이 없으면 단어 검색만 사용 | `snc-skills-client/semantic.mjs`, `snc-skills-client/knowledge/vectors.json`, `snc-skills-client/knowledge/vectors.bin`, `snc-skills-client/scripts/install-model.mjs`, `snc-skills-client/scripts/embed-knowledge.mjs`, `snc-skills-client/package.json`, `snc-skills-client/package-lock.json`, `snc-skills-client/.gitignore` |
+| 효율: 서버는 뱅크가 바뀐 때만 다시 스캔(30초마다 Python 실행하던 것 제거), 유휴 CPU 87%·메모리 46% 감소 | `snc-skills-server/scripts/local-index.mjs`, `snc-skills-server/server.mjs` |
+| OpenViking 설치·런타임 제거(서버 setup·bootstrap·미러·오프라인 빌드, ai-data-bank 로컬 런타임 스크립트) | `snc-skills-server/setup-local.mjs`, `snc-skills-server/start-local.mjs`, `snc-skills-server/bootstrap.sh`, `snc-skills-server/bootstrap.ps1`, `snc-skills-server/scripts/mirrors.mjs`, `snc-skills-server/scripts/command.mjs`, `snc-skills-server/scripts/server.mjs`, `snc-skills-server/packaging/build-offline.sh`, `snc-skills-server/packaging/windows-launcher.nsi`, `snc-skills-server/prepare-ubuntu.sh`, `snc-skills-server/web/app.js`, `ai-data-bank/AGENTS.md`, `ai-data-bank/README.md` (삭제: `snc-skills-server/scripts/runtime.mjs`) |
+| Codex 엔진 옵션·공통 코드 재사용·패치 적용 등 이전 미반영 변경 | `snc-skills-client/codex-engine.mjs`, `snc-skills-client/codex-instructions.md`, `snc-skills-client/code-reuse.mjs`, `snc-skills-client/patch-text.mjs`, `snc-skills-client/background.mjs`, `snc-skills-client/work-agent.mjs`, `snc-skills-client/model-provider.mjs`, `snc-skills-client/integrations.mjs`, `snc-skills-client/web/console-view.mjs`, `snc-skills-client/web/console.css`, `snc-skills-client/web/model-provider-view.mjs`, `snc-skills-client/web/work-command.mjs`, `snc-skills-server/scripts/local-command-console.mjs`, `snc-skills-server/scripts/quality-harness.mjs`, `snc-skills-server/web/console-view.mjs` |
+| 패키징(설치 파일에 검색 모델과 플랫폼별 런타임 포함) | `snc-skills-client/packaging/build.sh`, `snc-skills-client/packaging/deb_from_zip.py`, `snc-skills-client/packaging/windows.nsi`, `snc-skills-client/packaging/snc-workspace-client` |
+| 검색 평가 도구와 질문 세트 | `snc-skills-client/eval/search-eval.mjs`, `snc-skills-client/eval/queries-dev.json`, `snc-skills-client/eval/queries-holdout.json`, `snc-skills-client/eval/queries-holdout2.json` |
+| 문서 | `snc-skills-client/README.md`, `snc-skills-server/README.md`, `snc-skills-server/package.json` |
+| 테스트 | `snc-skills-client/test/*.test.mjs`, `snc-skills-server/test/*.test.mjs`, `ai-data-bank/scripts/test_knowledge_maps.py` |
+
+덮어쓴 뒤 `snc-skills-client`에서 `npm ci`를 실행하세요(새 의존성 onnxruntime-node, @huggingface/tokenizers). 의미 검색을 쓰려면 이어서 `npm run model:install`을 실행합니다. 모델이 없어도 단어 검색은 동작합니다. 서버 `offline/` 런타임 묶음(약 417MB)은 이 저장소에 넣지 않았습니다.
+
+원본 커밋: snc-skills-client 865d658..bda98ef · snc-skills-server de2199d..409e3ff · ai-data-bank 020b239..67d25d1
+
 ## 2026-12-09 12:20
 
 | 반영점 | 파일 |

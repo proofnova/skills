@@ -101,3 +101,23 @@ test('<think> text of reasoning models is left out of answers and of what is sho
   assert.ok(shown.every(text => !text.includes('think')));
   assert.equal((await providerRequest({...base, wire_api: 'chat'}, '', {messages, fetcher: async () => chatReply('<think>x</think>ok')})).content, 'ok');
 });
+
+test('a first attempt still thinking past thinkSeconds is asked again at once; the next may think as long as it needs', async () => {
+  let calls = 0;
+  // Thinking text arrives (<think>…) but no answer: the stream stays open until the request is cancelled.
+  const thinkingStream = signal => new Response(new ReadableStream({start(controller) {
+    const encoder = new TextEncoder();
+    const send = () => controller.enqueue(encoder.encode(`data: ${JSON.stringify({choices: [{delta: {content: '<think>hmm '}}]})}\n\n`));
+    send();
+    const timer = setInterval(send, 50);
+    signal.addEventListener('abort', () => { clearInterval(timer); controller.error(signal.reason); });
+  }}), {headers: {'Content-Type': 'text/event-stream'}});
+  const fetcher = async (url, {signal}) => ++calls === 1 ? thinkingStream(signal)
+    : sse([{choices: [{delta: {content: '<think>short</think>답'}}]}, {choices: [{delta: {}, finish_reason: 'stop'}]}, '[DONE]']);
+  const started = Date.now();
+  const result = await providerRequest({...base, wire_api: 'chat', idleTimeout: true, thinkSeconds: 0.3, maxAttempts: 2}, '',
+    {messages, fetcher, random, onText: () => {}});
+  assert.equal(result.content, '답');
+  assert.equal(calls, 2);
+  assert.ok(Date.now() - started < 2000);
+});

@@ -3,7 +3,7 @@ import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {test} from 'node:test';
-import {createModelProvider} from '../model-provider.mjs';
+import {createModelProvider,providerRequest,rateHeaders,rateLimitKind} from '../model-provider.mjs';
 
 test('the client uses the original model defaults and keeps API keys out of profiles and model results', async t=>{
   const directory=await mkdtemp(path.join(os.tmpdir(),'snc-model-'));
@@ -20,7 +20,7 @@ test('the client uses the original model defaults and keeps API keys out of prof
   const defaults=await provider.profile(account);
   assert.deepEqual(defaults,{
     baseUrl:'',model:'',wire_api:'responses',timeoutSeconds:90,maxOutputTokens:32768,
-    temperature:null,maxRequestsPerMinute:60,maxAttempts:10,retryDelaySeconds:120,quality:'enhanced',reasoningEffort:'',
+    temperature:null,maxRequestsPerMinute:60,maxConcurrentRequests:3,maxAttempts:10,retryDelaySeconds:120,quality:'enhanced',reasoningEffort:'',engine:'snc',
     keyConfigured:false,keyPersistence:'PROCESS_ONLY',
   });
   const input={...defaults,baseUrl:'http://127.0.0.1:9999/v1/',model:'test-model',apiKey,clearKey:false};
@@ -114,4 +114,84 @@ test('a routing question is asked over chat completions with thinking off, and w
     assert.equal(calls[0].body.stream,false);
     if(urls[1])assert.equal(calls[1].body.chat_template_kwargs,undefined);
   }
+});
+
+const glmProfile=(baseUrl,extra={})=>({baseUrl,model:'glm-5.2',wire_api:'chat',timeoutSeconds:90,maxOutputTokens:32768,temperature:null,
+  maxRequestsPerMinute:600,maxConcurrentRequests:3,maxAttempts:10,retryDelaySeconds:1,quality:'enhanced',reasoningEffort:'',apiKey:'',clearKey:false,...extra});
+const glmAnswer=text=>Response.json({choices:[{message:{content:text},finish_reason:'stop'}]});
+const glm429=(code,message)=>Response.json({error:{code,message}},{status:429});
+
+test('429s are waited out without using up attempts: a work-agent step with two attempts survives several', async t=>{
+  const directory=await mkdtemp(path.join(os.tmpdir(),'snc-model-429-'));
+  t.after(()=>rm(directory,{recursive:true,force:true}));
+  let calls=0;
+  const fetcher=async ()=>++calls<=4?glm429('1303','API 请求频率过高'):glmAnswer('{"action":"done"}');
+  const provider=createModelProvider({directory,fetcher});
+  await provider.save('a',glmProfile('http://127.0.0.1:9101/v1'));
+  const waits=[];
+  const result=await (await provider.connection('a')).agent({messages:[{role:'user',content:'hi'}],onWait:at=>waits.push(at)});
+  assert.equal(result.content,'{"action":"done"}');
+  assert.equal(calls,5);
+  assert.ok(waits.length>=4);
+});
+
+test('requests to one server share slots: never more at once than allowed, and fewer after GLM says too many at once (1302)', async t=>{
+  const directory=await mkdtemp(path.join(os.tmpdir(),'snc-model-lane-'));
+  t.after(()=>rm(directory,{recursive:true,force:true}));
+  // The server takes one request at a time; a second one at once gets 429 1302.
+  let running=0,most=0,refused=0;
+  const fetcher=async ()=>{
+    if(running>=1){refused++;return glm429('1302','您当前使用该API的并发数过高');}
+    running++;most=Math.max(most,running);
+    await new Promise(resolve=>setTimeout(resolve,150));
+    running--;
+    return glmAnswer('ok');
+  };
+  const provider=createModelProvider({directory,fetcher});
+  await provider.save('a',glmProfile('http://127.0.0.1:9102/v1',{maxConcurrentRequests:2}));
+  const connection=await provider.connection('a');
+  const results=await Promise.all(Array.from({length:6},()=>connection.send({messages:[{role:'user',content:'hi'}]})));
+  assert.deepEqual(results.map(result=>result.content),Array(6).fill('ok'));
+  assert.equal(most,1);
+  // Two were sent at once before the server's limit was known; after that the lane held one at a time.
+  assert.ok(refused<=3,`refused ${refused}`);
+});
+
+test('a used-up usage window (GLM 1308) and no balance (1113) end the request at once; rate headers hold the next one', async t=>{
+  const directory=await mkdtemp(path.join(os.tmpdir(),'snc-model-usage-'));
+  t.after(()=>rm(directory,{recursive:true,force:true}));
+  let answer=()=>glm429('1308','Usage limit reached for 5 hour. Your limit will reset at 2026-12-09 18:00:00');
+  let calls=0;
+  const provider=createModelProvider({directory,fetcher:async ()=>{calls++;return answer();}});
+  await provider.save('a',glmProfile('http://127.0.0.1:9103/v1'));
+  const connection=await provider.connection('a');
+  const usage=await connection.agent({messages:[{role:'user',content:'hi'}]});
+  assert.equal(usage.error,'PROVIDER_USAGE_LIMIT');
+  assert.equal(usage.reset,'2026-12-09 18:00:00');
+  assert.equal(calls,1);
+  assert.deepEqual(rateLimitKind({error:{code:'1113',message:'余额不足'}}),{kind:'quota'});
+  assert.deepEqual(rateLimitKind({error:{code:'1302'}}),{kind:'concurrency'});
+  assert.deepEqual(rateLimitKind({error:{code:'rate_limit_exceeded'}}),{kind:'rate'});
+  const now=Date.now();
+  assert.equal(rateHeaders(new Headers({'x-ratelimit-remaining-requests':'0','x-ratelimit-reset-requests':'1m30s'}),now),now+90000);
+  assert.equal(rateHeaders(new Headers({'x-ratelimit-remaining-tokens':'0','x-ratelimit-reset-tokens':'250ms'}),now),now+1000);
+  assert.equal(rateHeaders(new Headers({'x-ratelimit-remaining-requests':'5'}),now),0);
+  // A server that says its window is empty: the next request waits for the reset.
+  const quota=createModelProvider({directory,fetcher:async ()=>{calls++;return answer();}});
+  await quota.save('b',glmProfile('http://127.0.0.1:9104/v1'));
+  answer=()=>new Response(JSON.stringify({choices:[{message:{content:'ok'},finish_reason:'stop'}]}),
+    {headers:{'content-type':'application/json','x-ratelimit-remaining-requests':'0','x-ratelimit-reset-requests':'1.2s'}});
+  const second=await quota.connection('b');
+  await second.send({messages:[{role:'user',content:'1'}]});
+  const started=Date.now();
+  await second.send({messages:[{role:'user',content:'2'}]});
+  assert.ok(Date.now()-started>=1000,`${Date.now()-started}ms`);
+});
+
+test('a 429 that outlasts the time limit returns with the time the provider allows again', async ()=>{
+  const result=await providerRequest({baseUrl:'http://127.0.0.1:9105/v1',model:'m',wire_api:'chat',timeoutSeconds:5,maxOutputTokens:100,
+    maxAttempts:2,retryDelaySeconds:1,jobTimeoutSeconds:3},'',{messages:[{role:'user',content:'x'}],
+    fetcher:async ()=>new Response(JSON.stringify({error:{message:'slow down'}}),{status:429,headers:{'retry-after':'60'}})});
+  assert.equal(result.error,'PROVIDER_HTTP_429');
+  assert.ok(result.retryAt>Date.now()+50000);
 });

@@ -23,7 +23,7 @@ function Masked([string]$Value) { return ($Value -replace '//[^/@\s]+@', '//***@
 function Is-Url([string]$Value) { return ($Value -match '^[A-Za-z][A-Za-z0-9+.-]*://') -or ($Value -match '^[\w.-]+@[\w.-]+:') }
 
 # A clone carries ready-made runtimes in snc-skills-server\offline (see packaging/build-offline.sh):
-# Node.js, Python with OpenViking already installed, and Electron. The Windows one is unpacked once
+# Node.js, Python (standard library only) and Electron. The Windows one is unpacked once
 # into <workspace>\.snc-tools\runtime and used as it is, so nothing is installed or downloaded.
 # SNC_OFFLINE=0 skips it and installs with nvm-windows and conda instead.
 $Offline = Join-Path $Server 'offline'
@@ -143,8 +143,6 @@ if ($env:SNC_OFFLINE -ne '0' -and (Test-Path -LiteralPath $PartsList)) {
     }
     Move-Item -LiteralPath $joining -Destination $target -Force
   }
-  $model = Join-Path $Offline 'model\bge-small-zh-v1.5-f16.gguf'
-  if ((Test-Path -LiteralPath $model) -and -not $env:SNC_MIRROR_MODEL) { $env:SNC_MIRROR_MODEL = $model }
 }
 # Both start paths: Node's fetch uses HTTP(S)_PROXY only when asked to; git, npm and pip read them already.
 if ($env:HTTPS_PROXY -or $env:HTTP_PROXY) {
@@ -155,8 +153,6 @@ if ($env:HTTPS_PROXY -or $env:HTTP_PROXY) {
 if ($RuntimeReady) {
   $env:Path = (Join-Path $Runtime 'node') + ';' + $env:Path
   $env:SNC_PYTHON = Join-Path $Runtime 'python\python.exe'
-  $env:SNC_OV_PYTHON = $env:SNC_PYTHON
-  $env:SNC_CLIENT_OV_PYTHON = $env:SNC_PYTHON
   $env:SNC_ELECTRON = Join-Path $Runtime 'electron\electron.exe'
   & (Join-Path $Runtime 'node\node.exe') (Join-Path $Server 'setup-local.mjs') @args
   exit $LASTEXITCODE

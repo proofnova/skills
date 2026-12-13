@@ -262,6 +262,22 @@ def sync(p, root=ROOT, dry_run=False, public_only=False, tenant_records_only=Fal
         completed.append(doc["id"])
     return {**plan, "completed": completed}
 
+def snapshot(root=ROOT, tenant_records_only=False):
+    """Refresh the bank and list every record with its file, for the local search index (SQLite, see
+    snc-skills-client/search-index.mjs). Nothing is uploaded anywhere."""
+    with lock(root):
+        save(root / "index.json", scan(root))
+        counts = None
+        docs = checked_index(root)["documents"]
+        if (root/'registry/catalog.json').exists():
+            from corpus import refresh, inventory
+            counts = refresh(root)
+            docs = inventory(root, include_runtime=True)
+        if tenant_records_only:
+            docs = [d for d in docs if d["visibility"] == "private" or
+                    d.get("kind") == "workflow" or d["id"] == "registry-workflows"]
+        return {"counts": counts, "records": [{**d, "file": str(document_path(root, d))} for d in docs]}
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -270,6 +286,7 @@ def main(argv=None):
     refresh = sub.add_parser('refresh'); refresh.add_argument('--skills-root')
     inv = sub.add_parser('inventory'); inv.add_argument('--public', action='store_true')
     sub.add_parser('graph')
+    snap = sub.add_parser('snapshot'); snap.add_argument('--root'); snap.add_argument('--tenant-records', action='store_true')
     search = sub.add_parser("search"); search.add_argument("query"); search.add_argument("--domain", choices=sorted(DOMAINS));search.add_argument('--kind',choices=['knowledge','skill','workflow','task','event','graph','registry','state','employee','project','command','organization-event'])
     read = sub.add_parser("read"); read.add_argument("id")
     pro = sub.add_parser("profile").add_subparsers(dest="action", required=True)
@@ -295,6 +312,8 @@ def main(argv=None):
     elif args.cmd == 'inventory':
         from corpus import inventory
         emit({'records':inventory(ROOT,include_runtime=not args.public)})
+    elif args.cmd == 'snapshot':
+        print(json.dumps(snapshot(Path(args.root).resolve() if args.root else ROOT, args.tenant_records), ensure_ascii=False))
     elif args.cmd == 'graph':
         from corpus import build_graph
         emit(build_graph(ROOT))

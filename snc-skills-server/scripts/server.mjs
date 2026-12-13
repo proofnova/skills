@@ -11,7 +11,7 @@ import {clientSkillsRoot,openSkillSource,readSkill,skillPath} from './skill-sour
 import { createBankStore, methodologyPrerequisites, withRuntimeGraph } from './bank-store.mjs';
 import {createWorkflowStore,withWorkflowGraph} from './workflows.mjs';
 import {createOrganizationStore} from './organization-store.mjs';
-import {ensureOpenViking} from './runtime.mjs';
+import {ensureLocalIndex} from './local-index.mjs';
 import {createConsoleOperations} from './console-operations.mjs';
 import {createLocalCommandConsole} from './local-command-console.mjs';
 import {consoleSendLimit} from './console-images.mjs';
@@ -40,7 +40,7 @@ async function checkTestBank(bank) {
     }
   }
 }
-export async function createDashboard({ root = ROOT, bank = process.env.SNC_DATA_BANK || DEFAULT_BANK, state, port = 8890,runtime=ensureOpenViking,consoleOptions={}, desktopPolicy, desktopTools, records, skillSource=clientSkillsRoot(root), testTransport=false, monitoring } = {}) {
+export async function createDashboard({ root = ROOT, bank = process.env.SNC_DATA_BANK || DEFAULT_BANK, state, port = 8890,runtime=ensureLocalIndex,consoleOptions={}, desktopPolicy, desktopTools, records, skillSource=clientSkillsRoot(root), testTransport=false, monitoring } = {}) {
   if (!desktopPolicy && !testTransport) throw new Error('SNC 데스크톱 앱으로 실행하세요.');
   bank = path.resolve(bank);
   if(testTransport)await checkTestBank(bank);

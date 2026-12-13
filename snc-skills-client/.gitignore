@@ -1,0 +1,10 @@
+node_modules/
+dist/
+/ai-data-bank/
+.local/
+.env
+.env.*
+!.env.example
+*.snc-license
+*.log
+/models/

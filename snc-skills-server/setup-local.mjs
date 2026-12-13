@@ -8,7 +8,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isUrl, localElectronZip, masked, resolveMirror } from './scripts/mirrors.mjs';
-import { runLocalRuntime } from './scripts/runtime.mjs';
 
 const server = fileURLToPath(new URL('./', import.meta.url));
 const workspace = path.dirname(path.resolve(server));
@@ -39,7 +38,7 @@ function parseArgs(argv) {
 // Resolved sources are exported to this process so every installer started below inherits them.
 const env = process.env;
 // With a company proxy (NODE_USE_ENV_PROXY=1) Node sends even 127.0.0.1 to the proxy; the server, app, work browser
-// and OpenViking talk to each other on this computer, so loopback always goes direct (undici reads no_proxy first).
+// talk to each other on this computer, so loopback always goes direct (undici reads no_proxy first).
 env.NO_PROXY = env.no_proxy = [...new Set([...['NO_PROXY', 'no_proxy'].flatMap(name => String(env[name] ?? '').split(','))
   .map(item => item.trim()).filter(Boolean), '127.0.0.1', 'localhost', '::1'])].join(',');
 const resolved = new Map();
@@ -66,27 +65,6 @@ async function cloneMissing() {
     await run('git', ['clone', base.replace(/\/+$/u, '') + '/' + repository + '.git', destination], { env: { ...env, GIT_TERMINAL_PROMPT: '0' } })
       .catch(error => { throw new Error(error.code === 'ENOENT' ? 'Git이 없습니다. Git을 설치하거나 ' + repository + ' 폴더를 ' + workspace + '에 복사하세요.' : error.message); });
   }
-}
-
-// pip reads PIP_INDEX_URL itself; the runtime installers read SNC_MIRROR_LLAMA and SNC_MIRROR_MODEL.
-async function pythonMirrors() {
-  // The ready-made runtime from a clone already has every package; only the model is placed.
-  if (process.env.SNC_OV_PYTHON) {
-    env.SNC_MIRROR_MODEL = await mirror('SNC_MIRROR_MODEL');
-    return;
-  }
-  const index = await mirror('SNC_MIRROR_PIP');
-  if (isUrl(index)) {
-    env.PIP_INDEX_URL = index;
-    if (/^http:\/\//iu.test(index)) env.PIP_TRUSTED_HOST = new URL(index).hostname;
-  } else {
-    // A folder of wheels (snc-skills-server/offline/wheels): install without any index.
-    delete env.PIP_INDEX_URL;
-    env.PIP_NO_INDEX = '1';
-    env.PIP_FIND_LINKS = path.resolve(index);
-  }
-  env.SNC_MIRROR_LLAMA = await mirror('SNC_MIRROR_LLAMA');
-  env.SNC_MIRROR_MODEL = await mirror('SNC_MIRROR_MODEL');
 }
 
 async function electronMirrors() {
@@ -120,23 +98,6 @@ async function electronMirrors() {
   env.electron_config_cache = cacheRoot;
 }
 
-async function prepareServerRuntime() {
-  const status = await runLocalRuntime({ bank, command: 'status' });
-  if (status.installed) return;
-  await pythonMirrors();
-  console.log('[SNC] 서버 OpenViking을 ' + (process.env.SNC_OV_PYTHON ? '준비합니다(설치 없음).' : '설치합니다.'));
-  await runLocalRuntime({ bank, command: 'install', onProgress: text => process.stderr.write(text) });
-}
-
-async function prepareClientRuntime() {
-  const { localBank, modelPath, pythonPath } = await import(new URL('../snc-skills-client/openviking.mjs', import.meta.url));
-  const directory = localBank();
-  if (await exists(process.env.SNC_CLIENT_OV_PYTHON || pythonPath(directory)) && await exists(modelPath(directory))) return;
-  await pythonMirrors();
-  console.log('[SNC] 클라이언트 OpenViking을 ' + (process.env.SNC_OV_PYTHON ? '준비합니다(설치 없음).' : '설치합니다.'));
-  await run(process.execPath, [path.join(client, 'install-openviking.mjs')], { env });
-}
-
 async function prepareElectron() {
   // The ready-made runtime from a clone (bootstrap sets SNC_ELECTRON) needs nothing installed.
   if (process.env.SNC_ELECTRON && await exists(process.env.SNC_ELECTRON)) return;
@@ -161,6 +122,19 @@ async function prepareElectron() {
   await run('bash', [path.join(client, 'install-ubuntu.sh')], { env });
 }
 
+// Meaning search model for the client and the server (snc-skills-client/semantic.mjs). Optional: when it
+// cannot be installed (no onnxruntime in node_modules, no network or mirror) the search works by words only.
+async function prepareSearchModel() {
+  if (await exists(path.join(client, 'models', 'multilingual-e5-small', 'model.onnx'))) return;
+  if (!(await exists(path.join(client, 'node_modules', 'onnxruntime-node', 'package.json')))) {
+    console.log('[SNC] 의미 검색 런타임이 없어 단어 검색만 사용합니다 (snc-skills-client에서 npm ci 후 npm run model:install).');
+    return;
+  }
+  console.log('[SNC] 의미 검색 모델을 설치합니다 (약 135MB, SNC_MIRROR_MODEL로 사내 미러나 로컬 폴더 지정 가능).');
+  await run(process.execPath, [path.join(client, 'scripts', 'install-model.mjs')], { cwd: client, env })
+    .catch(error => console.log('[SNC] 의미 검색 모델을 받지 못해 단어 검색만 사용합니다: ' + error.message));
+}
+
 async function linkAdminSkills() {
   const admin = path.join(workspace, 'snc-skills');
   if (!(await exists(path.join(admin, 'scripts', 'install-skills.mjs')))) return;
@@ -171,11 +145,10 @@ try {
   const options = parseArgs(process.argv.slice(2));
   await cloneMissing();
   if (options.restore) await run(process.env.SNC_PYTHON || (windows ? 'python' : 'python3'), [path.join(bank, 'scripts', 'runtime_transfer.py'), 'restore', options.restore], { env });
-  await prepareServerRuntime();
   if (!options.serverOnly) {
     await prepareElectron();
-    await prepareClientRuntime();
   }
+  await prepareSearchModel();
   if (options.prepareOnly) {
     await linkAdminSkills();
     console.log('[SNC] 준비 완료. 서버와 앱 함께 실행: ' + path.join(server, windows ? 'start-with-client.cmd' : 'start-with-client.sh'));

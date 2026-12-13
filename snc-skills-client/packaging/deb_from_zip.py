@@ -15,9 +15,11 @@ CLIENT = PACKAGING.parent
 APP_PREFIX = "./opt/snc-workspace-client/resources/app/"
 RUNTIME_PREFIX = "./opt/snc-workspace-client/"
 APP_FILES = ("package.json", "desktop.mjs", "client-records.mjs", "command-history.mjs", "model-provider.mjs", "integrations.mjs", "integration-discovery.mjs", "agent-browser.mjs", "browser-endpoint.mjs", "browser-agent.mjs", "work-agent.mjs", "agent-browser-pointer.mjs", "playwright-fixture.mjs",
-             "file-changes.mjs", "project-maps.mjs", "project_map_scan.py", "pdf-report.mjs", "openviking.mjs", "install-openviking.mjs")
+             "file-changes.mjs", "project-maps.mjs", "project_map_scan.py", "pdf-report.mjs", "local-search.mjs", "search-index.mjs", "synonyms.json", "semantic.mjs")
 # Playwright is a common requirement: E2E runs with the bundled runner in the work browser (no browser download).
 BUNDLED_MODULES = ("@playwright/test", "playwright", "playwright-core")
+# Meaning search: tokenizer and the ONNX runtime (Linux x64 binaries only).
+SEARCH_MODULES = ("onnxruntime-node", "onnxruntime-common", "@huggingface/tokenizers")
 
 
 def add(archive, destination, contents, size, mode=0o644):
@@ -61,6 +63,16 @@ def main():
         if not (folder / "package.json").is_file():
             raise SystemExit(f"Missing node_modules/{module}: run npm ci first.")
         app.extend(sorted(file for file in folder.rglob("*") if file.is_file()))
+    model = CLIENT / "models" / "multilingual-e5-small"
+    if not (model / "model.onnx").is_file():
+        raise SystemExit("Run npm run model:install first: the search model is missing.")
+    app.extend(sorted(file for file in model.rglob("*") if file.is_file() and not file.name.endswith(".part")))
+    for module in SEARCH_MODULES:
+        folder = CLIENT / "node_modules" / module
+        if not (folder / "package.json").is_file():
+            raise SystemExit(f"Missing node_modules/{module}: run npm ci first.")
+        app.extend(sorted(file for file in folder.rglob("*") if file.is_file() and
+                          not ("/bin/napi-" in file.as_posix() and "/linux/x64/" not in file.as_posix())))
 
     with zipfile.ZipFile(args.electron_zip) as electron:
         actual = electron.read("version").decode("ascii").strip().removeprefix("v")

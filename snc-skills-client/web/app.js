@@ -250,15 +250,15 @@ function analysisPanel(){
 }
 let viking={status:'STARTING',indexed:0,total:0};
 function bankStatus(){
-  const labels={STARTING:'로컬 OpenViking 준비 중',INDEXING:'클라이언트 지식 색인 중',READY:'로컬 OpenViking 연결됨',INSTALL_REQUIRED:'OpenViking 최초 설치 필요',UNAVAILABLE:'로컬 OpenViking 기동 확인 필요',INDEX_ERROR:'OpenViking 색인 확인 필요'};
+  const labels={STARTING:'로컬 검색 준비 중',INDEXING:'클라이언트 지식 색인 중',READY:'로컬 검색 준비됨',INDEX_ERROR:'로컬 검색 색인 확인 필요'};
   return `<div class="bank-state ${viking.status==='READY'?'ready':''}"><span class="status-dot"></span><div><b>${labels[viking.status]||labels.STARTING}</b><p>공개 Wiki·조각 스킬 ${viking.indexed} / ${viking.total}개 색인</p></div></div>`;
 }
 async function refreshViking(){
-  try{viking=await api('/api/local-viking/status');}catch{}
+  try{viking=await api('/api/local-search/status');}catch{}
   for(const target of document.querySelectorAll('[data-bank-status]'))target.innerHTML=bankStatus();
 }
 function knowledgeView() {
-  const heading = pageHeading(viewNames.knowledge, 'Wiki와 로컬 프로젝트 지도를 확인하세요.', '<a href="#settings" class="button secondary">OpenViking 연결 ↗</a>');
+  const heading = pageHeading(viewNames.knowledge, 'Wiki와 로컬 프로젝트 지도를 확인하세요.', '<a href="#settings" class="button secondary">로컬 검색 ↗</a>');
   if (knowledgeMapSource !== 'wiki') return heading + knowledgeMap();
   const shown = data.knowledge.documents.filter(d => (domain === 'all' || d.domain === domain) && match(d.title, d.summary, d.domain));
   return heading + `<div data-bank-status>${bankStatus()}</div>` + knowledgeMap() + filters(`<button data-domain="openviking" class="${domain === 'openviking' ? 'selected' : ''}" aria-pressed="${domain === 'openviking'}">OpenViking</button><button data-domain="snc" class="${domain === 'snc' ? 'selected' : ''}" aria-pressed="${domain === 'snc'}">SNC</button>`) + `<div class="result-caption">로컬 문서 검색 <span>·</span> ${shown.length}개 문서 <span>·</span> 원문 해시 확인</div><div class="knowledge-list">${data.knowledge.status !== 'available' ? empty('지식 뱅크를 찾을 수 없습니다', escape(data.knowledge.message)) : shown.length ? shown.map(doc => { const d = domainInfo(doc.domain); return `<button class="knowledge-row" data-doc="${doc.id}" data-kind="knowledge">${glyph(d, true)}<div><span class="doc-domain">${escape(d.english)}</span><h3>${escape(doc.title)}</h3><p>${escape(doc.summary)}</p><code>${escape(doc.path)}</code></div><span class="doc-date">${escape(doc.updated)}<small>PUBLIC · MARKDOWN</small></span><span>↗</span></button>`; }).join('') : empty('검색 결과가 없습니다', '다른 영역이나 검색어를 선택하세요.')}</div><div class="info-bar"><span>◉</span><p>공개 Wiki와 조각 스킬, 이 PC에 저장한 업무·이력·대화 기록은 로컬 OpenViking에서 검색합니다.</p></div>`;
@@ -478,9 +478,9 @@ function taskDetail(task,viewed,events) {
 }
 function settingsView() {
   return pageHeading(viewNames.settings,'서버 주소와 일반 라이선스는 앱의 SNC 메뉴에서 변경합니다.')+
-    `<section class="model-provider-settings"></section><section class="settings-card"><h2>로컬 OpenViking</h2><div data-bank-status>${bankStatus()}</div>
+    `<section class="model-provider-settings"></section><section class="settings-card"><h2>로컬 검색</h2><div data-bank-status>${bankStatus()}</div>
       <form id="viking-search"><label>스킬·Wiki 검색<input name="query" type="search" maxlength="500" required placeholder="예: Spring Boot 업그레이드"></label>
-      <button class="button primary" type="submit">OpenViking 검색</button><div id="viking-results" role="status"></div></form></section>`+reportSettings();
+      <button class="button primary" type="submit">검색</button><div id="viking-results" role="status"></div></form></section>`+reportSettings();
 }
 let consoleTarget=null;
 const consoleContainer=document.createElement('section');
@@ -514,7 +514,7 @@ function render() {
       void mountReportSettings($('.pdf-settings'),api);
     }else if(connectionError){
       main.innerHTML=empty('서버에 연결할 수 없습니다',escape(connectionError),
-        '<button class="button primary" id="retry">다시 시도</button> <a href="#settings" class="button secondary">로컬 OpenViking 열기</a>');
+        '<button class="button primary" id="retry">다시 시도</button> <a href="#settings" class="button secondary">로컬 검색 열기</a>');
       $('#retry').onclick=()=>location.reload();
     }
     return;
@@ -698,7 +698,10 @@ document.addEventListener('click', async event => {
     }
     if (target.dataset.flow) { pendingHandoff=undefined; selectedFlow = target.dataset.flow; if (currentView() === 'overview') location.hash = 'workflows'; else render(); }
     if (target.dataset.domain) { domain = target.dataset.domain; knowledgeScopeId=data.workflows.find(w=>w.domain===domain)?.id||'all'; render(); }
-    if (target.dataset.doc) await openDocument(target.dataset.doc, target.dataset.kind);
+    if (target.dataset.doc) {
+      if(target.dataset.search)void api('/api/local-search/opened',{method:'POST',body:JSON.stringify({searchId:target.dataset.search,kind:target.dataset.kind,id:target.dataset.doc})}).catch(()=>{});
+      await openDocument(target.dataset.doc, target.dataset.kind);
+    }
     if (target.dataset.prepare) prepare(target.dataset.prepare);
     if(target.dataset.task){
       selectedTask=target.dataset.task;
@@ -753,10 +756,10 @@ document.addEventListener('submit', async event => {
       await reload(); toast('단계와 근거를 저장했습니다.');
     } else if (form.id === 'viking-search') {
       const result=$('#viking-results');
-      result.textContent='OpenViking에서 검색 중…';
+      result.textContent='검색 중…';
       try{
-        const {results}=await api('/api/local-viking/search',{method:'POST',body:JSON.stringify(input)});
-        result.innerHTML=results.length?`<ul>${results.map(item=>`<li><button type="button" class="text-link" data-doc="${escape(item.id)}" data-kind="${escape(item.kind)}">${escape(item.title)} ↗</button><p>${escape(item.abstract)}</p></li>`).join('')}</ul>`:'검색 결과가 없습니다. 색인 상태와 검색어를 확인하세요.';
+        const {results,searchId}=await api('/api/local-search/search',{method:'POST',body:JSON.stringify(input)});
+        result.innerHTML=results.length?`<ul>${results.map(item=>`<li><button type="button" class="text-link" data-doc="${escape(item.id)}" data-kind="${escape(item.kind)}" data-search="${escape(searchId||'')}">${escape(item.title)} ↗</button><p>${escape(item.abstract)}</p>${item.related?.length?`<p class="related-docs">관련: ${item.related.map(other=>`<button type="button" class="text-link" data-doc="${escape(other.id)}" data-kind="${escape(other.kind)}">${escape(other.title)}</button>`).join(' · ')}</p>`:''}</li>`).join('')}</ul>`:'검색 결과가 없습니다. 색인 상태와 검색어를 확인하세요.';
       }catch(error){result.textContent=error.message;}
     }
   } catch (error) { const inline=form.querySelector('[role="alert"]');if(inline)inline.textContent=error.message;toast(error.message); }

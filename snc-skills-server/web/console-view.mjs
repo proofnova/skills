@@ -513,7 +513,7 @@ export function createConsoleView({ providerContainer, getSnapshot, get, post, o
       if(['enhanced','maximum'].includes(turn.contextEvidence?.quality?.mode)&&turn.contextEvidence.quality.requirements?.length){
         const q=turn.contextEvidence.quality,last=q.rounds?.filter(round=>round.review).at(-1)?.review;
         const statusText={met:'충족',partial:'부분',missing:'누락',wrong:'오류',na:'해당 없음'};
-        const verdict={PASSED:'모든 항목 충족',UNRESOLVED:'남은 항목 있음',TIME_LIMITED:'시간 한도로 검토 후 전달',REVIEW_UNAVAILABLE:'자체 검토 미완료',CANCELLED:'취소됨',DRAFT_FAILED:'초안 실패'}[q.status]??q.status;
+        const verdict={PASSED:'모든 항목 충족',UNRESOLVED:'남은 항목 있음',TIME_LIMITED:'시간 한도로 검토 후 전달',REVIEW_UNAVAILABLE:'자체 검토 미완료',CANCELLED:'취소됨',DRAFT_FAILED:'초안 실패',RATE_LIMITED:'요청 한도(429)로 추가 검토 없이 전달'}[q.status]??q.status;
         const met=last?last.results.filter(item=>item.status==='met'||item.status==='na').length:0;
         const check=make('details','','console-route console-quality');
         check.append(make('summary',`요구사항 점검 · ${last?met+'/'+q.requirements.length+' 충족':verdict} · 모델 호출 ${q.calls}회`));

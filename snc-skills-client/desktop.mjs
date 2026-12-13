@@ -3,7 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {mkdir,readFile,rename,unlink,writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import * as tls from 'node:tls';
-import {clientRoot,createOpenViking,localBank,localDocument} from './openviking.mjs';
+import {clientRoot,createLocalSearch,localBank,localDocument} from './local-search.mjs';
 import {createFileChanges} from './file-changes.mjs';
 import {createAgentBrowser} from './agent-browser.mjs';
 import {directLoopback,writeEndpoint} from './browser-endpoint.mjs';
@@ -16,7 +16,7 @@ import {createIntegrations} from './integrations.mjs';
 import {createReportService} from './pdf-report.mjs';
 import {reportTemplates} from './web/report-templates.mjs';
 
-// Before any connection pool exists: the work browser, local server and OpenViking never go through a proxy.
+// Before any connection pool exists: the work browser and local server never go through a proxy.
 directLoopback();
 const address='snc-client://workspace';
 const partition='snc-client';
@@ -37,7 +37,7 @@ const headers={
   'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
   'Content-Security-Policy':"default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
 };
-const ov=createOpenViking();
+const search=createLocalSearch();
 let modelProvider;
 function modelConnection(){
   modelProvider ??= createModelProvider({directory:path.join(app.getPath('userData'),'model-provider'),
@@ -56,7 +56,7 @@ function integrations(){
   });
   return connectionStore;
 }
-const records=createClientRecords({directory:localBank(),request:requestServer,index:(account,state)=>ov.indexRecords(account,state),
+const records=createClientRecords({directory:localBank(),request:requestServer,index:(account,state)=>search.indexRecords(account,state),
   modelProvider:{connection:account=>modelConnection().connection(account)},
   prepareIntegration:(account,input,plan)=>integrations().prepareSend(account,input,plan)});
 let window,connection,fileChanges,workAgent,reportService,registering=false,quitting=false;
@@ -227,7 +227,10 @@ async function serve(request){
           folderOf:async id=>(await changes()('folder',{id})).folder});
         if(action!=='start')return json(await workAgent[action](input));
         const {account}=await records.prepare(settings);
-        return json(workAgent.start({...input,connection:()=>modelConnection().connection(account)}));
+        // Both work engines reach the user's API/MCP connections (설정 › 연결) the way chat does, planned by this PC's model.
+        return json(workAgent.start({...input,connection:()=>modelConnection().connection(account),integrations:{
+          list:()=>integrations().agentList(account),writes:name=>integrations().agentWrites(account,name),
+          call:async(call,signal)=>integrations().agentCall(account,call,(await modelConnection().connection(account))?.plan,signal)}}));
       }
       if(route.startsWith('/api/browser-agent/')){
         const action=route.slice('/api/browser-agent/'.length);
@@ -299,16 +302,21 @@ async function serve(request){
         if(request.method!=='POST')return json({},405);
         return json(await changes()(route.slice('/api/local-changes/'.length),await request.json()));
       }
-      if(route==='/api/local-viking/status' && request.method==='GET')return json(ov.status());
-      if(route==='/api/local-viking/search' && request.method==='POST'){
+      if(route==='/api/local-search/status' && request.method==='GET')return json(search.status());
+      if(route==='/api/local-search/search' && request.method==='POST'){
         const payload=await request.json();
         const {account}=await records.prepare(settings);
-        return json(await ov.search(payload.query,account));
+        return json(await search.search(payload.query,account));
+      }
+      if(route==='/api/local-search/opened' && request.method==='POST'){
+        const {searchId,kind,id}=await request.json();
+        if(typeof searchId!=='string'||typeof kind!=='string'||typeof id!=='string')return json({error:'잘못된 요청입니다.'},400);
+        return json(await search.opened(searchId,kind,id));
       }
       if(route==='/api/document' && request.method==='GET'){
         if(url.searchParams.get('kind')==='record'){
           const {account}=await records.prepare(settings);
-          const record=ov.privateDocument(account,url.searchParams.get('id'));
+          const record=search.privateDocument(account,url.searchParams.get('id'));
           return record?json(record):json({error:'이 Client에서 기록을 찾을 수 없습니다.'},404);
         }
         const local=await localDocument(url.searchParams.get('kind'),url.searchParams.get('id'));
@@ -354,7 +362,7 @@ async function serve(request){
         return json({error:message},503);
       }
       if(error.status===401){connection=null;void agentBrowser.close();setImmediate(()=>void navigate('/activation/'));}
-      return json({error:route.startsWith('/api/local-viking/')||error.status?error.message:'SNC 서버 연결과 Client 원본 저장소를 확인하세요.',
+      return json({error:route.startsWith('/api/local-search/')||error.status?error.message:'SNC 서버 연결과 Client 원본 저장소를 확인하세요.',
         ...(error.code?{code:error.code}:{})},error.status||503);
     }
   }
@@ -373,7 +381,7 @@ else{
   app.whenReady().then(sweepWorkHistory);
   app.on('second-instance',()=>{if(window?.isMinimized())window.restore();window?.focus();});
   app.whenReady().then(async()=>{
-    void ov.start();
+    void search.start();
     connection=await loadSettings();
     const isolated=session.fromPartition(partition);
     isolated.setPermissionRequestHandler((_contents,permission,callback)=>callback(permission==='clipboard-sanitized-write'));
@@ -400,7 +408,7 @@ app.on('before-quit',event=>{
   if(quitting)return;
   event.preventDefault();
   quitting=true;
-  ov.close();
+  search.close();
   void agentBrowser.close().finally(()=>app.quit());
 });
 app.on('window-all-closed',()=>app.quit());

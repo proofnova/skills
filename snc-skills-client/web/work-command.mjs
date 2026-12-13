@@ -88,15 +88,49 @@ export function workLevel(text) {
   return (band - 1) * 5 + 1 + Math.round(place * 4);
 }
 
-/** {mode:'goal'|'task', goal} for the work agent, {mode:'chat', text} for a written answer. */
+// A time budget for the work: "/시간 30분" (/time 45m, 1시간 30분, 2h) before the request, or "30분 안에", "1시간 이내로",
+// "2시간 내로" in it. 1 minute to 24 hours.
+const amount = String.raw`(?:\d+(?:\.\d+)?\s*(?:시간|h|hours?|hrs?|분|m|mins?|minutes?)\s*)+`;
+const timePrefix = new RegExp(String.raw`^\s*\/(?:시간|time|제한)\s+(${amount})(?=\s|$)\s*`, 'iu');
+const timeWithin = new RegExp(String.raw`(?:^|\s)((?:\d+(?:\.\d+)?\s*(?:시간|분)\s*)+)(?:안에|이내(?:로|에)?|내(?:로|에))`, 'u');
+export function minutesOf(text) {
+  let minutes = 0;
+  for (const [, number, unit] of String(text ?? '').matchAll(/(\d+(?:\.\d+)?)\s*(시간|h|hours?|hrs?|분|m|mins?|minutes?)/giu))
+    minutes += Number(number) * (/^(?:시간|h)/iu.test(unit) ? 60 : 1);
+  return minutes >= 1 ? Math.min(1440, Math.round(minutes)) : null;
+}
+// {minutes, text}: the budget, and the text without a /시간 prefix (a budget said in the request stays in it).
+export function workBudget(text) {
+  const value = String(text ?? '');
+  const prefixed = timePrefix.exec(value);
+  if (prefixed) return {minutes: minutesOf(prefixed[1]), text: value.slice(prefixed[0].length)};
+  const said = timeWithin.exec(value);
+  return {minutes: said ? minutesOf(said[1]) : null, text: value};
+}
+// "/예상 …": how long the work would take, without doing it.
+const estimatePrefix = /^\s*\/(?:예상|estimate)(?=\s|$)\s*/iu;
+
+/** {mode:'goal'|'task'|'estimate', goal, level, minutes?} for the work agent, {mode:'chat', text} for a written answer. */
+export function workRequest(text, hasFolder = false) {
+  // A time budget may come first ("/시간 30분 /목표 …") or right after the way of working ("/목표 /시간 1시간 …").
+  const first = timePrefix.test(String(text ?? '')) ? workBudget(text) : {minutes: null, text};
+  const request = requestOf(first.text, hasFolder);
+  if (request.mode === 'chat') return request;
+  const inner = first.minutes ? {minutes: first.minutes, text: request.goal} : workBudget(request.goal);
+  return {...request, goal: inner.text.trim(), ...(inner.minutes ? {minutes: inner.minutes} : {})};
+}
 // A speed prefix (/빠르게, /꼼꼼히) may come before the others ("/빠르게 /대화 …"); the answer keeps it.
 const speedPrefix = /^\s*\/(?:빠르게|빨리|quick|fast|꼼꼼히|꼼꼼하게|자세히|상세히|full)(?=\s|$)\s*/iu;
-export function workRequest(text, hasFolder = false) {
+function requestOf(text, hasFolder) {
   const whole = String(text ?? '');
   const speed = speedPrefix.exec(whole)?.[0] ?? '';
   const value = whole.slice(speed.length);
   if (speed && chatPrefix.test(value)) return {mode: 'chat', text: speed.trim() + ' ' + value.replace(chatPrefix, '').trim()};
   if (goalPrefix.test(value)) return {mode: 'goal', goal: value.replace(goalPrefix, '').trim(), level: maxLevel};
+  if (estimatePrefix.test(value)) {
+    const goal = value.replace(estimatePrefix, '');
+    return {mode: 'estimate', goal: goal.trim(), level: workLevel(workBudget(goal).text)};
+  }
   // /규모 N, /장기 and /단기 always mean work for the agent, at that level.
   for (const prefix of [levelPrefix, longPrefix, shortPrefix])
     if (prefix.test(value)) return {mode: 'task', goal: value.replace(prefix, '').trim(), level: workLevel(value)};
@@ -117,8 +151,8 @@ const stageNames = stages => (Array.isArray(stages) ? stages : []).map((stage, i
 function workflowBrief(workflow) {
   const lines = [`업무 「${workflow.name}」${workflow.description ? ': ' + workflow.description : ''}`];
   if (workflow.inputs?.length) lines.push('필요한 입력:\n' + bullets(workflow.inputs));
-  if (workflow.stages?.length) lines.push('단계 (이 순서로 수행): ' + stageNames(workflow.stages));
-  if (workflow.acceptance?.length) lines.push('완료 기준 (모두 충족):\n' + bullets(workflow.acceptance, 10));
+  if (workflow.stages?.length) lines.push('단계 (요청에 해당하는 것만, 이 순서로): ' + stageNames(workflow.stages));
+  if (workflow.acceptance?.length) lines.push('완료 기준 (요청에 해당하는 것만):\n' + bullets(workflow.acceptance, 10));
   return lines.join('\n');
 }
 
@@ -155,6 +189,8 @@ export function targetBrief(snapshot, target) {
       parts.push(lines.join('\n'));
     }
   }
-  parts.push('이 대상의 단계 중 이번 요청에 해당하는 것만 계획(plan)에 반영하고, 요청과 관계없는 단계·도구·시스템(예: 패키지 저장소, 배포)은 건너뛰세요. 완료 보고에는 해당 기준별 충족 근거(파일·명령 결과)를 적으세요.');
+  // A 업무 lists every stage it may need; the request says which. Doing them all (a design document request that ends
+  // in a new page, a server and E2E tests) multiplies the model calls, and the provider's limits answer with 429.
+  parts.push('이 대상의 단계와 기준은 이번 요청이 요구하는 범위에서만 적용하세요. 요청하지 않은 산출물(예: 문서를 요청했는데 화면 구현·서버·E2E 테스트)은 만들지 말고, 요청과 관계없는 단계·도구·시스템(예: 패키지 저장소, 배포)은 건너뛰세요. 완료 보고에는 해당 기준별 충족 근거(파일·명령 결과)를 적으세요.');
   return parts.join('\n\n').slice(0, 6000);
 }

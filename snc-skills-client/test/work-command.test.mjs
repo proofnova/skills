@@ -69,8 +69,8 @@ test('a target brief gives the agent the stages, assignments and completion crit
   };
   const business = targetBrief(snapshot, {type: 'business', id: 'snc-test'});
   assert.match(business, /업무 「테스트 업무」: 근거로 검증합니다\./u);
-  assert.match(business, /단계 \(이 순서로 수행\): 1\. 테스트 설계 → 2\. 브라우저 검증/u);
-  assert.match(business, /완료 기준 \(모두 충족\):\n- E2E 통과\n- 회귀 없음/u);
+  assert.match(business, /단계 \(요청에 해당하는 것만, 이 순서로\): 1\. 테스트 설계 → 2\. 브라우저 검증/u);
+  assert.match(business, /완료 기준 \(요청에 해당하는 것만\):\n- E2E 통과\n- 회귀 없음/u);
   const employee = targetBrief(snapshot, {type: 'employee', id: 'qa'});
   assert.match(employee, /직원 「하늘」 \(독립 검증\): 실패를 재현합니다\./u);
   assert.match(employee, /업무 「테스트 업무」/u);
@@ -92,4 +92,19 @@ test('absolute paths in an instruction are found and rewritten relative to the w
   assert.equal(relativeInstruction('C:\\work\\app에서 C:\\work\\app\\a.txt 삭제해줘',
     [{written: 'C:\\work\\app에서', rest: '에서', relative: '.'}, {written: 'C:\\work\\app\\a.txt', rest: '', relative: 'a.txt'}]),
     '작업 폴더에서 a.txt 삭제해줘');
+});
+
+test('a time budget comes from /시간 or from the request, and /예상 asks for the estimate alone', async () => {
+  const {workRequest, minutesOf, workBudget} = await import('../web/work-command.mjs');
+  assert.deepEqual(workRequest('/시간 30분 로그인 화면 만들어줘', true), {mode: 'task', goal: '로그인 화면 만들어줘', level: workRequest('로그인 화면 만들어줘', true).level, minutes: 30});
+  assert.equal(workRequest('/시간 1시간 30분 /목표 결제 E2E 통과').minutes, 90);
+  assert.deepEqual(workRequest('/목표 /time 2h 결제 E2E 통과'), {mode: 'goal', goal: '결제 E2E 통과', level: 50, minutes: 120});
+  // Said in the request, it stays in it.
+  assert.deepEqual([workRequest('결제 모듈을 1시간 안에 리팩터링해줘', true).minutes, workRequest('결제 모듈을 1시간 안에 리팩터링해줘', true).goal], [60, '결제 모듈을 1시간 안에 리팩터링해줘']);
+  assert.equal(workRequest('/예상 결제 모듈 리팩터링').mode, 'estimate');
+  assert.equal(workRequest('/예상 /시간 30분 README 고쳐줘').minutes, 30);
+  assert.equal(workRequest('/에이전트 README 고쳐줘').minutes, undefined);
+  assert.equal(workRequest('30분 안에 뭐가 좋을까?').mode, 'chat');
+  assert.deepEqual([minutesOf('1.5시간'), minutesOf('45m'), minutesOf('0분'), minutesOf('99시간')], [90, 45, null, 1440]);
+  assert.deepEqual(workBudget('그냥 해줘'), {minutes: null, text: '그냥 해줘'});
 });
