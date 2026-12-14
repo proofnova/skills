@@ -1,15 +1,38 @@
 # skills
 
-이번 반영점에서 바뀐 파일과, 오프라인 설치에 필요한 아티팩트(`snc-skills-server/offline/` 전체)를 원래 경로 그대로 올립니다. 이전 반영점의 파일은 지웠습니다. 설치된 작업 폴더(예: `C:\SNC`)의 같은 경로에 덮어쓰고, 앱과 서버를 완전히 종료한 뒤 `snc-skills-server\start-with-client.cmd`로 다시 실행하세요.
+SNC Workspace 전체 묶음입니다. 아래 세 저장소의 main을 그대로 담았습니다(git으로 관리되는 파일 전체). 오프라인 설치에 필요한 실행 환경과 검색 묶음(`snc-skills-server/offline/`)도 포함합니다.
 
-## 2026-12-14 15:50
-
-| 반영점 | 파일 |
+| 폴더 | 원본 저장소 · 커밋 |
 |---|---|
-| 오프라인 의미 검색: 검색 모델과 ONNX 런타임을 오프라인 묶음에 넣었습니다. bootstrap이 처음 실행될 때 `.snc-tools\search`에 풀고, 앱과 서버는 `node_modules`나 모델이 없으면 여기서 불러옵니다. 인터넷 없이도 의미 검색이 됩니다 | `snc-skills-client/semantic.mjs`, `snc-skills-server/bootstrap.ps1`, `snc-skills-server/bootstrap.sh`, `snc-skills-server/setup-local.mjs` |
-| 검색 묶음 빌드: 모델(공통 85MB), Linux x64 런타임(18MB), Windows x64 런타임(29MB)을 45MB 조각과 SHA-256으로 `offline/`에 추가합니다. `build-offline.sh`가 마지막에 실행합니다 | `snc-skills-server/packaging/build-offline-search.sh`, `snc-skills-server/packaging/build-offline.sh` |
-| 오프라인 아티팩트 전체: 실행 환경(Node.js·Python·Electron, Linux/Windows 각 약 210MB)과 검색 묶음. 조각 파일은 bootstrap이 `parts.txt`의 SHA-256으로 확인한 뒤 합쳐서 풉니다 | `snc-skills-server/offline/` (parts.txt, .gitignore, .gitattributes, runtime-linux-x64.tar.gz.001–005, runtime-windows-x64.tar.gz.001–005, search-model.tar.gz.001–002, search-linux-x64.tar.gz.001, search-windows-x64.tar.gz.001) |
+| `snc-skills-client` | snclabs/snc-skills-client · f51ae8d |
+| `snc-skills-server` | snclabs/snc-skills-server · 28a32c9 |
+| `ai-data-bank` | snclabs/ai-data-bank · 06c4b4a |
 
-원본 커밋: snc-skills-client 24d61d7..f51ae8d · snc-skills-server 409e3ff..28a32c9 (offline/은 28a32c9 기준 전체)
+이전 기록은 2026-12-14에 정리했습니다. 이 커밋 하나가 전체입니다.
 
-오프라인 PC에서는 Windows의 경우 `snc-skills-server\bootstrap.ps1`, Linux의 경우 `bash snc-skills-server/bootstrap.sh`를 한 번 실행하면 실행 환경과 검색 묶음이 `.snc-tools`에 풀립니다. Windows에서 푸는 과정은 이 반영에서 직접 실행해 보지 못했습니다. Linux는 빈 작업 폴더에서 확인했습니다.
+## 설치 (오프라인 가능)
+
+1. 세 폴더를 한 작업 폴더(예: `C:\SNC`) 안에 나란히 둡니다.
+2. 처음 한 번 bootstrap을 실행합니다.
+   - Windows: `snc-skills-server\bootstrap.ps1`
+   - Linux: `bash snc-skills-server/bootstrap.sh`
+3. bootstrap이 `snc-skills-server/offline/`의 조각 파일을 `parts.txt`의 SHA-256으로 확인한 뒤 `.snc-tools`에 풉니다.
+   - `.snc-tools/runtime`: 실행 환경(Node.js·Python·Electron)
+   - `.snc-tools/search`: 검색 묶음(의미 검색 모델과 ONNX 런타임)
+   
+   인터넷 없이도 앱과 서버, 의미 검색이 동작합니다.
+4. 그 뒤로는 `snc-skills-server\start-with-client.cmd`(Linux는 `start-with-client.sh`)로 서버와 앱을 함께 실행합니다.
+
+## 이번 반영의 주요 변경
+
+- 로컬 검색: SQLite FTS5와 다국어 의미 검색(multilingual-e5-small)을 앱·서버 안에서 실행합니다. OpenViking은 쓰지 않습니다.
+- 명령 프롬프트:
+  - 작업 중 대기열(바로 보내기·수정·삭제)
+  - 보내기·중지 버튼 하나로 통합
+  - Codex 엔진은 이 PC의 Codex 로그인으로 실행하며, Codex와 같은 대화를 보여 줍니다
+- MCP & API: Nexus Repository 연결 형식
+- 파일 지도·리소스 지도: 다국어·인프라 분석, 에이전트에 지도 요약 전달
+- 효율: 모델은 필요할 때만 올리고, 서버는 뱅크가 바뀐 때만 다시 스캔합니다
+- 오프라인: 검색 모델과 ONNX 런타임을 묶음에 포함했습니다
+
+Windows에서 오프라인 묶음을 푸는 과정은 이번 반영에서 직접 실행해 보지 못했습니다. Linux는 빈 작업 폴더에서 확인했습니다.

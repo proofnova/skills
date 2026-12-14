@@ -1,0 +1,76 @@
+{
+  "domains": [
+    {
+      "id": "development",
+      "name": "개발",
+      "english": "Development",
+      "description": "업무의 맥락을, 작동하는 제품으로.",
+      "icon": "◇",
+      "color": "#68a5ff"
+    },
+    {
+      "id": "code",
+      "name": "코드",
+      "english": "Code Engineering",
+      "description": "읽기 쉬운 코드, 믿을 수 있는 변경.",
+      "icon": "⌘",
+      "color": "#b39cff"
+    },
+    {
+      "id": "testing",
+      "name": "테스트",
+      "english": "Quality Engineering",
+      "description": "검증은 근거로 남습니다.",
+      "icon": "◎",
+      "color": "#66dfc1"
+    },
+    {
+      "id": "esh",
+      "name": "ESH",
+      "english": "Environment · Safety · Health",
+      "description": "현장의 안전을, 시스템의 원칙으로.",
+      "icon": "⬡",
+      "color": "#f2c078"
+    },
+    {
+      "id": "erp",
+      "name": "ERP",
+      "english": "SAP & Enterprise",
+      "description": "업무와 데이터가 자연스럽게 이어지도록.",
+      "icon": "▦",
+      "color": "#8cbcff"
+    },
+    {
+      "id": "operations",
+      "name": "모니터링",
+      "english": "Monitoring & Incident Response",
+      "description": "서비스 이상 감지, 장애 수정, 복구 검증과 재발 방지를 연결합니다.",
+      "icon": "◌",
+      "color": "#f098a8"
+    },
+    {
+      "id": "common",
+      "name": "공통 업무",
+      "english": "Required Common Workflow",
+      "description": "모든 업무에 함께 적용하는 준비·검증·인계 절차.",
+      "icon": "◈",
+      "color": "#72d6f0"
+    },
+    {
+      "id": "methodology",
+      "name": "SNC 방법론",
+      "english": "SNC Engineering Methodology",
+      "description": "요구·설계·구현·독립 검증·승인 증적을 이어서 남기는 개발 방법론.",
+      "icon": "◇",
+      "color": "#a092e8"
+    },
+    {
+      "id": "analysis",
+      "name": "분석",
+      "english": "Analysis",
+      "description": "질문에서 근거 있는 결론까지.",
+      "icon": "◔",
+      "color": "#f29ac0"
+    }
+  ]
+}

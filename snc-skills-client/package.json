@@ -1,0 +1,60 @@
+{
+  "name": "snc-skills-client",
+  "version": "1.0.17",
+  "productName": "SNC Workspace Client",
+  "private": true,
+  "type": "module",
+  "main": "desktop.mjs",
+  "files": [
+    "desktop.mjs",
+    "client-records.mjs",
+    "command-history.mjs",
+    "model-provider.mjs",
+    "integrations.mjs",
+    "integration-discovery.mjs",
+    "agent-browser.mjs",
+    "browser-endpoint.mjs",
+    "browser-agent.mjs",
+    "work-agent.mjs",
+    "code-reuse.mjs",
+    "codex-engine.mjs",
+    "codex-instructions.md",
+    "patch-text.mjs",
+    "background.mjs",
+    "e2e-modules/",
+    "agent-browser-pointer.mjs",
+    "playwright-fixture.mjs",
+    "file-changes.mjs",
+    "project-maps.mjs",
+    "project_map_scan.py",
+    "pdf-report.mjs",
+    "local-search.mjs",
+    "search-index.mjs",
+    "synonyms.json",
+    "install-ubuntu.sh",
+    "start.sh",
+    "web/",
+    "knowledge/",
+    "semantic.mjs",
+    "models/"
+  ],
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.mjs",
+    "eval:search": "node eval/search-eval.mjs --set all --scale 20000",
+    "test:browser-e2e": "node --test test/agent-browser-e2e.test.mjs",
+    "model:install": "node scripts/install-model.mjs",
+    "knowledge:vectors": "node scripts/embed-knowledge.mjs"
+  },
+  "dependencies": {
+    "@huggingface/tokenizers": "0.2.0",
+    "@playwright/test": "1.64.1",
+    "onnxruntime-node": "1.30.0"
+  },
+  "devDependencies": {
+    "electron": "45.5.0"
+  }
+}

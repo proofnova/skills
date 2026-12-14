@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+runtime=/opt/snc-workspace-client
+exec "$runtime/electron" --class=snc-workspace-client "$@"

@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "ownerSkill": "snc-knowledge-wiki",
+  "root": "knowledge",
+  "eligibility": "explicit-frontmatter-wiki-true",
+  "description": "재사용 가능한 기술 지식 원문만 Wiki에 포함한다. 업무·이력·개인 설정·프로젝트 운영 정책은 전체 데이터 뱅크에 별도 보관한다."
+}

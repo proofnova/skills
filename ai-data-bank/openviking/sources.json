@@ -1,0 +1,12 @@
+{
+  "checked": "2026-11-14",
+  "upstream": "https://github.com/volcengine/OpenViking",
+  "documents": [
+    "docs/en/api/02-resources.md",
+    "docs/en/api/01-overview.md",
+    "docs/en/guides/01-configuration.md",
+    "docs/en/guides/04-authentication.md",
+    "docs/en/getting-started/03-quickstart-server.md"
+  ],
+  "note": "연동 계약 확인에 사용. upstream main은 변경될 수 있으므로 서버 업그레이드 시 재검증한다. 원문 전체나 upstream 코드는 배포하지 않는다."
+}
