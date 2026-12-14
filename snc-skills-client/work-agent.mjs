@@ -16,7 +16,7 @@ import {objects} from './browser-agent.mjs';
 import {copiedCode, copiedNote, helperIndex, isSource} from './code-reuse.mjs';
 import {gentle} from './background.mjs';
 import {repairPatch} from './patch-text.mjs';
-import {codexCatalog, codexConfig, exploration, findCodex, mcpResponder, shownCommand, startCodexGateway} from './codex-engine.mjs';
+import {codexCatalog, codexConfig, codexSignedIn, exploration, findCodex, mcpResponder, shownCommand, startCodexGateway} from './codex-engine.mjs';
 import {compareLines} from './web/file-changes-view.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -1960,38 +1960,52 @@ export function createWorkAgent({directory, account = () => '', browser, browser
     };
     const binary = await findCodex({resources: process.resourcesPath});
     if (!binary) return fallback('Codex 실행 파일을 찾지 못했습니다. Codex CLI를 설치하거나 SNC_CODEX_BIN에 경로를 지정하세요.');
-    if (descriptor.wire_api !== 'responses') return fallback('Codex 엔진은 Responses API로만 동작합니다. 설정 › AI API 연동에서 wire_api를 responses로 바꾸세요.');
-    if (typeof model.forward !== 'function') return fallback('이 AI API 연결은 Codex 엔진을 지원하지 않습니다.');
+    // Signed in to Codex: Codex as the user knows it (their account, model, settings and threads), the same answers
+    // as the Codex app. Otherwise Codex runs on the app's AI API connection through the gateway.
+    const own = await codexSignedIn(binary);
+    if (!own && descriptor.wire_api !== 'responses') return fallback('Codex 엔진은 Responses API로만 동작합니다. 설정 › AI API 연동에서 wire_api를 responses로 바꾸거나 이 PC에서 codex login으로 로그인하세요.');
+    if (!own && typeof model.forward !== 'function') return fallback('이 AI API 연결은 Codex 엔진을 지원하지 않습니다.');
     run.engine = 'codex';
+    run.codexMode = own ? 'account' : 'api';
     const work = await workContext(run);
     const {root} = work;
     // The conversation is Codex's own, as in the Codex app: the user's words go to Codex unchanged (no criteria,
     // estimate or task wrapper of ours), each session continues one Codex thread, and what Codex says, thinks, runs
     // and changes is shown as it comes. The session's work target and project notes go in as developer
     // instructions, where Codex expects them.
-    const previous = (await history_(run.sessionId)).filter(item => item.codexThread && item.folder === run.folder && item.id !== run.id).at(-1);
+    const previous = (await history_(run.sessionId)).filter(item => item.codexThread && item.folder === run.folder && item.id !== run.id &&
+      (item.codexMode ?? 'api') === run.codexMode).at(-1);
     if (run.controller.signal.aborted) { run.status = 'STOPPED'; return true; }
-    const home = path.join(directory, 'codex-home');
-    await mkdir(home, {recursive: true, mode: 0o700});
-    // Codex keeps each thread's record (sessions/YYYY/MM/DD); those older than two weeks are no longer resumed.
-    await pruneFolders(path.join(home, 'sessions'), 3, Date.now() - 14 * 86400000).catch(() => {});
-    const catalog = path.join(home, 'catalog.json');
-    await writeFile(catalog, JSON.stringify(await codexCatalog({model: descriptor.model})), {mode: 0o600});
-    await writeFile(path.join(home, 'config.toml'), codexConfig({model: descriptor.model, effort: descriptor.reasoningEffort, catalog,
-      developer: codexRules(run, work)}), {mode: 0o600});
     const snapshot = await takeSnapshot(run, root);
     const state = {n: 0, items: new Map(), pending: '', final: '', texts: new Map(), seen: new Map(), snapshot, root, usage: {input: 0, output: 0}};
-    const gateway = await startCodexGateway({forward: model.forward, mcp: mcpResponder(codexTools(run, root, state))});
+    let launch, gateway;
+    if (own) {
+      // Exactly what `codex exec` does for this user (Agent mode: the work folder writable, no network); nothing of
+      // the app's is added to Codex's instructions, model or tools.
+      launch = {args: ['-s', 'workspace-write'], env: process.env.CODEX_HOME ? {CODEX_HOME: process.env.CODEX_HOME} : {}};
+    } else {
+      const home = path.join(directory, 'codex-home');
+      await mkdir(home, {recursive: true, mode: 0o700});
+      // Codex keeps each thread's record (sessions/YYYY/MM/DD); those older than two weeks are no longer resumed.
+      await pruneFolders(path.join(home, 'sessions'), 3, Date.now() - 14 * 86400000).catch(() => {});
+      const catalog = path.join(home, 'catalog.json');
+      await writeFile(catalog, JSON.stringify(await codexCatalog({model: descriptor.model})), {mode: 0o600});
+      await writeFile(path.join(home, 'config.toml'), codexConfig({model: descriptor.model, effort: descriptor.reasoningEffort, catalog,
+        developer: codexRules(run, work)}), {mode: 0o600});
+      gateway = await startCodexGateway({forward: model.forward, mcp: mcpResponder(codexTools(run, root, state))});
+      launch = {args: ['-c', `model_providers.snc.base_url=${JSON.stringify(gateway.url)}`, '-c', `mcp_servers.snc.url=${JSON.stringify(gateway.url.replace(/\/v1$/u, '/mcp'))}`],
+        env: {CODEX_HOME: home, SNC_CODEX_TOKEN: gateway.token}};
+    }
     run.codexBinary = binary;
     try {
       let prompt = run.goal, thread = previous?.codexThread ?? null, wrapped = false;
       for (let round = 0; ; round++) {
         const timeout = turnTimeout({total: minutesFor(run) * 60000, used: Date.now() - run.started, budget: run.budget, wrapped});
-        let turn = await codexTurn(run, {binary, home, root, gateway, prompt, thread, state, timeout});
+        let turn = await codexTurn(run, {binary, launch, root, prompt, thread, state, timeout});
         // A thread Codex no longer has (older than two weeks, another PC): the conversation starts anew.
         if (turn.error && thread && !state.thread && !state.final && round === 0) {
           thread = null;
-          turn = await codexTurn(run, {binary, home, root, gateway, prompt, thread, state, timeout});
+          turn = await codexTurn(run, {binary, launch, root, prompt, thread, state, timeout});
         }
         thread = state.thread ?? thread;
         run.codexThread = thread;
@@ -2027,7 +2041,7 @@ export function createWorkAgent({directory, account = () => '', browser, browser
         return true;
       }
     } finally {
-      await gateway.close().catch(() => {});
+      await gateway?.close().catch(() => {});
       await rm(snapshot.folder, {recursive: true, force: true}).catch(() => {});
       if (state.usage.input || state.usage.output) run.usage = state.usage;
     }
@@ -2085,17 +2099,15 @@ export function createWorkAgent({directory, account = () => '', browser, browser
   }
 
   // One Codex turn (a new thread, or the next turn of the same thread): its JSON events become steps as they come.
-  function codexTurn(run, {binary, home, root, gateway, prompt, thread, state, timeout}) {
+  function codexTurn(run, {binary, launch, root, prompt, thread, state, timeout}) {
     // Codex numbers its items from the start in every turn.
     state.items = new Map();
     return new Promise(resolve => {
-      const args = ['exec', '--json', '--skip-git-repo-check', '-C', root,
-        '-c', `model_providers.snc.base_url=${JSON.stringify(gateway.url)}`,
-        '-c', `mcp_servers.snc.url=${JSON.stringify(gateway.url.replace(/\/v1$/u, '/mcp'))}`, ...(thread ? ['resume', thread] : []), '-'];
+      const args = ['exec', '--json', '--skip-git-repo-check', '-C', root, ...launch.args, ...(thread ? ['resume', thread] : []), '-'];
       let child;
       try {
         child = spawn(binary, args, {cwd: root, windowsHide: true, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'],
-          env: {...commandEnvironment(), CODEX_HOME: home, SNC_CODEX_TOKEN: gateway.token}});
+          env: {...commandEnvironment(), ...launch.env}});
       } catch (error) { resolve({error: error.message}); return; }
       gentle(child);
       run.child = child;

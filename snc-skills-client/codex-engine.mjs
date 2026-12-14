@@ -7,6 +7,7 @@
 // certificates). Codex never sees the key. The gateway also lets a server that only knows function tools serve
 // Codex's apply_patch (a "custom" freeform tool): it is offered as a function with one string argument, and the
 // server's calls are turned back into custom tool calls.
+import {execFile} from 'node:child_process';
 import http from 'node:http';
 import {randomBytes, timingSafeEqual} from 'node:crypto';
 import {constants} from 'node:fs';
@@ -41,6 +42,17 @@ export function codexCandidates({env = process.env, platform = process.platform,
     else list.push('/usr/lib/chatgpt/resources/codex', '/opt/ChatGPT/resources/codex');
   }
   return [...new Set(list)];
+}
+
+// Whether this PC's Codex is signed in (its own ChatGPT or API key login). Then the Codex engine runs Codex with
+// the user's own account, model and settings (~/.codex), so it answers exactly as the Codex app does; otherwise it
+// runs through the app's AI API connection. SNC_CODEX_ACCOUNT=0 always uses the app's connection.
+export function codexSignedIn(binary, {env = process.env} = {}) {
+  if (env.SNC_CODEX_ACCOUNT === '0') return Promise.resolve(false);
+  return new Promise(resolve => {
+    execFile(binary, ['login', 'status'], {timeout: 10000, windowsHide: true, env}, (error, stdout, stderr) =>
+      resolve(!error && /logged in/iu.test(String(stdout) + String(stderr))));
+  });
 }
 
 export async function findCodex(options) {
@@ -315,7 +327,8 @@ export function shownCommand(command) {
   const wrapped = /^(?:\S*[\/\\])?(?:bash|zsh|sh)(?:\.exe)?\s+-l?c\s+(['"])([\s\S]*)\1$/u.exec(text)
     ?? /^(?:\S*[\/\\])?(?:powershell|pwsh)(?:\.exe)?\s+(?:-\w+\s+)*-Command\s+(['"])([\s\S]*)\1$/iu.exec(text);
   if (!wrapped) return text;
-  return wrapped[1] === "'" ? wrapped[2].replace(/'\\''/gu, "'") : wrapped[2].replace(/\\(["\\$`])/gu, '$1');
+  // Inside single quotes a quote is written '\'' or '"'"' (Codex uses the second).
+  return wrapped[1] === "'" ? wrapped[2].replace(/'\\''|'"'"'/gu, "'") : wrapped[2].replace(/\\(["\\$`])/gu, '$1');
 }
 
 // A command that only looks (reads a file, lists a folder, searches), shown grouped under 탐색함 like Codex does:
@@ -326,11 +339,16 @@ export function exploration(command) {
   const words = line.replace(/\s2>\/dev\/null$/u, '').replace(/\s\|\s*head(?:\s+-n?\s*\d+)?$/u, '').match(/'[^']*'|"[^"]*"|\S+/gu) ?? [];
   const unquote = word => word.replace(/^(['"])([\s\S]*)\1$/u, '$2');
   const [program, ...rest] = words.map(unquote);
-  const operands = rest.filter(word => !word.startsWith('-') && !/^\d+(?:,\d+)?p?$/u.test(word));
+  // Options that take a value (rg -g '!.git', grep -e x, head -n 5): the value is not a file or a pattern.
+  const valued = /^(?:-[gtTemABCf]|--(?:glob|iglob|type|type-not|regexp|max-count|context|before-context|after-context|lines|file|max-depth|maxdepth))$/u;
+  const operands = rest.filter((word, index) => !word.startsWith('-') && !valued.test(rest[index - 1] ?? '') && !/^\d+(?:,\d+)?p?$/u.test(word));
   if (/^(?:cat|nl|head|tail|less|bat|type|Get-Content)$/iu.test(program ?? '') || (program === 'sed' && rest.includes('-n')))
     return operands.length ? {action: 'read', target: operands.join(', ')} : null;
   if (/^(?:ls|dir|tree|Get-ChildItem)$/iu.test(program ?? '')) return {action: 'list', target: operands.join(' ') || '.'};
-  if (program === 'find') return {action: 'list', target: rest.map(unquote).join(' ')};
+  // find lists files under its first path, as Codex shows it ("목록 .").
+  if (program === 'find') return {action: 'list', target: rest.find(word => !word.startsWith('-')) ?? '.'};
+  // rg --files lists files; other rg/grep calls search for their pattern.
+  if (program === 'rg' && rest.includes('--files')) return {action: 'list', target: operands.join(' ') || '.'};
   if (/^(?:rg|grep|ag|Select-String)$/iu.test(program ?? '')) return {action: 'search', target: operands.join(' ')};
   return null;
 }

@@ -102,6 +102,11 @@ test('Codex config, binary search and how its commands are shown', () => {
   assert.deepEqual(exploration("sed -n '1,40p' src/a.js"), {action: 'read', target: 'src/a.js'});
   assert.deepEqual(exploration('rg -n "formatWon" src'), {action: 'search', target: 'formatWon src'});
   assert.deepEqual(exploration('ls src'), {action: 'list', target: 'src'});
+  // Codex quotes a quote inside single quotes as '"'"'; rg --files lists, and option values are not targets.
+  assert.equal(shownCommand(`/bin/bash -lc 'rg --files -g '"'"'!.git'"'"''`), "rg --files -g '!.git'");
+  assert.deepEqual(exploration("rg --files --hidden -g '!.git'"), {action: 'list', target: '.'});
+  assert.deepEqual(exploration('rg -n "formatWon" -g "*.js" src'), {action: 'search', target: 'formatWon src'});
+  assert.deepEqual(exploration("find . -path './.git' -prune -o -type f -print"), {action: 'list', target: '.'});
   assert.equal(exploration('cat a.js > b.js'), null);
   assert.equal(exploration('npm test'), null);
 });
@@ -111,6 +116,11 @@ test('Codex config, binary search and how its commands are shown', () => {
 const fakeCodex = `#!/usr/bin/env node
 const fs = require('fs'), path = require('path');
 const args = process.argv.slice(2);
+if (args[0] === 'login') {
+  // Signed in only when the test says so (FAKE_CODEX_SIGNED_IN=1).
+  if (process.env.FAKE_CODEX_SIGNED_IN === '1') { console.log('Logged in using ChatGPT'); process.exit(0); }
+  console.log('Not logged in'); process.exit(1);
+}
 const root = args[args.indexOf('-C') + 1];
 const resume = args.includes('resume');
 let prompt = '';
@@ -204,12 +214,52 @@ test('the Codex engine is Codex\'s own conversation: the user\'s words unchanged
   assert.notEqual(original, await readFile(path.join(root, 'src/cart.js'), 'utf8'));
 });
 
+test('signed in to Codex, the engine runs Codex as the user has it: their account, model, settings and threads, nothing of the app added', async t => {
+  const root = await folder(t, 'snc-codex-own-');
+  const store = await folder(t, 'snc-codex-own-store-');
+  const userHome = await folder(t, 'snc-codex-user-home-');
+  await mkdir(path.join(root, 'src'));
+  await writeFile(path.join(root, 'src/cart.js'), 'export const total = (sum, percent) => sum - sum * percent;\n');
+  const bin = path.join(store, 'codex');
+  await writeFile(bin, fakeCodex);
+  await chmod(bin, 0o755);
+  const saved = {bin: process.env.SNC_CODEX_BIN, home: process.env.CODEX_HOME, signed: process.env.FAKE_CODEX_SIGNED_IN};
+  Object.assign(process.env, {SNC_CODEX_BIN: bin, CODEX_HOME: userHome, FAKE_CODEX_SIGNED_IN: '1'});
+  t.after(() => {
+    for (const [key, name] of [['bin', 'SNC_CODEX_BIN'], ['home', 'CODEX_HOME'], ['signed', 'FAKE_CODEX_SIGNED_IN']])
+      if (saved[key] === undefined) delete process.env[name]; else process.env[name] = saved[key];
+  });
+  // The app's AI API connection is not used at all (no Responses wire API, no gateway).
+  const model = {workEngine: {engine: 'codex', wire_api: 'chat', model: 'qwen3.6'},
+    agent: async () => { throw new Error('not used'); }, review: async () => { throw new Error('not used'); }};
+  const agent = createWorkAgent({directory: store, folderOf: async () => root, retryDelay: 10});
+  const {id} = agent.start({sessionId: 's1', goal: '할인 계산을 고쳐줘', connection: async () => model});
+  for (const deadline = Date.now() + 60000; Date.now() < deadline && agent.status({id}).status === 'RUNNING'; await delay(50));
+  const state = agent.status({id});
+  assert.equal(state.status, 'COMPLETED', state.error);
+  assert.equal(state.codexMode, 'account');
+  assert.equal(state.summary, '**할인 계산을 고쳤습니다.**\n- `src/cart.js`');
+  // Codex ran in the user's own Codex home, in Agent mode, with the user's words only and no app config.
+  const [turn] = (await readFile(path.join(userHome, 'turns.log'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+  assert.equal(turn.prompt, '할인 계산을 고쳐줘');
+  assert.equal(turn.token, false);
+  assert.deepEqual(turn.args.slice(turn.args.indexOf('-s'), turn.args.indexOf('-s') + 2), ['-s', 'workspace-write']);
+  assert.ok(!turn.args.some(arg => /model_providers|mcp_servers/u.test(arg)), turn.args.join(' '));
+  await assert.rejects(readFile(path.join(store, 'codex-home', 'config.toml')));
+});
+
 test('without a Codex binary the work agent does the task, saying why', async t => {
   const root = await folder(t);
   const store = await folder(t);
-  const previous = process.env.SNC_CODEX_BIN, previousPath = process.env.PATH;
+  const previous = process.env.SNC_CODEX_BIN, previousPath = process.env.PATH, previousAccount = process.env.SNC_CODEX_ACCOUNT;
   process.env.SNC_CODEX_BIN = path.join(store, 'missing-codex');
-  t.after(() => { if (previous === undefined) delete process.env.SNC_CODEX_BIN; else process.env.SNC_CODEX_BIN = previous; process.env.PATH = previousPath; });
+  // A Codex installed on this PC (and signed in) must not run in a test.
+  process.env.SNC_CODEX_ACCOUNT = '0';
+  t.after(() => {
+    if (previous === undefined) delete process.env.SNC_CODEX_BIN; else process.env.SNC_CODEX_BIN = previous;
+    if (previousAccount === undefined) delete process.env.SNC_CODEX_ACCOUNT; else process.env.SNC_CODEX_ACCOUNT = previousAccount;
+    process.env.PATH = previousPath;
+  });
   const answer = async () => ({content: '{"thought":"답합니다.","action":"done","result":"info","summary":"확인했습니다."}'});
   const model = {workEngine: {engine: 'codex', wire_api: 'chat', model: 'm'}, agent: answer, review: answer};
   const agent = createWorkAgent({directory: store, folderOf: async () => root});

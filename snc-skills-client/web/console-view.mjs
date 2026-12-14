@@ -423,6 +423,11 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   }
   function updateSend() {
     send.disabled = submitting || readingImages || Boolean(current?.archived) || !prompt.value.trim();
+    // One button, as in Codex: while an answer is coming it stops it, and once something is typed it sends (the
+    // instruction then waits in the queue).
+    const busy = Boolean(liveTurn());
+    send.hidden = busy && !prompt.value.trim();
+    cancel.hidden = !busy || !send.hidden;
   }
   function updateTitleControls() {
     sessionTitle.disabled = submitting || deletingSession || Boolean(liveTurn());
@@ -470,7 +475,6 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     drawIntegrationChips();
     if (locked) closeCompletion();
     updateSend();
-    cancel.hidden = !busy;
     prompt.placeholder = busy ? "답변 중입니다 · 보내면 대기열에 넣고 끝나면 이어서 보냅니다 (Esc: 중지)"
       : runningWork() ? "에이전트가 작업 중입니다 · 보내면 다음 단계부터 작업에 반영합니다"
       : "무엇을 도와드릴까요? 목표는 /목표 … 로 등록합니다";
@@ -1618,7 +1622,8 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       meta.push(plan);
     }
     // 작업 정보 (size, chosen 업무·직원·프로젝트, success criteria) folds away at the top, as Codex shows none of it.
-    if (meta.length) {
+    // A Codex run is Codex's own conversation: nothing of the app's (size, criteria) is shown above it.
+    if (meta.length && run.engine !== "codex") {
       const info = make("details", "", "console-work-info");
       info.open = Boolean(turn.infoOpen);
       info.addEventListener("toggle", () => { turn.infoOpen = info.open; });
@@ -2400,9 +2405,10 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   });
   prompt.addEventListener("keydown", event => {
     if (event.isComposing || event.keyCode === 229) return;
-    if (event.key === "Escape" && !completion && liveTurn() && !cancel.hidden) {
+    if (event.key === "Escape" && !completion && liveTurn()) {
       event.preventDefault();
-      cancel.click();
+      const turn = liveTurn();
+      void run(async () => { await call("cancel", { sessionId: current.id, turnId: turn.id }); });
       return;
     }
     if (completion) {
@@ -2479,7 +2485,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       ? workRequest(requested, Boolean(sessionFolder)) : { mode: "chat" };
     // With the Codex engine, as in the Codex app, every message of a session with a work folder goes to Codex (the
     // same thread); only "/대화 …" asks for a written answer of the app's own.
-    if (workEngine === "codex" && sessionFolder && !forceChat && work.mode === "chat" && work.text === undefined &&
+    if (workEngine === "codex" && sessionFolder && !forceChat && work.mode === "chat" && (work.text === undefined || work.text === requested) &&
       !hasIntegration && !monitoring && !browsing && !fileCommand && !attachments.length && !images.length && !skillIds.length)
       work = { mode: "task", goal: requested.trim() };
     forceChat = false;
