@@ -510,19 +510,21 @@ export function createModelProvider({directory,canEncrypt=()=>false,encrypt,decr
     const encryptedKey=input.apiKey ? useVault ? encrypt(input.apiKey) : undefined
       : canKeep ? previous.encryptedKey : undefined;
     const temporaryKey=input.apiKey ? !useVault : Boolean(canKeep&&previous.temporaryKey);
-    // No model ID given: ask the server which models it has and register one (see chooseModel).
-    let models;
-    if(!values.model){
-      let key=input.apiKey;
-      if(!key&&canKeep){
-        try{key=previous.encryptedKey?decrypt(previous.encryptedKey):volatile.get(account)??'';}
-        catch{throw new Problem('CONSOLE_API_KEY_UNAVAILABLE',409);}
-      }
-      const listed=await providerRequest({...values,timeoutSeconds:Math.min(30,values.timeoutSeconds)},key??'',{fetcher});
-      models=listed.models??[];
-      values.model=chooseModel(models,previous.model);
+    // The server's models are listed on every save (shown in 명령 프롬프트 to choose from). No model ID given: one of
+    // them is registered (see chooseModel); a typed one is kept even when the list cannot be read.
+    let key=input.apiKey;
+    if(!key&&canKeep){
+      try{key=previous.encryptedKey?decrypt(previous.encryptedKey):volatile.get(account)??'';}
+      catch{if(!values.model)throw new Problem('CONSOLE_API_KEY_UNAVAILABLE',409);}
+    }
+    const listed=await providerRequest({...values,timeoutSeconds:Math.min(30,values.timeoutSeconds)},key??'',{fetcher}).catch(()=>({}));
+    const models=Array.isArray(listed.models)?listed.models:undefined;
+    const detected=!values.model;
+    if(detected){
+      values.model=chooseModel(models??[],previous.model);
       check(values.model,'CONSOLE_MODEL_NOT_FOUND',422);
     }
+    values.models=models??(values.baseUrl===previous.baseUrl&&Array.isArray(previous.models)?previous.models:[]);
     const temporary=file(account)+'.'+randomUUID()+'.tmp';
     await mkdir(directory,{recursive:true,mode:0o700});
     try{
@@ -531,7 +533,19 @@ export function createModelProvider({directory,canEncrypt=()=>false,encrypt,decr
     }finally{await unlink(temporary).catch(()=>{});}
     if(input.apiKey&&!useVault)volatile.set(account,input.apiKey);
     else if(input.apiKey||!canKeep)volatile.delete(account);
-    return {...view(account,{...values,encryptedKey}),...(models?{models,modelDetected:true}:{})};
+    return {...view(account,{...values,encryptedKey}),...(detected?{modelDetected:true}:{})};
+  }
+  // One saved profile field changed in place (the model chosen in 명령 프롬프트, the model list read again).
+  async function update(account,change){
+    const previous=await read(account);
+    const next={...previous,...change};
+    const temporary=file(account)+'.'+randomUUID()+'.tmp';
+    await mkdir(directory,{recursive:true,mode:0o700});
+    try{
+      await writeFile(temporary,JSON.stringify(next),{flag:'wx',mode:0o600});
+      await rename(temporary,file(account));
+    }finally{await unlink(temporary).catch(()=>{});}
+    return next;
   }
   // Requests to one server share a lane: at most `limit` at once, started at least `spacing` apart. A 429 halves the
   // limit and widens the spacing; each run of answers without one gives a slot back (as TCP does), so a server that
@@ -722,7 +736,34 @@ export function createModelProvider({directory,canEncrypt=()=>false,encrypt,decr
     async test(account,signal){
       const selected=await connection(account);
       check(selected,'CONSOLE_PROVIDER_REQUIRED',409);
-      return selected.test(signal);
+      const result=await selected.test(signal);
+      if(Array.isArray(result.models))queue=queue.catch(()=>{}).then(()=>update(account,{models:result.models}));
+      await queue;
+      return result;
+    },
+    // The models of the connected server, read again when asked (refresh) or when none were read yet.
+    async models(account,{refresh=false}={}){
+      const saved=await read(account);
+      if(!saved.baseUrl)return {model:'',models:[]};
+      if(refresh||!Array.isArray(saved.models)||!saved.models.length){
+        const selected=await connection(account).catch(()=>null);
+        const result=selected?await selected.test():{};
+        if(Array.isArray(result.models)){
+          queue=queue.catch(()=>{}).then(()=>update(account,{models:result.models}));
+          await queue;
+          return {model:saved.model,models:result.models};
+        }
+      }
+      return {model:saved.model??'',models:Array.isArray(saved.models)?saved.models:[]};
+    },
+    // The model chosen in 명령 프롬프트: used from the next message on (chat, Codex through the app's API, agents).
+    async select(account,model){
+      check(validText(model,160),'CONSOLE_INVALID_PROFILE');
+      const saved=await read(account);
+      check(saved.baseUrl,'CONSOLE_PROVIDER_REQUIRED',409);
+      queue=queue.catch(()=>{}).then(()=>update(account,{model:model.trim()}));
+      await queue;
+      return {model:model.trim(),models:Array.isArray(saved.models)?saved.models:[]};
     },
     connection,
   };

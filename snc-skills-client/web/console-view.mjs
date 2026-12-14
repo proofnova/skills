@@ -2329,7 +2329,36 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   // Work on the folder goes to the agent by itself; "/목표 …" registers a goal, "/대화 …" asks for a written answer.
   let forceChat = false;
   prompt.placeholder = "무엇을 도와드릴까요? 목표는 /목표 … 로 등록합니다";
-  actions.append(addContext, folderButton, fileInput, imageInput, send, cancel);
+  // The model for the next messages: the connected server's models (read when the API connection is saved).
+  const modelPicker = make("select", "", "console-model-picker");
+  modelPicker.setAttribute("aria-label", "모델 선택");
+  modelPicker.title = "모델 선택 (AI API 연결의 모델 목록)";
+  modelPicker.hidden = true;
+  let modelState = { model: "", models: [] };
+  function drawModels() {
+    const { model, models } = modelState;
+    const ids = [...new Set([model, ...models].filter(Boolean))];
+    modelPicker.hidden = !ids.length;
+    modelPicker.replaceChildren(...ids.map(id => Object.assign(make("option", id), { value: id })),
+      Object.assign(make("option", "↻ 모델 목록 다시 읽기"), { value: "\u0000refresh" }));
+    modelPicker.value = model;
+  }
+  async function loadModels(refresh = false) {
+    try { modelState = await post("/api/local-model/models", { refresh }); }
+    catch (error) { if (refresh) msg(status, "모델 목록을 읽지 못했습니다: " + error.message); }
+    drawModels();
+  }
+  modelPicker.addEventListener("change", () => {
+    const chosen = modelPicker.value;
+    modelPicker.disabled = true;
+    const done = () => { modelPicker.disabled = false; drawModels(); };
+    if (chosen === "\u0000refresh") { void loadModels(true).finally(done); return; }
+    void post("/api/local-model/select", { model: chosen })
+      .then(result => { modelState = result; msg(status, "다음 메시지부터 " + result.model + " 모델을 씁니다."); },
+        error => msg(status, "모델을 바꾸지 못했습니다: " + error.message))
+      .finally(done);
+  });
+  actions.append(addContext, folderButton, fileInput, imageInput, modelPicker, send, cancel);
   async function chooseFolder() {
     if (submitting) return;
     await fileChanges.choose();
@@ -2699,6 +2728,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       const refresh = !attached || changed;
       const moved = panel.parentNode !== container;
       attached = true;
+      void loadModels();
       if (moved) container.append(panel);
       container.append(tools);
       browserView.setActive(true);

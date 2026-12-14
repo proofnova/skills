@@ -30,8 +30,10 @@ test('the client uses the original model defaults and keeps API keys out of prof
   const connection=await provider.connection(account);
   assert.deepEqual(connection.descriptor,{model:'test-model',timeoutSeconds:90,maxAttempts:10,retryDelaySeconds:120,quality:'enhanced'});
   assert.equal((await connection.send({messages:[{role:'user',content:'hello'}]})).content,'Response [API key redacted]');
-  assert.equal(calls[1].options.headers.Authorization,'Bearer '+apiKey);
-  assert.equal(JSON.parse(calls[1].options.body).max_output_tokens,32768);
+  // Saving and the check each read the model list; then the request.
+  assert.deepEqual(calls.map(call=>call.url.split('/').at(-1)),['models','models','responses']);
+  assert.equal(calls[2].options.headers.Authorization,'Bearer '+apiKey);
+  assert.equal(JSON.parse(calls[2].options.body).max_output_tokens,32768);
   const restarted=createModelProvider({directory,fetcher});
   await assert.rejects(restarted.connection(account),{code:'CONSOLE_API_KEY_UNAVAILABLE'});
   assert.equal((await provider.save(account,{...input,apiKey:'',clearKey:true})).keyConfigured,false);
@@ -164,6 +166,7 @@ test('a used-up usage window (GLM 1308) and no balance (1113) end the request at
   let calls=0;
   const provider=createModelProvider({directory,fetcher:async ()=>{calls++;return answer();}});
   await provider.save('a',glmProfile('http://127.0.0.1:9103/v1'));
+  calls=0; // saving read the model list
   const connection=await provider.connection('a');
   const usage=await connection.agent({messages:[{role:'user',content:'hi'}]});
   assert.equal(usage.error,'PROVIDER_USAGE_LIMIT');
@@ -220,10 +223,18 @@ test('an empty model ID is registered from the server model list, with the saved
   const again=await provider.save('account',{...input,apiKey:'',model:''});
   assert.equal(again.model,'gpt-5.2-codex');
   assert.equal(calls.at(-1).options.headers.Authorization,'Bearer fixture-key');
-  // A model typed in is kept as given, without asking.
-  const count=calls.length;
+  // A model typed in is kept as given (the list is still read, for 명령 프롬프트).
   assert.equal((await provider.save('account',{...input,apiKey:'',model:'my-model'})).model,'my-model');
-  assert.equal(calls.length,count);
+  // The list is kept with the profile; 명령 프롬프트 shows it and chooses another model from it.
+  listed=[{id:'gpt-5.2-codex'},{id:'gpt-4.1'}];
+  await provider.save('account',{...input,apiKey:'',model:'gpt-5.2-codex'});
+  assert.deepEqual(await provider.models('account'),{model:'gpt-5.2-codex',models:['gpt-5.2-codex','gpt-4.1']});
+  assert.deepEqual(await provider.select('account','gpt-4.1'),{model:'gpt-4.1',models:['gpt-5.2-codex','gpt-4.1']});
+  assert.equal((await provider.connection('account')).descriptor.model,'gpt-4.1');
+  assert.equal((await provider.profile('account')).baseUrl,'https://api.example.com/v1');
+  listed=[{id:'gpt-4.1'},{id:'o4-mini'}];
+  assert.deepEqual((await provider.models('account',{refresh:true})).models,['gpt-4.1','o4-mini']);
+  await assert.rejects(provider.select('account',''),{code:'CONSOLE_INVALID_PROFILE'});
   // A server without a usable model list: the save is refused with the reason.
   listed=[{id:'bge-m3-embedding'}];
   await assert.rejects(provider.save('account',{...input,model:''}),{code:'CONSOLE_MODEL_NOT_FOUND'});
