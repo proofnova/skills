@@ -8,3 +8,4 @@ dist/
 *.snc-license
 *.log
 /models/
+__pycache__/

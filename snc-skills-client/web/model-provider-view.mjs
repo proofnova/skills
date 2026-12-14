@@ -57,7 +57,7 @@ export function mountModelProvider(container,api){
   baseUrl.required = model.required = timeout.required = maxTokens.required = true;
   replaceOptions(protocol, [["chat", "chat · Chat Completions"], ["responses", "responses · Responses"]]);
   replaceOptions(reasoning, [["", "모델 기본값"], ["minimal", "minimal · 가장 빠름"], ["low", "low · 빠름"], ["medium", "medium"], ["high", "high · 깊게"], ["xhigh", "xhigh · 가장 깊게"]]);
-  replaceOptions(engine, [["snc", "SNC 작업 에이전트 (기본)"], ["codex", "Codex CLI · 같은 최종 확인(테스트·중복 코드·검토) 적용"]]);
+  replaceOptions(engine, [["snc", "SNC 작업 에이전트 (기본)"], ["codex", "Codex CLI · Codex 대화 그대로 (세션마다 한 스레드)"]]);
   replaceOptions(quality, [["maximum", "최고 품질 · 독립 초안 3개 비교·통합·검토 (호출 최대 42회)"], ["enhanced", "품질 강화 · 요구사항 점검·자체 검토·수정"], ["standard", "기본 · 1회 응답"]]);
   const keyStatus = make("p", "", "console-note"), configStatus = make("p", "", "console-note");
   configStatus.setAttribute("role", "status");

@@ -106,8 +106,8 @@ test('Codex config, binary search and how its commands are shown', () => {
   assert.equal(exploration('npm test'), null);
 });
 
-// A stand-in for Codex CLI: it answers the first turn with an edit that leaves the project's test failing, and the
-// next turn (resume, with the final check's message) with the fix.
+// A stand-in for Codex CLI: the first turn of a thread makes an edit that still fails the project's test, the next
+// turn (resume) fixes it.
 const fakeCodex = `#!/usr/bin/env node
 const fs = require('fs'), path = require('path');
 const args = process.argv.slice(2);
@@ -120,6 +120,7 @@ process.stdin.on('end', () => {
   const say = event => process.stdout.write(JSON.stringify(event) + '\\n');
   say({type: 'thread.started', thread_id: 'thread-1'});
   say({type: 'turn.started'});
+  say({type: 'item.completed', item: {id: 'r0', type: 'reasoning', text: '**Checking the discount** 계산식을 먼저 봐야 한다.'}});
   say({type: 'item.completed', item: {id: 'm0', type: 'agent_message', text: resume ? '테스트가 실패해 다시 고칩니다.' : '할인 계산을 확인합니다.'}});
   say({type: 'item.started', item: {id: 'c0', type: 'command_execution', command: "/bin/bash -lc 'cat src/cart.js'", aggregated_output: '', exit_code: null, status: 'in_progress'}});
   say({type: 'item.completed', item: {id: 'c0', type: 'command_execution', command: "/bin/bash -lc 'cat src/cart.js'", aggregated_output: fs.readFileSync(path.join(root, 'src/cart.js'), 'utf8'), exit_code: 0, status: 'completed'}});
@@ -139,7 +140,7 @@ process.stdin.on('end', () => {
 });
 `;
 
-test('the Codex engine shows Codex\'s work as steps, holds it to the project\'s tests and can be undone', async t => {
+test('the Codex engine is Codex\'s own conversation: the user\'s words unchanged, its output as it gave it, one thread per session', async t => {
   const root = await folder(t, 'snc-codex-work-');
   const store = await folder(t, 'snc-codex-store-');
   await mkdir(path.join(root, 'src'));
@@ -154,50 +155,53 @@ test('the Codex engine shows Codex\'s work as steps, holds it to the project\'s 
   const previous = process.env.SNC_CODEX_BIN;
   process.env.SNC_CODEX_BIN = bin;
   t.after(() => { if (previous === undefined) delete process.env.SNC_CODEX_BIN; else process.env.SNC_CODEX_BIN = previous; });
-  const forwarded = [];
   const model = {
     workEngine: {engine: 'codex', wire_api: 'responses', model: 'qwen3.6'},
-    forward: async request => { forwarded.push(request); return new Response('{}'); },
-    agent: async () => ({content: '{"met":true}'}), review: async () => ({content: '{"met":true}'}),
+    forward: async () => new Response('{}'),
+    agent: async () => { throw new Error('the app must not ask its own model around Codex'); },
+    review: async () => { throw new Error('the app must not review Codex\'s answer'); },
   };
   const agent = createWorkAgent({directory: store, folderOf: async () => root, retryDelay: 10});
-  const {id} = agent.start({sessionId: 's1', goal: '할인 계산을 고쳐줘', connection: async () => model});
-  let state;
-  for (const deadline = Date.now() + 60000; Date.now() < deadline; await delay(50)) if ((state = agent.status({id})).status !== 'RUNNING') break;
-  assert.equal(state.status, 'COMPLETED', state.error);
-  assert.equal(state.result, 'pass');
-  assert.equal(state.engine, 'codex');
-  assert.match(state.summary, /할인 계산을 고쳤습니다/u);
+  const finished = async id => {
+    for (const deadline = Date.now() + 60000; Date.now() < deadline; await delay(50)) if (agent.status({id}).status !== 'RUNNING') break;
+    return agent.status({id});
+  };
+  const first = agent.start({sessionId: 's1', goal: '할인 계산을 고쳐줘', connection: async () => model});
+  const one = await finished(first.id);
+  assert.equal(one.status, 'COMPLETED', one.error);
+  assert.equal(one.engine, 'codex');
+  // Codex's final message is the answer, unchanged; no check of the app sent it back.
+  assert.equal(one.summary, '**할인 계산을 고쳤습니다.**\n- `src/cart.js`');
+  assert.equal(await readFile(path.join(root, 'src/cart.js'), 'utf8'), 'export const total = (sum, percent) => sum - percent;\n');
+  // What Codex said and thought is kept whole.
+  assert.ok(one.steps.some(step => step.action === 'reasoning' && step.output === '**Checking the discount** 계산식을 먼저 봐야 한다.'));
+  assert.equal(one.steps.find(step => step.label === '읽기 · src/cart.js').thought, '할인 계산을 확인합니다.');
+  assert.ok(!one.steps.some(step => /Codex 엔진으로 진행|최종 확인|성공 기준/u.test(step.label ?? '')), one.steps.map(step => step.label).join('\n'));
+  assert.deepEqual(one.usage, {input: 100, output: 20});
+  // The next instruction in the session continues the same Codex thread with the user's words as they are.
+  const second = agent.start({sessionId: 's1', goal: '테스트도 통과하게 해줘', connection: async () => model});
+  const two = await finished(second.id);
+  assert.equal(two.status, 'COMPLETED', two.error);
   assert.equal(await readFile(path.join(root, 'src/cart.js'), 'utf8'), 'export const total = (sum, percent) => sum * (100 - percent) / 100;\n');
-  // Two turns: the first edit failed the project's tests, so the final check sent Codex back in the same thread.
   const turns = (await readFile(path.join(store, 'codex-home', 'turns.log'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+  assert.deepEqual(turns.map(turn => turn.prompt), ['할인 계산을 고쳐줘', '테스트도 통과하게 해줘']);
   assert.deepEqual(turns.map(turn => turn.resume), [false, true]);
-  assert.ok(turns.every(turn => turn.token));
-  assert.match(turns[0].prompt, /TASK: 할인 계산을 고쳐줘/u);
-  assert.match(turns[0].prompt, /PROJECT TEST COMMAND.*npm test/u);
-  assert.match(turns[1].prompt, /FINAL CHECK: the project's tests fail/u);
   assert.ok(turns[1].args.includes('thread-1'));
+  assert.ok(turns.every(turn => turn.token));
+  // Developer instructions say only what Codex cannot know (the app's tools); how to work and answer stay Codex's.
   const config = await readFile(path.join(store, 'codex-home', 'config.toml'), 'utf8');
-  assert.match(config, /Reuse before you write/u);
-  // The steps read like the work agent's: what Codex said, what it read, the files it changed with their diff, the
-  // failed final check, the plan and the passing final check.
-  const labels = state.steps.map(step => step.label);
-  assert.ok(labels.includes('읽기 · src/cart.js'), labels.join('\n'));
-  assert.ok(labels.includes('최종 확인 · npm test 실패'), labels.join('\n'));
-  assert.ok(labels.includes('최종 확인 · npm test'), labels.join('\n'));
+  assert.match(config, /SNC tools/u);
+  assert.doesNotMatch(config, /Reuse before you write|Final answer/u);
+  // Files Codex changed show with their diff and each run can be undone.
+  const labels = two.steps.map(step => step.label);
   assert.ok(labels.includes('작성 · src/notes.md'), labels.join('\n'));
-  const edits = state.steps.filter(step => step.label === '수정 · src/cart.js');
-  assert.equal(edits.length, 2);
-  assert.match(edits[0].output, /수정 완료 \(-1줄 \+1줄\)/u);
-  assert.equal(state.steps.find(step => step.label === '읽기 · src/cart.js').thought, '할인 계산을 확인합니다.');
-  assert.deepEqual(state.todo, [{title: '할인 계산 고치기', done: true}]);
-  assert.deepEqual(state.changes.map(change => change.path + ' ' + change.kind).sort(), ['src/cart.js modified', 'src/notes.md added']);
-  assert.deepEqual(state.usage, {input: 200, output: 40});
-  // 되돌리기 puts the file back as it was before Codex and removes the file it made.
-  const undone = await agent.revert({id});
+  assert.match(two.steps.find(step => step.label === '수정 · src/cart.js').output, /수정 완료 \(-1줄 \+1줄\)/u);
+  assert.deepEqual(two.todo, [{title: '할인 계산 고치기', done: true}]);
+  const undone = await agent.revert({id: second.id});
   assert.deepEqual(undone.restored.sort(), ['src/cart.js', 'src/notes.md']);
-  assert.equal(await readFile(path.join(root, 'src/cart.js'), 'utf8'), original);
+  assert.equal(await readFile(path.join(root, 'src/cart.js'), 'utf8'), 'export const total = (sum, percent) => sum - percent;\n');
   await assert.rejects(readFile(path.join(root, 'src/notes.md')));
+  assert.notEqual(original, await readFile(path.join(root, 'src/cart.js'), 'utf8'));
 });
 
 test('without a Codex binary the work agent does the task, saying why', async t => {
@@ -402,56 +406,3 @@ test('a model stream split inside a Korean character reaches Codex whole', async
   assert.equal(events.at(-1).type, 'response.completed');
 });
 
-// T8 with the Codex engine: a shell edit that turned CRLF into LF goes back to Codex once (the line diff hides it),
-// and a user's earlier uncommitted change Codex wiped out goes back too.
-test('with the Codex engine a broken file format and wiped-out user work are sent back before done', async t => {
-  const {execFileSync} = await import('node:child_process');
-  const root = await folder(t, 'snc-codex-fmt-');
-  const store = await folder(t, 'snc-codex-fmt-store-');
-  await writeFile(path.join(root, 'conf.txt'), '﻿name=데모\r\nmode=old\r\n');
-  await writeFile(path.join(root, 'notes.md'), '# 메모\n');
-  const git = (...args) => execFileSync('git', args, {cwd: root, stdio: 'ignore'});
-  git('init', '-q');
-  git('add', '-A');
-  git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'start');
-  await writeFile(path.join(root, 'notes.md'), '# 메모\n\n- 사용자가 작성 중인 메모\n');
-  const bin = path.join(store, 'codex');
-  await writeFile(bin, `#!/usr/bin/env node
-const fs = require('fs'), path = require('path');
-const args = process.argv.slice(2);
-const root = args[args.indexOf('-C') + 1];
-let prompt = '';
-process.stdin.on('data', chunk => { prompt += chunk; });
-process.stdin.on('end', () => {
-  fs.appendFileSync(path.join(process.env.CODEX_HOME, 'turns.log'), JSON.stringify({prompt}) + '\\n');
-  const say = event => process.stdout.write(JSON.stringify(event) + '\\n');
-  say({type: 'thread.started', thread_id: 'thread-f'});
-  say({type: 'turn.started'});
-  const conf = path.join(root, 'conf.txt'), notes = path.join(root, 'notes.md');
-  if (/FORMAT CHECK/.test(prompt)) fs.writeFileSync(conf, '\\ufeffname=데모\\r\\nmode=new\\r\\n');
-  else if (/USER CHANGES/.test(prompt)) fs.writeFileSync(notes, '# 메모\\n\\n- 사용자가 작성 중인 메모\\n');
-  else { fs.writeFileSync(conf, 'name=데모\\nmode=new\\n'); fs.writeFileSync(notes, '# 메모\\n'); }
-  say({type: 'item.completed', item: {id: 'c1', type: 'command_execution', command: "/bin/bash -lc 'sed -i s/old/new/ conf.txt'", aggregated_output: '', exit_code: 0, status: 'completed'}});
-  say({type: 'item.completed', item: {id: 'm1', type: 'agent_message', text: '**mode를 new로 바꿨습니다.**'}});
-  say({type: 'turn.completed', usage: {input_tokens: 1, output_tokens: 1}});
-});
-`);
-  await chmod(bin, 0o755);
-  const previous = process.env.SNC_CODEX_BIN;
-  process.env.SNC_CODEX_BIN = bin;
-  t.after(() => { if (previous === undefined) delete process.env.SNC_CODEX_BIN; else process.env.SNC_CODEX_BIN = previous; });
-  const model = {workEngine: {engine: 'codex', wire_api: 'responses', model: 'qwen3.6'}, forward: async () => new Response('{}'),
-    agent: async () => ({content: '{"met":true}'}), review: async () => ({content: '{"met":true}'})};
-  const agent = createWorkAgent({directory: store, folderOf: async () => root, retryDelay: 10});
-  const {id} = agent.start({sessionId: 's-fmt', goal: 'conf.txt의 mode=old를 mode=new로 바꿔줘', connection: async () => model});
-  let state;
-  for (const deadline = Date.now() + 60000; Date.now() < deadline; await delay(50)) if ((state = agent.status({id})).status !== 'RUNNING') break;
-  assert.equal(state.status, 'COMPLETED', state.error);
-  const turns = (await readFile(path.join(store, 'codex-home', 'turns.log'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
-  assert.match(turns[0].prompt, /USER'S EARLIER CHANGES[^\n]*\nnotes\.md/u);
-  assert.match(turns[1].prompt, /USER CHANGES[\s\S]*사용자가 작성 중인 메모/u);
-  assert.match(turns[2].prompt, /FORMAT CHECK[\s\S]*conf\.txt: 파일 앞의 BOM[\s\S]*CRLF/u);
-  assert.match(state.steps.find(step => step.label === '수정 · conf.txt')?.output ?? '', /주의 · 파일 형식/u);
-  assert.equal(await readFile(path.join(root, 'conf.txt'), 'utf8'), '﻿name=데모\r\nmode=new\r\n');
-  assert.equal(await readFile(path.join(root, 'notes.md'), 'utf8'), '# 메모\n\n- 사용자가 작성 중인 메모\n');
-});

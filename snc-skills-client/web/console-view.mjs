@@ -56,6 +56,7 @@ const errors = {
   CONSOLE_INVALID_URL: "http:// 또는 https://로 시작하는 주소를 입력하세요 (아이디·비밀번호·? 없이).",
   CONSOLE_INVALID_PROFILE: "모델과 설정 범위를 확인하세요.",
   CONSOLE_BUSY: "다른 요청이 진행 중입니다. 응답을 기다리거나 기존 요청을 취소하세요.",
+  CONSOLE_STORAGE_LIMIT: "대화 세션이 최대 250개까지 찼습니다. 쓰지 않는 세션을 삭제한 뒤 다시 시도하세요.",
   CONSOLE_PRIVATE_FOLDER: "이 폴더는 작업 폴더로 선택할 수 없습니다.",
   CONSOLE_INVALID_FOLDER: "존재하는 절대 폴더 경로를 입력하세요.",
   CONSOLE_INVALID_ATTACHMENT: "UTF-8 텍스트 파일을 첨부하세요. 파일당 최대 24KB입니다.",
@@ -175,6 +176,11 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
 
   let sessions = [], current = null, scope = null, attachments = [], images = [], skillIds = [];
   let submitting = false, poll = null, sequence = 0, attached = false;
+  // Instructions sent while an answer was coming (see drawQueue), per session.
+  const queued = new Map();
+  let draining = false;
+  const queueView = make("ol", "", "console-queue");
+  queueView.setAttribute("aria-label", "대기 중인 지시");
   let pickerSelection = new Set();
   let titleSessionId = null, savingTitle = false;
   let deletingSession = false;
@@ -416,7 +422,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     prompt.style.height = Math.min(prompt.scrollHeight + 2, 192) + "px";
   }
   function updateSend() {
-    send.disabled = submitting || readingImages || Boolean(liveTurn()) || Boolean(current?.archived) || !prompt.value.trim();
+    send.disabled = submitting || readingImages || Boolean(current?.archived) || !prompt.value.trim();
   }
   function updateTitleControls() {
     sessionTitle.disabled = submitting || deletingSession || Boolean(liveTurn());
@@ -435,7 +441,8 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     titleEditor.hidden = !current;
     updateTitleControls();
     const busy = Boolean(liveTurn());
-    const locked = submitting || busy;
+    // Like Codex, the box stays open while an answer is coming: what is sent then waits in the queue.
+    const locked = submitting;
     const remove = handler => locked ? null : handler;
     attachmentsLabel.replaceChildren(
       ...(active ? [referenceChip(active.type, targetText(active),remove(()=>chooseTarget(null)))] : []),
@@ -463,8 +470,12 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     drawIntegrationChips();
     if (locked) closeCompletion();
     updateSend();
-    send.hidden = busy;
     cancel.hidden = !busy;
+    prompt.placeholder = busy ? "답변 중입니다 · 보내면 대기열에 넣고 끝나면 이어서 보냅니다 (Esc: 중지)"
+      : runningWork() ? "에이전트가 작업 중입니다 · 보내면 다음 단계부터 작업에 반영합니다"
+      : "무엇을 도와드릴까요? 목표는 /목표 … 로 등록합니다";
+    drawQueue();
+    if (!busy && !submitting && queued.get(current?.id)?.length) window.setTimeout(drainQueue, 250);
     addContext.inert = locked;
     if (locked) addContext.open = false;
     create.disabled = submitting;
@@ -1000,8 +1011,9 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
 
   // Per turn: the planned steps (all shown at once) and the text each step produced, kept for this window.
   const workLogs = new Map();
-  let qualityMode = null;
-  const loadQualityMode = () => get("/api/local-model/profile").then(profile => { qualityMode = profile?.quality ?? null; }, () => {});
+  let qualityMode = null, workEngine = "snc";
+  const loadQualityMode = () => get("/api/local-model/profile").then(profile => { qualityMode = profile?.quality ?? null; workEngine = profile?.engine ?? "snc"; }, () => {});
+  void loadQualityMode();
   function plannedSteps(mode) {
     const step = (phase, label, optional = false) => ({ phase, label, optional, state: "pending" });
     if (mode === "standard") return [step("DRAFTING", "답변 작성")];
@@ -1416,15 +1428,23 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     else if (kind === "say") String(head).split(/(`[^`\n]+`)/u).forEach(part => title.append(/^`[^`]+`$/u.test(part) ? make("code", part.slice(1, -1)) : part));
     else title.textContent = head;
     if (!detail?.length && !extra.full) { row.append(title); return row; }
+    // A change reads like Codex's diff: added lines green (+), removed lines red (-).
+    const diffLine = line => {
+      const element = make("div", line);
+      if (kind === "edit" && /^[+-]/u.test(line)) element.dataset.diff = line[0] === "+" ? "add" : "del";
+      return element;
+    };
     const preview = make("div", "", "console-feed-tree");
-    for (const line of detail ?? []) preview.append(make("div", line));
+    for (const line of detail ?? []) preview.append(diffLine(line));
     if (!extra.full) { row.append(title, preview); return row; }
     const fold = make("details");
     fold.open = openSet.has(key);
     fold.addEventListener("toggle", () => { if (fold.open) openSet.add(key); else openSet.delete(key); });
     const summary = make("summary");
     summary.append(title, preview);
-    fold.append(summary, make("pre", extra.full, "console-feed-full"));
+    const full = make("pre", kind === "edit" ? "" : extra.full, "console-feed-full");
+    if (kind === "edit") for (const line of String(extra.full).split("\n")) full.append(diffLine(line));
+    fold.append(summary, full);
     row.append(fold);
     return row;
   }
@@ -1440,9 +1460,34 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       // Asking the model again for a readable action is the agent's own bookkeeping, not part of the conversation.
       if (step.action === "note" && /^응답 형식 다시 요청/u.test(step.label ?? "")) return;
       const thought = String(step.thought ?? "").trim();
-      if (thought && thought !== said && !["done", "ask"].includes(step.action)) { flush(); list.append(feedRow("t" + index, "say", thought, null, openSet)); }
+      // What the agent (Codex) says is shown whole, as Markdown, like an answer.
+      if (thought && thought !== said && !["done", "ask"].includes(step.action)) {
+        flush();
+        const line = make("li", "", "console-feed-item");
+        line.dataset.kind = "say";
+        line.append(responseBody(thought));
+        list.append(line);
+      }
       if (thought) said = thought;
       if (step.action === "say") return;
+      if (step.action === "reasoning") {
+        // Codex's reasoning summary, dimmed as Codex shows it.
+        flush();
+        const line = make("li", "", "console-feed-item console-feed-reasoning");
+        line.dataset.kind = "reasoning";
+        line.append(responseBody(String(step.output ?? "")));
+        list.append(line);
+        return;
+      }
+      if (step.action === "user") {
+        // A message the user sent while the work went on: the next turn of the same conversation.
+        flush();
+        const line = make("li", "", "console-feed-item console-feed-user");
+        line.dataset.kind = "user";
+        line.append(make("p", String(step.label ?? "")));
+        list.append(line);
+        return;
+      }
       if (step === active) {
         flush();
         const live = run.live ? outputPreview(liveText(run.live), 3).lines : null;
@@ -1464,8 +1509,8 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       } else if (["write", "edit", "delete", "patch"].includes(step.action)) {
         const body = String(step.output ?? "").split("\n").slice(1).filter(line => line.trim());
         list.append(feedRow(key, "edit", failed ? "수정 실패 · " + String(step.label).replace(/^[^·]+·\s*/u, "") : step.action === "patch" ? "수정함 " + String(step.label).replace(/^[^·]+·\s*/u, "") : changeLine(step),
-          failed ? [String(step.output ?? "").slice(0, 300)] : body.slice(0, 4).concat(body.length > 4 ? ["… +" + (body.length - 4) + "줄"] : []), openSet,
-          { state: failed ? "failed" : "done", full: body.length > 4 ? body.join("\n") : null }));
+          failed ? [String(step.output ?? "").slice(0, 300)] : body.slice(0, 8).concat(body.length > 8 ? ["… +" + (body.length - 8) + "줄"] : []), openSet,
+          { state: failed ? "failed" : "done", full: body.length > 8 ? body.join("\n") : null }));
       } else if (step.action === "plan") {
         const items = /성공 기준/u.test(step.label) ? (run.plan ?? []) : (run.todo ?? run.plan ?? []);
         list.append(feedRow(key, "plan", /성공 기준/u.test(step.label) ? "성공 기준 정리" : "계획 업데이트", items.map(item => (item.done ? "✔ " : "□ ") + item.title), openSet));
@@ -2292,8 +2337,51 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     folderChip.title = sessionFolder ? "작업 폴더 · " + sessionFolder + " (눌러서 변경)" : "";
   }
   drawFolder();
+  // Instructions sent while an answer was coming, per session, in order (Codex's queued messages). Each can be
+  // taken back into the box to edit, or dropped; the next one goes by itself when the answer ends.
+  function drawQueue() {
+    const list = queued.get(current?.id) ?? [];
+    queueView.hidden = !list.length;
+    queueView.replaceChildren(...list.map((item, index) => {
+      const row = make("li", "", "console-queue-item");
+      const extra = item.attachments.length + item.images.length + item.skillIds.length;
+      row.append(make("span", "대기 " + (index + 1), "console-queue-badge"),
+        make("span", item.text.replace(/\s+/gu, " ").slice(0, 140) + (extra ? ` · 첨부 ${extra}` : ""), "console-queue-text"),
+        button("수정", () => {
+          queued.set(current.id, list.filter(other => other !== item));
+          prompt.value = item.text + (prompt.value.trim() ? "\n" + prompt.value : "");
+          attachments = [...attachments, ...item.attachments];
+          images = [...images, ...item.images];
+          skillIds = [...new Set([...skillIds, ...item.skillIds])];
+          sizePrompt(); drawControls(); prompt.focus();
+        }, "console-queue-action"),
+        button("✕", () => { queued.set(current.id, list.filter(other => other !== item)); drawControls(); }, "console-queue-action"));
+      return row;
+    }));
+  }
+  function drainQueue() {
+    const list = queued.get(current?.id);
+    if (draining || submitting || liveTurn() || !list?.length || current?.archived) return;
+    const item = list.shift();
+    if (!list.length) queued.delete(current.id);
+    submitWith(item, { chat: item.chat });
+  }
+  // Sends `item` ({text, attachments, images, skillIds}) as if it had just been typed; what the reader is typing
+  // meanwhile is put back afterwards (the submit reads the box synchronously).
+  function submitWith(item, { chat = false } = {}) {
+    const draft = { text: prompt.value, attachments, images, skillIds };
+    prompt.value = item.text; attachments = item.attachments; images = item.images; skillIds = item.skillIds;
+    draining = true; pathsResolved = true; forceChat = chat;
+    updateSend();
+    try { composer.requestSubmit(); }
+    finally {
+      draining = false; pathsResolved = false;
+      prompt.value = draft.text; attachments = draft.attachments; images = draft.images; skillIds = draft.skillIds;
+      sizePrompt(); drawControls();
+    }
+  }
   const composeBox = make("div", "", "console-compose-box");
-  composeBox.append(completionPanel, attachmentsLabel, prompt, actions);
+  composeBox.append(completionPanel, queueView, attachmentsLabel, prompt, actions);
   composer.append(goalTray, composeBox, status);
   prompt.addEventListener("input", event => {
     updatePrompt();
@@ -2312,6 +2400,11 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   });
   prompt.addEventListener("keydown", event => {
     if (event.isComposing || event.keyCode === 229) return;
+    if (event.key === "Escape" && !completion && liveTurn() && !cancel.hidden) {
+      event.preventDefault();
+      cancel.click();
+      return;
+    }
     if (completion) {
       if (event.key === "Escape") {
         event.preventDefault();
@@ -2340,6 +2433,19 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   composer.addEventListener("submit", event => {
     event.preventDefault();
     if (send.disabled) return;
+    if (liveTurn() && current && !draining) {
+      // An answer is still coming: the instruction (with what is attached to it) waits and goes when it ends.
+      const list = queued.get(current.id) ?? [];
+      list.push({ key: window.crypto.randomUUID(), text: prompt.value, attachments, images, skillIds });
+      queued.set(current.id, list);
+      prompt.value = "";
+      attachments = []; images = []; skillIds = [];
+      drafts.delete(current.id);
+      sizePrompt();
+      drawControls();
+      msg(status, "대기열에 넣었습니다. 지금 답변이 끝나면 이어서 보냅니다.");
+      return;
+    }
     const written = pathsResolved ? [] : writtenPaths(prompt.value);
     if (written.length) {
       const original = prompt.value, marker = sequence;
@@ -2360,6 +2466,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       return;
     }
     const requested = prompt.value;
+    const sentWith = { attachments, images, skillIds };
     const hasIntegration = hasIntegrationReference(requested);
     const monitoring = !hasIntegration && isMonitoringCommand(requested);
     const plain = !hasIntegration && !monitoring && !attachments.length && !images.length && !skillIds.length;
@@ -2368,13 +2475,22 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     // Browser tasks and tests: the model drives the work browser one action at a time (browser-agent.mjs).
     const fileCommand = plain && !browsing && parseFileCommand(requested);
     // Work on the folder (implement, fix, run, test, E2E) and goals go to the work agent (work-agent.mjs).
-    const work = !hasIntegration && !monitoring && !browsing && !fileCommand && !forceChat
+    let work = !hasIntegration && !monitoring && !browsing && !fileCommand && !forceChat
       ? workRequest(requested, Boolean(sessionFolder)) : { mode: "chat" };
+    // With the Codex engine, as in the Codex app, every message of a session with a work folder goes to Codex (the
+    // same thread); only "/대화 …" asks for a written answer of the app's own.
+    if (workEngine === "codex" && sessionFolder && !forceChat && work.mode === "chat" && work.text === undefined &&
+      !hasIntegration && !monitoring && !browsing && !fileCommand && !attachments.length && !images.length && !skillIds.length)
+      work = { mode: "task", goal: requested.trim() };
     forceChat = false;
     const working = work.mode === "task" || work.mode === "goal" || work.mode === "estimate";
     // "/대화 …": the same instruction without the prefix, as a written answer.
     // Submitted again after this event: a form ignores a submit requested while its own submit event runs.
-    if (work.mode === "chat" && work.text !== undefined && work.text !== requested) { prompt.value = work.text; forceChat = true; window.setTimeout(() => composer.requestSubmit()); return; }
+    if (work.mode === "chat" && work.text !== undefined && work.text !== requested) {
+      const again = { text: work.text, attachments, images, skillIds };
+      window.setTimeout(() => submitWith(again, { chat: true }));
+      return;
+    }
     const agentTask = plain && !browsing && !fileCommand && !working && needsBrowserAgent(requested);
     if (!browsing && !agentTask && !working) void loadQualityMode();
     const uploads = [...attachments];
@@ -2405,15 +2521,18 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       if (working || (plain && !browsing && !fileCommand && runningWork())) {
         const going = work.mode === "goal" ? null : runningWork();
         if (going) {
-          // The agent is working in this session: the message joins its work from the next step.
-          await post("/api/work-agent/note", { id: going.work.id, text: work.goal ?? work.text ?? requested });
-          if (prompt.value === requested) prompt.value = "";
-          msg(status, "작업 중인 에이전트에게 전달했습니다.");
-          sizePrompt();
-          return;
+          // The agent is working in this session: the message joins its work from the next step. A run that has
+          // ended meanwhile (or was lost to a restart) no longer takes notes: the message is then sent on its own.
+          const delivered = await post("/api/work-agent/note", { id: going.work.id, text: work.goal ?? work.text ?? requested })
+            .then(() => true, () => { Object.assign(going.work, { status: "STOPPED" }); going.status = "STOPPED"; return false; });
+          if (delivered) {
+            if (prompt.value === requested) prompt.value = "";
+            msg(status, "작업 중인 에이전트에게 전달했습니다.");
+            sizePrompt();
+            return;
+          }
         }
-        await runWorkAgent(requested, work, marker);
-        return;
+        if (working) { await runWorkAgent(requested, work, marker); return; }
       }
       if (fileCommand) {
         // "a.txt 삭제해줘", "파일 추가 a.txt: …": done right away in the work folder (asking for it first if none).
@@ -2492,10 +2611,10 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
         ...(imageUploads.length ? { images: imageUploads } : {}) }); }
       finally { stop(); }
       if (disposed || marker !== sequence || current?.id !== id) return;
-      attachments = [];
-      images = [];
-      drafts.delete(id);
-      skillIds = [];
+      if (attachments === sentWith.attachments) attachments = [];
+      if (images === sentWith.images) images = [];
+      if (!draining) drafts.delete(id);
+      if (skillIds === sentWith.skillIds) skillIds = [];
       pendingTurn = null;
       // The instruction now shows in the transcript; the box is cleared unless the reader already typed more.
       if (prompt.value === requested) prompt.value = "";
@@ -2524,7 +2643,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   drawTranscript();
   return {
     insertIntegrationReference(reference) {
-      if (submitting || liveTurn()) return;
+      if (submitting) return;
       const value=prompt.value.trimEnd();
       if (value.length + reference.length + 2 > prompt.maxLength) return;
       prompt.value=(value?value+'\n':'')+reference+' ';

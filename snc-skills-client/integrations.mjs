@@ -1,7 +1,7 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {mkdir,readFile,rename,unlink,writeFile} from 'node:fs/promises';
 import path from 'node:path';
-import {compactSchema,discoverHttp,mcpOptions,opsForDisplay,selectOperation,validInput} from './integration-discovery.mjs';
+import {compactSchema,discoverHttp,discoverNexus,mcpOptions,nexusRoot,opsForDisplay,selectOperation,validInput} from './integration-discovery.mjs';
 import {integrationCalls,integrationName,normalizeIntegrationName} from './web/integration-reference.mjs';
 
 const methods = ['GET','HEAD','POST','PUT','PATCH','DELETE'];
@@ -27,11 +27,15 @@ function validated(input, previous) {
   if (!object(input)) throw problem('연결 정보를 확인하세요.');
   const name = typeof input.name === 'string' ? input.name.normalize('NFKC').trim() : '';
   if (!integrationName(name)) throw problem('이름은 글자나 숫자로 시작하고 최대 60자까지 입력하세요.');
-  const {protocol,method,auth} = input;
-  const mode=input.mode==='auto'?'auto':'manual';
+  // A preset (Nexus) is always an automatic read-only HTTP connection: its operations come from the service's REST API.
+  const service = input.service==='nexus' ? 'nexus' : '';
+  const {auth} = input;
+  const protocol = service ? 'http' : input.protocol, method = service ? 'GET' : input.method;
+  const mode=service||input.mode==='auto'?'auto':'manual';
   if (!(mode==='auto'?['auto','http','mcp']:['http','mcp']).includes(protocol)) throw problem('프로토콜을 선택하세요.');
   let url;
   try { if (field(input.url,2048)) url = new URL(input.url.trim()); } catch {}
+  if (url && service==='nexus') url = nexusRoot(url);
   if (!url || !['http:','https:'].includes(url.protocol) || url.username || url.password || url.hash)
     throw problem('URL은 계정 정보와 # 없이 HTTP 또는 HTTPS 주소로 입력하세요.');
   if (protocol==='http' && !methods.includes(method)) throw problem('HTTP 메서드를 선택하세요.');
@@ -67,7 +71,7 @@ function validated(input, previous) {
     try { body=JSON.stringify(JSON.parse(input.body)); }
     catch { throw problem('JSON 본문 형식을 확인하세요.'); }
   }
-  return {id:previous?.id??randomUUID(),name,protocol,mode,url:url.href,method:protocol==='http'?method:'POST',
+  return {id:previous?.id??randomUUID(),name,service,protocol,mode,url:url.href,method:protocol==='http'?method:'POST',
     enabled:input.enabled===true,tool,headers,params,body,auth:{enabled:auth.enabled===true,type:auth.type,user,secret}};
 }
 
@@ -153,7 +157,8 @@ async function readResponse(response, eventId, limit=bodyLimit) {
   } finally { void reader.cancel().catch(()=>{}); }
 }
 
-async function http(config,selection,fetcher,signal) {
+// reshape: a preset's compaction of a successful reply, read up to 1 MB so a full result page can still be parsed.
+async function http(config,selection,fetcher,signal,reshape) {
   const url=new URL(config.url);
   for(const [name,value] of Object.entries(selection.params)){
     if(value===null)url.searchParams.delete(name);
@@ -162,7 +167,8 @@ async function http(config,selection,fetcher,signal) {
   const headers=requestHeaders(config);
   if(selection.body && !headers.has('content-type'))headers.set('content-type','application/json');
   const reply=await fetcher(url,{method:config.method,headers,body:selection.body||undefined,redirect:'error',signal});
-  const content=await readResponse(reply);
+  const content=await readResponse(reply,undefined,reshape?1024*1024:bodyLimit);
+  if(reshape&&reply.ok&&!content.truncated)return outcome(config,true,reply.status,reshape(content.text));
   return outcome(config,reply.ok,reply.status,content.text,content.truncated);
 }
 
@@ -265,11 +271,11 @@ async function discoverConnection(config,fetcher,options,signal) {
   if(!options.detect&&!options.plan)throw problem('자동 연결을 사용하려면 SNC Client와 서버를 함께 업데이트하세요.',422);
   if(config.protocol==='mcp'||config.protocol==='auto'&&/\/mcp\/?$/iu.test(base.pathname))
     return mcp({...config,protocol:'mcp'},null,fetcher,signal,{discover:options.detect,automatic:options});
-  const result=await discoverHttp(base,get,options);
+  const result=config.service==='nexus'?await discoverNexus(base,get,options):await discoverHttp(base,get,options);
   if(result){
     if(options.detect)return result;
     return {...await http({...config,protocol:'http',method:result.method,url:result.url.href},
-      {params:{},body:result.body?JSON.stringify(result.body):''},fetcher,signal),operation:protect(config,result.operation)};
+      {params:{},body:result.body?JSON.stringify(result.body):''},fetcher,signal,result.reshape),operation:protect(config,result.operation)};
   }
   throw problem('API 명세를 찾을 수 없습니다. OpenAPI JSON 주소를 확인하거나 MCP 연결이면 프로토콜을 MCP로 지정하세요.',422);
 }

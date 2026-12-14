@@ -498,6 +498,8 @@ function mountConsole(actual){
   if(actual!=='console'&&!inline)return;
   let target=actual==='console'?consoleTarget:actual==='projects'?organizationUI.selection('project'):actual==='employees'?organizationUI.selection('employee'):actual==='workflows'&&selectedFlow!=='all'&&selectedFlow!=='snc-common'?{type:'business',id:selectedFlow}:null;
   main.insertAdjacentHTML('beforeend','<p class="form-note console-analysis-guidance">작업을 시작하기 전에 지식 뱅크에서 프로젝트의 파일 지도와 리소스 지도를 확인하세요.</p>');
+  // On its own page the prompt fills the window like Codex's conversation; inside other pages it stays a panel.
+  consoleContainer.classList.toggle('console-full',actual==='console');
   if(target)consoleTarget=target;main.append(consoleContainer);commandView.attach(consoleContainer,target);
   if(actual==='console'&&pendingIntegrationReference){
     commandView.insertIntegrationReference(pendingIntegrationReference);

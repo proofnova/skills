@@ -657,3 +657,30 @@ button.console-attachment:hover > svg:last-child { color: var(--console-ink); }
 .console-feed-sep::before, .console-feed-sep::after { content: ""; flex: 1; border-top: 1px solid var(--console-line); }
 .console-work-info { margin: 0 0 6px; font-size: .76rem; color: var(--console-muted); }
 .console-work-info > summary { cursor: pointer; }
+/* A change reads like Codex's diff. */
+.console-feed-tree > div[data-diff], .console-feed-full > div[data-diff] { border-radius: 3px; }
+[data-diff="add"] { color: #1a7f37; background: rgba(46, 160, 67, .12); }
+[data-diff="del"] { color: #b42318; background: rgba(248, 81, 73, .12); }
+:root[data-theme="dark"] [data-diff="add"] { color: #7ee787; background: rgba(46, 160, 67, .18); }
+:root[data-theme="dark"] [data-diff="del"] { color: #ffa198; background: rgba(248, 81, 73, .18); }
+/* The prompt page: the conversation takes the window's height (the breadcrumb already names the page), the
+   browser and Git tools follow below. */
+main:has(> .console-full) > .page-heading { display: none; }
+main:has(> .console-full) > .console-analysis-guidance { margin: 0 0 8px; font-size: .78rem; }
+@media (min-width: 761px) {
+  .console-full .console-panel, .console-full .console-panel:has(.console-agent-browser[open]) {
+    height: calc(100dvh - 132px); min-height: 520px; max-height: none; grid-template-rows: minmax(0,1fr); }
+  .console-full .console-session-list { max-height: none; flex: 1 1 auto; }
+.console-full .console-main { grid-template-rows: auto minmax(0,1fr) auto; }
+.console-full .console-transcript { height: auto; min-height: 0; }
+}
+/* Instructions waiting for the answer in progress (Codex's queued messages). */
+.console-queue { display: grid; gap: 4px; margin: 0 0 6px; padding: 0; list-style: none; }
+.console-queue-item { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 6px 4px 8px; border: 1px dashed var(--console-line, #3a5272); border-radius: 8px; font-size: .8rem; }
+.console-queue-badge { flex: none; padding: 1px 7px; border-radius: 999px; background: rgba(120, 160, 255, .16); color: var(--console-accent); font-size: .72rem; }
+.console-queue-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--console-muted); }
+.console-queue-action { flex: none; min-height: 24px; padding: 0 8px; border-radius: 6px; font-size: .74rem; }
+/* Codex's reasoning summary and the user's messages during the work. */
+.console-feed-item[data-kind="say"] > .console-response-text { font-size: .9rem; line-height: 1.7; }
+.console-feed-reasoning > .console-response-text { color: var(--console-muted); font-style: italic; font-size: .84rem; line-height: 1.6; }
+.console-feed-user > p { display: inline-block; margin: 4px 0; padding: 6px 12px; border-radius: 12px; background: rgba(120, 160, 255, .14); white-space: pre-wrap; }

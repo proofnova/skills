@@ -224,7 +224,9 @@ async function serve(request){
         const input=JSON.parse(body);
         workAgent??=createWorkAgent({directory:path.join(app.getPath('userData'),'work-agent'),account:connectionIdentity,
           browser:(name,value)=>agentBrowser.request(name,value),browserAgent,
-          folderOf:async id=>(await changes()('folder',{id})).folder});
+          folderOf:async id=>(await changes()('folder',{id})).folder,
+          // The analysed project maps (지식 뱅크 › 프로젝트 지도) reach the agent and Codex as a summary.
+          projectMap:folder=>projectMaps.briefForFolder(folder)});
         if(action!=='start')return json(await workAgent[action](input));
         const {account}=await records.prepare(settings);
         // Both work engines reach the user's API/MCP connections (설정 › 연결) the way chat does, planned by this PC's model.

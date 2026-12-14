@@ -109,7 +109,7 @@ Actions:
 {"thought":"…","action":"search","pattern":"regex","path":"src","glob":"*.js"}
 {"thought":"…","action":"read","path":"src/app.js"}  the whole file (a long one in pages; the result says where the next page starts)
 {"thought":"…","action":"write","path":"src/app.js","content":"the whole file"}
-{"thought":"…","action":"edit","path":"src/app.js","old":"exact current text (unique)","new":"replacement","all":false}  returns the changed lines with their numbers
+{"thought":"…","action":"edit","path":"src/app.js","old":"exact current text (unique)","new":"replacement","all":false}  returns the change as a diff (- removed, + added lines)
 {"thought":"…","action":"edit","path":"src/app.js","edits":[{"old":"...","new":"..."},{"old":"...","new":"..."}]}  several changes to one file at once (all or none)
 {"thought":"…","action":"patch","patch":"*** Begin Patch\n*** Update File: src/app.js\n@@ function login\n-  old line\n+  new line\n*** Add File: src/new.js\n+content\n*** Delete File: old.js\n*** End Patch"}  changes to several files at once (Codex apply_patch format; a fenced block after the JSON may hold the patch)
 {"thought":"…","action":"delete","path":"old.txt"}
@@ -651,16 +651,6 @@ function replaceText(text, name, old, next, all) {
   return {updated: lines.join('\n'), count: 1};
 }
 
-// The changed lines with their numbers (like Claude Code's edit result), so the model sees what the file now says.
-function changedLines(text, next) {
-  if (!next) return '';
-  const at = text.indexOf(next);
-  if (at < 0) return '';
-  const lines = text.split('\n'), first = text.slice(0, at).split('\n').length - 1, last = first + next.split('\n').length - 1;
-  const from = Math.max(0, first - 2), to = Math.min(lines.length - 1, last + 2, from + 24);
-  return lines.slice(from, to + 1).map((line, index) => `${String(from + index + 1).padStart(5)}  ${line}`).join('\n');
-}
-
 async function editText(root, run, input) {
   const {full, name} = await workPath(root, input.path);
   const buffer = await readFile(full).catch(() => null);
@@ -671,7 +661,8 @@ async function editText(root, run, input) {
     new: item?.new ?? item?.new_string ?? item?.replace, all: Boolean(item?.all ?? item?.replace_all)})) : [{old: input.old, new: input.new, all: input.all}];
   const crlf = buffer.includes('\r\n');
   let text = buffer.toString('utf8').replace(/\r\n/gu, '\n');
-  let removed = 0, added = 0, places = 0, last = '';
+  const original = text;
+  let removed = 0, added = 0, places = 0;
   for (const [index, item] of edits.entries()) {
     if (typeof item.old !== 'string' || !item.old) throw new Error(`바꿀 원래 내용(old)을 지정하세요.${edits.length > 1 ? ` (${index + 1}번째 수정)` : ''}`);
     if (typeof item.new !== 'string') throw new Error(`새 내용(new)을 지정하세요.${edits.length > 1 ? ` (${index + 1}번째 수정)` : ''}`);
@@ -681,11 +672,13 @@ async function editText(root, run, input) {
     places += 1;
     removed += old.split('\n').length;
     added += next.split('\n').length;
-    last = next;
   }
   await writeText(root, run, name, crlf ? text.replace(/\n/gu, '\r\n') : text);
-  const view = changedLines(text, last);
-  return `${name} 수정 완료 (${places}곳, -${removed}줄 +${added}줄)` + (view ? '\n' + view : '');
+  // Like Codex: the change as removed (-) and added (+) lines with a little context, so the reader and the model
+  // see what went away, not only the new text; a very long change keeps its first 80 lines.
+  const rows = lineDiff(original, text).split('\n');
+  const view = rows.length > 80 ? rows.slice(0, 80).join('\n') + `\n… +${rows.length - 80}줄` : rows.join('\n');
+  return `${name} 수정 완료 (${places}곳, -${removed}줄 +${added}줄)` + (view.trim() ? '\n' + view : '');
 }
 
 // Codex's patch format (*** Begin Patch … *** End Patch): add, update (with @@ hunks, optional move) and delete
@@ -1142,7 +1135,9 @@ export function lineDiff(before, after, context = 2) {
   return out.join('\n');
 }
 
-export function createWorkAgent({directory, account = () => '', browser, browserAgent, folderOf, retries = 4, retryDelay = 8000}) {
+// projectMap(folder): the analysed file and resource maps of the project that holds the folder, as a summary
+// ({brief}) or null (project-maps.mjs briefForFolder).
+export function createWorkAgent({directory, account = () => '', browser, browserAgent, folderOf, projectMap = async () => null, retries = 4, retryDelay = 8000}) {
   const runs = new Map();
   const trusted = new Set();
   let loaded;
@@ -1660,7 +1655,8 @@ export function createWorkAgent({directory, account = () => '', browser, browser
     const testCommand = await projectTest(root).catch(() => null);
     const earlier = (await history_(run.sessionId)).filter(item => item.id !== run.id).slice(-3)
       .map(item => `- ${item.mode === 'goal' ? '목표' : '작업'}: ${clip(item.goal, 200)} → ${item.status}/${item.result ?? ''}: ${clip(item.summary ?? item.error ?? '', 600)}`);
-    return {root, git, top, guides, preread, helpers, testCommand, earlier};
+    const map = await projectMap(root).catch(() => null);
+    return {root, git, top, guides, preread, helpers, testCommand, earlier, map: map?.brief ? map : null};
   }
 
   // The task as both engines get it: the request, its context, the project's instructions, the test command and the
@@ -1673,6 +1669,7 @@ export function createWorkAgent({directory, account = () => '', browser, browser
       run.context ? 'CONTEXT (the session\'s work target; follow it):\n' + clip(run.context, 4000) : '',
       earlier.length ? 'EARLIER IN THIS SESSION:\n' + earlier.join('\n') : '',
       own.length ? 'PROJECT INSTRUCTIONS (follow them):\n' + own.join('\n\n') : '',
+      work.map ? `PROJECT MAP (the analysed file and resource maps, ${work.map.at?.slice(0, 10) ?? ''}; use it to find where things are, then read the files):\n` + work.map.brief : '',
       ...(engine === 'codex' ? [] : [`WORK FOLDER: ${root}`]),
       testCommand ? `PROJECT TEST COMMAND (verify with it; it runs once more when you finish): ${testCommand}` : '',
       ...(engine === 'codex' ? [] : [git ? 'GIT STATUS:\n' + clip(git, 1500) : 'Not a Git repository.', 'FILES:\n' + clip(top, run.level <= 10 ? 3000 : 6000)]),
@@ -1953,9 +1950,8 @@ export function createWorkAgent({directory, account = () => '', browser, browser
   // ── The Codex engine ──
   // Codex CLI does the task; its events become the run's steps (what it says, the commands it ran, the files it
   // changed, its plan). The work folder's files are kept first, so every file Codex changes shows as a diff and the
-  // run can be undone. When Codex finishes, the same final checks as the work agent's (doneGate) decide whether it
-  // is done; what they find goes back to Codex in the same thread. Returns false when Codex cannot run here (the
-  // work agent then does the task, with a note why).
+  // run can be undone. Codex's final message is the answer; messages the user sends meanwhile are its next turns in
+  // the same thread. Returns false when Codex cannot run here (the work agent then does the task, with a note why).
   async function codexLoop(run, model) {
     const descriptor = model.workEngine ?? {};
     const fallback = reason => {
@@ -1969,12 +1965,11 @@ export function createWorkAgent({directory, account = () => '', browser, browser
     run.engine = 'codex';
     const work = await workContext(run);
     const {root} = work;
-    let intro = taskIntro(run, work, {engine: 'codex'});
-    if (deepWork(run) && !run.plan.length) await planCriteria(run, model, intro);
-    if (wantsEstimate(run) && !run.estimate) {
-      await estimateWork(run, model, intro, 'codex');
-      intro = taskIntro(run, work, {engine: 'codex'});
-    }
+    // The conversation is Codex's own, as in the Codex app: the user's words go to Codex unchanged (no criteria,
+    // estimate or task wrapper of ours), each session continues one Codex thread, and what Codex says, thinks, runs
+    // and changes is shown as it comes. The session's work target and project notes go in as developer
+    // instructions, where Codex expects them.
+    const previous = (await history_(run.sessionId)).filter(item => item.codexThread && item.folder === run.folder && item.id !== run.id).at(-1);
     if (run.controller.signal.aborted) { run.status = 'STOPPED'; return true; }
     const home = path.join(directory, 'codex-home');
     await mkdir(home, {recursive: true, mode: 0o700});
@@ -1983,20 +1978,23 @@ export function createWorkAgent({directory, account = () => '', browser, browser
     const catalog = path.join(home, 'catalog.json');
     await writeFile(catalog, JSON.stringify(await codexCatalog({model: descriptor.model})), {mode: 0o600});
     await writeFile(path.join(home, 'config.toml'), codexConfig({model: descriptor.model, effort: descriptor.reasoningEffort, catalog,
-      developer: codexRules(run)}), {mode: 0o600});
+      developer: codexRules(run, work)}), {mode: 0o600});
     const snapshot = await takeSnapshot(run, root);
     const state = {n: 0, items: new Map(), pending: '', final: '', texts: new Map(), seen: new Map(), snapshot, root, usage: {input: 0, output: 0}};
     const gateway = await startCodexGateway({forward: model.forward, mcp: mcpResponder(codexTools(run, root, state))});
-    run.steps.push({step: 0, action: 'note', label: 'Codex 엔진으로 진행', ok: true, started: Date.now(), output: `Codex CLI (${binary})가 작업하고, 끝나면 프로젝트 테스트·중복 코드·검토로 확인합니다.`});
+    run.codexBinary = binary;
     try {
-      const criteria = run.plan?.length ? '\n\nSUCCESS CRITERIA (each must be met and verified):\n' + run.plan.map((item, index) => `${index}. ${item.title}`).join('\n') : '';
-      let prompt = intro + criteria, thread = null, wrapped = false;
-      const gate = {finals: 0, reviews: 0, step: 0, limit: {...levelProfile(run.level), steps: Infinity}};
+      let prompt = run.goal, thread = previous?.codexThread ?? null, wrapped = false;
       for (let round = 0; ; round++) {
-        const limit = levelProfile(run.level);
         const timeout = turnTimeout({total: minutesFor(run) * 60000, used: Date.now() - run.started, budget: run.budget, wrapped});
-        const turn = await codexTurn(run, {binary, home, root, gateway, prompt, thread, state, timeout});
+        let turn = await codexTurn(run, {binary, home, root, gateway, prompt, thread, state, timeout});
+        // A thread Codex no longer has (older than two weeks, another PC): the conversation starts anew.
+        if (turn.error && thread && !state.thread && !state.final && round === 0) {
+          thread = null;
+          turn = await codexTurn(run, {binary, home, root, gateway, prompt, thread, state, timeout});
+        }
         thread = state.thread ?? thread;
+        run.codexThread = thread;
         await syncChanges(run, state);
         if (run.controller.signal.aborted) { run.status = 'STOPPED'; return true; }
         if (turn.timedOut) {
@@ -2016,22 +2014,15 @@ export function createWorkAgent({directory, account = () => '', browser, browser
         // Messages the user sent while Codex worked are its next turn.
         if (run.notes.length && thread) {
           const said = run.notes.splice(0).join('\n');
-          run.steps.push({step: ++state.n, action: 'note', label: '추가 지시 · ' + said.replace(/\s+/gu, ' ').slice(0, 80), output: said, started: Date.now(), ok: true});
-          prompt = 'USER MESSAGE (follow it):\n' + said;
+          run.steps.push({step: ++state.n, action: 'user', label: said, output: '', started: Date.now(), ok: true});
+          prompt = said;
           state.final = '';
           continue;
         }
+        // Codex's final message is the answer, as Codex gave it.
         const action = {action: 'done', result: run.changes.length ? 'pass' : 'info', summary: state.final || '(요약 없음)'};
         const entry = {step: ++state.n, action: 'done', label: '완료', started: Date.now()};
         run.steps.push(entry);
-        gate.limit = {...limit, steps: Infinity};
-        const late = usedMinutes(run) > minutesFor(run);
-        const again = late || round >= 8 || !thread ? '' : await doneGate(run, root, model, action, entry, gate);
-        if (again) {
-          prompt = again + '\n\nFix this in the work folder, verify it, then give your final answer again.';
-          state.final = '';
-          continue;
-        }
         finish(run, action, entry);
         return true;
       }
@@ -2082,15 +2073,15 @@ export function createWorkAgent({directory, account = () => '', browser, browser
   }
 
   // Codex's developer instructions: the same engineering rules as the work agent's, and how to report.
-  function codexRules(run) {
-    return ['You work for SNC Workspace. Write every message to the user in Korean.',
-      'Before each group of actions, say in one or two short Korean sentences what you found and what you do next.',
-      engineeringRules.depth, engineeringRules.conventions, engineeringRules.reuse, engineeringRules.verify,
-      '- Your sandbox has no network and cannot write .git. The SNC tools (MCP server snc) do what it cannot, like the SNC work agent: run_command (network, package installs, Git writes, dev servers in the background, with the user\'s approval where needed), serve_folder, e2e_test (Playwright in the SNC work browser, import from \'snc-e2e\'), browser_task, and the user\'s API/MCP connections (list_connections, call_connection). Prefer what is installed over downloading packages.',
-      engineeringRules.tests, engineeringRules.safety, engineeringRules.evidence, engineeringRules.role,
-      '- Final answer (Korean Markdown), like a senior engineer\'s chat reply: one **bold** sentence with the outcome, then 2–6 short bullets — the changed files as `path` with what changed (and the shared functions reused or extracted), how it was verified (the command and its numbers), and anything left or not verified. No title, no tables unless asked.',
-      run.mode === 'goal' ? 'This is a GOAL: work until every success criterion is met and verified; an independent reviewer checks it and sends you back if anything is missing.' : '',
-    ].filter(Boolean).join('\n');
+  // Developer instructions for Codex: only what it cannot know by itself (the app's tools beyond its sandbox, and
+  // the session's work target and project notes). How to work and how to answer stay Codex's own.
+  function codexRules(run, work) {
+    const notes = (work?.guides ?? []).filter(guide => guide.name !== 'AGENTS.md').map(guide => guide.text);
+    return ['You are running inside the SNC Workspace app. Your sandbox has no network and cannot write .git. The SNC tools (MCP server snc) do what it cannot: run_command (network, package installs, Git writes, dev servers in the background, with the user\'s approval where needed), serve_folder, e2e_test (Playwright in the SNC work browser, import from \'snc-e2e\'), browser_task, and the user\'s API/MCP connections (list_connections, call_connection).',
+      run.context ? 'The user chose this work target for the session (apply it as far as the request covers it):\n' + clip(run.context, 4000) : '',
+      notes.length ? 'Project instructions:\n' + notes.join('\n\n') : '',
+      work?.map ? 'Project map (the analysed file and resource maps of this project; use it to find where things are, then read the files):\n' + work.map.brief : '',
+    ].filter(Boolean).join('\n\n');
   }
 
   // One Codex turn (a new thread, or the next turn of the same thread): its JSON events become steps as they come.
@@ -2143,7 +2134,8 @@ export function createWorkAgent({directory, account = () => '', browser, browser
   }
 
   // What Codex said before an action is that step's progress line, as the work agent's thought.
-  const said = state => { const text = state.pending; state.pending = ''; return text.slice(0, 600); };
+  // What Codex said before an action, whole (as Codex shows it).
+  const said = state => { const text = state.pending; state.pending = ''; return text; };
 
   async function codexEvent(run, event, state) {
     if (event.type === 'thread.started') { state.thread = event.thread_id; return; }
@@ -2158,7 +2150,16 @@ export function createWorkAgent({directory, account = () => '', browser, browser
     if (event.type === 'error') { state.error = event.message ?? 'Codex 오류'; return; }
     const item = event.item;
     if (!item) return;
-    if (item.type === 'reasoning') { run.phase = 'THINKING'; run.live = String(item.text ?? '').slice(-1500); return; }
+    if (item.type === 'reasoning') {
+      run.phase = 'THINKING';
+      run.live = String(item.text ?? '').slice(-1500);
+      // Codex shows its reasoning summary in the conversation; so does the app.
+      if (event.type === 'item.completed' && String(item.text ?? '').trim()) {
+        if (state.pending) run.steps.push({step: ++state.n, action: 'say', label: '', thought: said(state), ok: true, started: Date.now()});
+        run.steps.push({step: ++state.n, action: 'reasoning', label: '', output: String(item.text).trim(), ok: true, started: Date.now()});
+      }
+      return;
+    }
     if (item.type === 'agent_message') {
       if (event.type !== 'item.completed') return;
       // A message followed by another one is a line of the conversation by itself.
@@ -2563,7 +2564,10 @@ export function createWorkAgent({directory, account = () => '', browser, browser
     async list({sessionId}) {
       if (typeof sessionId !== 'string') return {runs: []};
       const active = [...runs.values()].filter(run => run.sessionId === sessionId).map(run => visible(run));
-      const stored = (await history_(sessionId)).filter(item => !active.some(run => run.id === item.id));
+      // A run saved as running whose process is gone (the app or PC restarted) is shown as interrupted, so the
+      // prompt does not keep sending instructions to a run that no longer exists.
+      const stored = (await history_(sessionId)).filter(item => !active.some(run => run.id === item.id))
+        .map(item => item.status === 'RUNNING' ? {...item, status: 'STOPPED', error: '앱이 다시 시작되어 중단된 작업입니다.'} : item);
       return {runs: [...stored, ...active].sort((a, b) => a.started - b.started)};
     },
   };

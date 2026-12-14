@@ -494,7 +494,7 @@ test('Codex patches change several files in one step, and nothing is written whe
   assert.ok(state.steps.some(step => step.label === '패치 · app.js, lib/new.js, old.js'));
 });
 
-test('several edits to one file go together (all or none) and the result shows the changed lines', async t => {
+test('several edits to one file go together (all or none) and the result shows the change as a diff', async t => {
   const root = await folder(t);
   await writeFile(path.join(root, 'cfg.js'), 'export const a = 1;\nexport const b = 2;\nexport const c = 3;\n');
   const seen = [];
@@ -507,7 +507,8 @@ test('several edits to one file go together (all or none) and the result shows t
   assert.equal((await finish(agent, id)).status, 'COMPLETED');
   assert.equal(await readFile(path.join(root, 'cfg.js'), 'utf8'), 'export const a = 10;\nexport const b = 2;\nexport const c = 30;\n');
   assert.match(JSON.stringify(seen[1]), /2곳/u);
-  assert.match(JSON.stringify(seen[1]), /3  export const c = 30;/u);
+  assert.match(JSON.stringify(seen[1]), /-export const c = 3;/u);
+  assert.match(JSON.stringify(seen[1]), /\+export const c = 30;/u);
   assert.match(JSON.stringify(seen[2]), /2번째 수정, 파일은 바뀌지 않았습니다/u);
 });
 

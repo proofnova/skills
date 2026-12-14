@@ -4,6 +4,19 @@
 
 반영점은 최근 것부터 적었습니다.
 
+## 2026-12-14 13:10
+
+| 반영점 | 파일 |
+|---|---|
+| 명령 프롬프트: 답변 중에도 입력 가능. 보낸 지시는 대기열에 쌓였다가 답변이 끝나면 순서대로 전송(수정·삭제 가능), Esc로 중지. 앱 재시작으로 끊긴 작업은 "중단됨"으로 표시하고, 끊긴 작업에 보낸 지시는 새 요청으로 처리. 대화 화면을 창 높이에 맞추고 수정 내역을 +/- 색 diff로 표시 | `snc-skills-client/web/console-view.mjs`, `snc-skills-client/web/console.css`, `snc-skills-client/web/app.js`, `snc-skills-client/work-agent.mjs` |
+| Codex 엔진: 사용자가 쓴 말을 그대로 Codex에 전달하고 세션마다 한 Codex 스레드를 이어감. Codex의 메시지(전체)·추론 요약·명령·변경·계획·최종 답을 그대로 표시하고, 앞뒤에 붙던 자체 단계(성공 기준·시간 추정·검토·재요청)를 없앰. 작업 폴더가 있는 세션의 메시지는 모두 Codex로 감(`/대화`만 앱 자체 답변) | `snc-skills-client/work-agent.mjs`, `snc-skills-client/web/console-view.mjs`, `snc-skills-client/web/model-provider-view.mjs` |
+| MCP & API: Nexus Repository 연결 형식. 주소와 계정만 넣으면 상태·저장소 목록·컴포넌트/자산 검색(continuationToken 페이지)·조회를 조회 전용으로 사용 | `snc-skills-client/integrations.mjs`, `snc-skills-client/integration-discovery.mjs`, `snc-skills-client/web/integrations-view.mjs`, `snc-skills-client/web/integrations.css` |
+| 파일 지도·리소스 지도: Java·Kotlin·Go·C#·PHP·SQL·Vue 등과 Docker·compose·k8s·CI·Terraform까지 분석, .gitignore·워크트리 복사본·생성물 제외, 한도로 빠진 항목을 개수로 표시. 분석한 지도 요약을 작업 에이전트와 Codex에 전달 | `snc-skills-client/project_map_scan.py`, `snc-skills-client/project-maps.mjs`, `snc-skills-client/web/project-maps-view.mjs`, `snc-skills-client/desktop.mjs`, `ai-data-bank/scripts/project_map_scan.py` |
+| 문서 | `snc-skills-client/README.md`, `snc-skills-client/.gitignore` |
+| 테스트 | `snc-skills-client/test/codex-engine.test.mjs`, `snc-skills-client/test/integrations.test.mjs`, `snc-skills-client/test/work-agent.test.mjs`, `snc-skills-client/test/project-map-agent.test.mjs`, `snc-skills-client/test/project-map-scan.test.mjs` |
+
+원본 커밋: snc-skills-client bda98ef..8a5fb97 · ai-data-bank 67d25d1..06c4b4a
+
 ## 2026-12-14 01:10
 
 | 반영점 | 파일 |
