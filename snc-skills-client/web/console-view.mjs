@@ -1016,8 +1016,9 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
 
   // Per turn: the planned steps (all shown at once) and the text each step produced, kept for this window.
   const workLogs = new Map();
-  let qualityMode = null, workEngine = "snc";
-  const loadQualityMode = () => get("/api/local-model/profile").then(profile => { qualityMode = profile?.quality ?? null; workEngine = profile?.engine ?? "snc"; }, () => {});
+  let qualityMode = null;
+  const workEngine = "codex"; // Codex is the only work engine (설정 › AI API 연동).
+  const loadQualityMode = () => get("/api/local-model/profile").then(profile => { qualityMode = profile?.quality ?? null; }, () => {});
   void loadQualityMode();
   function plannedSteps(mode) {
     const step = (phase, label, optional = false) => ({ phase, label, optional, state: "pending" });
