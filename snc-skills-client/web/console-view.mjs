@@ -192,7 +192,12 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   let connections = null, connectionsRequest, connectionFetchFailed = false;
   let completion = null, completionItems = [], completionIndex = 0;
   const matches = item => !scope || (item.target?.type === scope.type && item.target?.id === scope.id);
+  let monitoringTurns = [];
+  // Work-agent runs (work-agent.mjs), kept per session; finished ones are also stored by the app.
+  let workTurns = [];
   const liveTurn = () => current?.turns.find(turn => turn.status === "RUNNING");
+  // A browser task started from the prompt, still running in this session.
+  const runningAgent = () => monitoringTurns.find(turn => turn.agent && turn.status === "RUNNING" && turn.sessionId === (current?.id ?? null));
   const scopeKey = value => value ? value.type + ":" + value.id : "";
   function rememberDraft() {
     if (!current) return;
@@ -412,10 +417,24 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   panel.addEventListener("pointerdown", event => { if (!addContext.contains(event.target)) addContext.open = false; });
   const send = iconButton("send", "API로 보내기", () => {}, "console-send");
   send.type = "submit";
-  const cancel = iconButton("stop", "요청 취소", () => void run(async () => {
+  // Stops what is running in this session: an answer, or a task (Codex).
+  async function stopCurrent() {
     const turn = liveTurn();
-    if (turn) await call("cancel", { sessionId: current.id, turnId: turn.id });
-  }), "console-send");
+    if (turn) { await call("cancel", { sessionId: current.id, turnId: turn.id }); return; }
+    const browsing = runningAgent();
+    if (browsing) {
+      if (!browsing.agent.id || browsing.agent.stopping) return;
+      browsing.agent.stopping = true;
+      await post("/api/browser-agent/stop", { id: browsing.agent.id }).catch(error => { browsing.agent.stopping = false; msg(status, error.message); });
+      return;
+    }
+    const working = runningWork();
+    if (!working?.work.id || working.stopping) return;
+    working.stopping = true;
+    updateSend();
+    await post("/api/work-agent/stop", { id: working.work.id }).catch(error => { working.stopping = false; msg(status, error.message); });
+  }
+  const cancel = iconButton("stop", "중지", () => void run(stopCurrent), "console-send");
 
 
   function sizePrompt() {
@@ -426,9 +445,10 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     send.disabled = submitting || readingImages || Boolean(current?.archived) || !prompt.value.trim();
     // One button, as in Codex: while an answer is coming it stops it, and once something is typed it sends (the
     // instruction then waits in the queue).
-    const busy = Boolean(liveTurn());
+    const busy = Boolean(liveTurn() || runningWork() || runningAgent());
     send.hidden = busy && !prompt.value.trim();
     cancel.hidden = !busy || !send.hidden;
+    cancel.disabled = Boolean(runningWork()?.stopping);
   }
   function updateTitleControls() {
     sessionTitle.disabled = submitting || deletingSession || Boolean(liveTurn());
@@ -477,7 +497,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     if (locked) closeCompletion();
     updateSend();
     prompt.placeholder = busy ? "답변 중입니다 · 보내면 대기열에 넣고 끝나면 이어서 보냅니다 (Esc: 중지)"
-      : runningWork() ? "작업 중입니다 · 보내면 대기열에 넣고 끝나면 이어서 보냅니다 (바로 보내기로 지금 전달)"
+      : runningWork() ? "작업 중입니다 · 보내면 대기열에 넣고 끝나면 이어서 보냅니다 (Esc: 중지)"
       : "무엇을 도와드릴까요? 목표는 /목표 … 로 등록합니다";
     drawQueue();
     if (!busy && !runningWork() && !submitting && queued.get(current?.id)?.length) window.setTimeout(drainQueue, 250);
@@ -784,9 +804,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     }
     return body;
   }
-  let monitoringTurns = [];
-  // Work-agent runs (work-agent.mjs), kept per session; finished ones are also stored by the app.
-  let workTurns = [];
+
   function drawTranscript(forceBottom = false) {
     const turns = [...(current?.turns ?? []), ...monitoringTurns.filter(turn => turn.sessionId === (current?.id ?? null)),
       ...workTurns.filter(turn => turn.sessionId === (current?.id ?? null))]
@@ -1276,14 +1294,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       title.setAttribute("role", "status");
       const seconds = Math.max(0, Math.floor((Date.now() - turn.started) / 1000));
       const elapsed = make("time", seconds >= 60 ? Math.floor(seconds / 60) + "분 " + seconds % 60 + "초" : seconds + "초", "console-elapsed");
-      const stop = make("button", "중지", "console-change-button");
-      stop.type = "button";
-      stop.disabled = !state.id || Boolean(state.stopping);
-      stop.addEventListener("click", () => {
-        state.stopping = stop.disabled = true;
-        void post("/api/browser-agent/stop", { id: state.id }).catch(() => {});
-      });
-      activity.append(title, elapsed, stop);
+      activity.append(title, elapsed);
       result.append(activity, stepListView([...agentSteps(steps), { key: "next", state: "current",
         label: agentPhases[state.phase] ?? "브라우저 작업 준비 중", body: null }], state.openSteps ??= new Set()));
     } else {
@@ -1640,14 +1651,8 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       const title = make("p", "작업 중 (" + (seconds >= 60 ? Math.floor(seconds / 60) + "분 " + String(seconds % 60).padStart(2, "0") + "초" : seconds + "초") +
         (activeStep(run) ? "" : " · " + (phaseLabel(run) ?? "준비하는 중")) + ")", "console-note console-waiting");
       title.setAttribute("role", "status");
-      const stop = make("button", "중지", "console-change-button");
-      stop.type = "button";
-      stop.disabled = !run.id || Boolean(turn.stopping);
-      stop.addEventListener("click", () => {
-        turn.stopping = stop.disabled = true;
-        void post("/api/work-agent/stop", { id: run.id }).catch(() => {});
-      });
-      activity.append(title, stop);
+      // Stopping is the prompt's own button (■ while nothing is typed) or Esc, as in Codex.
+      activity.append(title);
       result.append(activity);
       if (run.pending) {
         const card = make("div", "", "console-approval");
@@ -2456,10 +2461,9 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   });
   prompt.addEventListener("keydown", event => {
     if (event.isComposing || event.keyCode === 229) return;
-    if (event.key === "Escape" && !completion && liveTurn()) {
+    if (event.key === "Escape" && !completion && (liveTurn() || runningWork() || runningAgent())) {
       event.preventDefault();
-      const turn = liveTurn();
-      void run(async () => { await call("cancel", { sessionId: current.id, turnId: turn.id }); });
+      void run(stopCurrent);
       return;
     }
     if (completion) {
