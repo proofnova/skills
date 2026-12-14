@@ -46,6 +46,7 @@ const icons = {
   project: ["M3 7 12 3l9 4-9 4zM3 12l9 4 9-4M3 17l9 4 9-4"],
   save: ["M5 3h12l4 4v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z", "M7 3v6h10V3M7 21v-8h10v8"],
   close: ["m6 6 12 12M18 6 6 18"],
+  edit: ["M4 20h4L19 9l-4-4L4 16v4z", "m13.5 6.5 4 4"],
   right: ["M4 12h15m-6-6 6 6-6 6"],
   chevron: ["m9 18 6-6-6-6"],
   trash: ["M3 6h18M9 6V3h6v3M5 6l1 14h12l1-14M10 10v6m4-6v6"],
@@ -476,10 +477,10 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     if (locked) closeCompletion();
     updateSend();
     prompt.placeholder = busy ? "답변 중입니다 · 보내면 대기열에 넣고 끝나면 이어서 보냅니다 (Esc: 중지)"
-      : runningWork() ? "에이전트가 작업 중입니다 · 보내면 다음 단계부터 작업에 반영합니다"
+      : runningWork() ? "작업 중입니다 · 보내면 대기열에 넣고 끝나면 이어서 보냅니다 (바로 보내기로 지금 전달)"
       : "무엇을 도와드릴까요? 목표는 /목표 … 로 등록합니다";
     drawQueue();
-    if (!busy && !submitting && queued.get(current?.id)?.length) window.setTimeout(drainQueue, 250);
+    if (!busy && !runningWork() && !submitting && queued.get(current?.id)?.length) window.setTimeout(drainQueue, 250);
     addContext.inert = locked;
     if (locked) addContext.open = false;
     create.disabled = submitting;
@@ -1825,6 +1826,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     if (disposed) return;
     if (current?.id === turn.sessionId) {
       drawTranscript(true);
+      drawControls();
       if (turn.work.changes?.length) void fileChanges.setSession(current.id);
     }
     void startNextGoal(turn.sessionId);
@@ -2352,7 +2354,26 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       const extra = item.attachments.length + item.images.length + item.skillIds.length;
       row.append(make("span", "대기 " + (index + 1), "console-queue-badge"),
         make("span", item.text.replace(/\s+/gu, " ").slice(0, 140) + (extra ? ` · 첨부 ${extra}` : ""), "console-queue-text"),
-        button("수정", () => {
+        // 바로 보내기: the answer in progress stops and this instruction goes first (Codex's "send now").
+        iconButton("send", "바로 보내기", () => {
+          const going = runningWork();
+          if (going) {
+            // The work in progress takes it as its next turn (Codex: the same thread).
+            queued.set(current.id, list.filter(other => other !== item));
+            void run(async () => {
+              await post("/api/work-agent/note", { id: going.work.id, text: item.text });
+              msg(status, "작업 중인 에이전트에게 바로 보냈습니다.");
+            });
+            drawControls();
+            return;
+          }
+          queued.set(current.id, [item, ...list.filter(other => other !== item)]);
+          const turn = liveTurn();
+          if (turn) void run(async () => { await call("cancel", { sessionId: current.id, turnId: turn.id }); });
+          else drainQueue();
+          drawControls();
+        }, "console-queue-action"),
+        iconButton("edit", "수정", () => {
           queued.set(current.id, list.filter(other => other !== item));
           prompt.value = item.text + (prompt.value.trim() ? "\n" + prompt.value : "");
           attachments = [...attachments, ...item.attachments];
@@ -2360,13 +2381,13 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
           skillIds = [...new Set([...skillIds, ...item.skillIds])];
           sizePrompt(); drawControls(); prompt.focus();
         }, "console-queue-action"),
-        button("✕", () => { queued.set(current.id, list.filter(other => other !== item)); drawControls(); }, "console-queue-action"));
+        iconButton("close", "삭제", () => { queued.set(current.id, list.filter(other => other !== item)); drawControls(); }, "console-queue-action"));
       return row;
     }));
   }
   function drainQueue() {
     const list = queued.get(current?.id);
-    if (draining || submitting || liveTurn() || !list?.length || current?.archived) return;
+    if (draining || submitting || liveTurn() || runningWork() || !list?.length || current?.archived) return;
     const item = list.shift();
     if (!list.length) queued.delete(current.id);
     submitWith(item, { chat: item.chat });
@@ -2439,8 +2460,9 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   composer.addEventListener("submit", event => {
     event.preventDefault();
     if (send.disabled) return;
-    if (liveTurn() && current && !draining) {
-      // An answer is still coming: the instruction (with what is attached to it) waits and goes when it ends.
+    if ((liveTurn() || runningWork()) && current && !draining) {
+      // An answer or a work run is still going: the instruction (with what is attached to it) waits and goes when it
+      // ends, as Codex queues messages; 바로 보내기 sends it at once.
       const list = queued.get(current.id) ?? [];
       list.push({ key: window.crypto.randomUUID(), text: prompt.value, attachments, images, skillIds });
       queued.set(current.id, list);
@@ -2449,7 +2471,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       drafts.delete(current.id);
       sizePrompt();
       drawControls();
-      msg(status, "대기열에 넣었습니다. 지금 답변이 끝나면 이어서 보냅니다.");
+      msg(status, "대기열에 넣었습니다. 지금 작업이 끝나면 이어서 보냅니다.");
       return;
     }
     const written = pathsResolved ? [] : writtenPaths(prompt.value);
@@ -2483,9 +2505,9 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     // Work on the folder (implement, fix, run, test, E2E) and goals go to the work agent (work-agent.mjs).
     let work = !hasIntegration && !monitoring && !browsing && !fileCommand && !forceChat
       ? workRequest(requested, Boolean(sessionFolder)) : { mode: "chat" };
-    // With the Codex engine, as in the Codex app, every message of a session with a work folder goes to Codex (the
-    // same thread); only "/대화 …" asks for a written answer of the app's own.
-    if (workEngine === "codex" && sessionFolder && !forceChat && work.mode === "chat" && (work.text === undefined || work.text === requested) &&
+    // With the Codex engine, as in the Codex app, every message goes to Codex (the session's thread; a folder is asked
+    // for when none is chosen); only "/대화 …" asks for a written answer of the app's own.
+    if (workEngine === "codex" && !forceChat && work.mode === "chat" && (work.text === undefined || work.text === requested) &&
       !hasIntegration && !monitoring && !browsing && !fileCommand && !attachments.length && !images.length && !skillIds.length)
       work = { mode: "task", goal: requested.trim() };
     forceChat = false;
