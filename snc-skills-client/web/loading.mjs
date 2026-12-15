@@ -14,11 +14,30 @@ export function installLoading(document = globalThis.document, window = globalTh
   bar.className = "page-loading-bar";
   const label = document.createElement("span");
   label.className = "page-loading-label";
-  label.append(Object.assign(document.createElement("i"), { className: "page-loading-spinner" }), "불러오는 중…");
+  // An icon only (a spinning ring); its name is for screen readers.
+  sign.setAttribute("aria-label", "불러오는 중");
+  label.append(Object.assign(document.createElement("i"), { className: "page-loading-spinner" }));
   sign.append(bar, label);
   document.body.append(sign);
 
   let until = 0, pending = 0, timer;
+  // While the sign shows, the screen cannot be used: the sign covers it (clicks), keys are held back and the page
+  // is marked busy. Focus leaves the page so typing does not reach a field behind the sign.
+  const block = event => {
+    if (sign.hidden) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  };
+  for (const type of ["keydown", "keypress", "keyup", "wheel", "paste", "drop"]) window.addEventListener(type, block, { capture: true, passive: false });
+  let held = null;
+  const show = visible => {
+    if (sign.hidden === !visible) return;
+    sign.hidden = !visible;
+    document.body.toggleAttribute("aria-busy", visible);
+    if (visible && document.activeElement && document.activeElement !== document.body) { held = document.activeElement; held.blur?.(); }
+    // The field that had focus gets it back once the screen is ready.
+    if (!visible && held) { if (held.isConnected && document.activeElement === document.body) held.focus?.({ preventScroll: true }); held = null; }
+  };
   const original = window.fetch.bind(window);
   window.fetch = (input, init = {}) => {
     const url = String(input?.url ?? input);
@@ -28,11 +47,11 @@ export function installLoading(document = globalThis.document, window = globalTh
     pending++;
     window.clearTimeout(timer);
     // A quick answer (under 150 ms) shows nothing.
-    timer = window.setTimeout(() => { sign.hidden = pending === 0; }, 150);
+    timer = window.setTimeout(() => show(pending > 0), 150);
     return original(input, init).finally(() => {
       if (--pending) return;
       window.clearTimeout(timer);
-      sign.hidden = true;
+      show(false);
     });
   };
   const open = (ms = 1500) => { until = Math.max(until, Date.now() + ms); };

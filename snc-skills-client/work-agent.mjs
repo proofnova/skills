@@ -802,7 +802,7 @@ export function createWorkAgent({directory, account = () => '', browser, folderO
         }
         const trailing = /^(?:nohup\s+)?([\s\S]*?)\s*(?:>\s*\S+\s*)?(?:2>&1\s*)?&\s*$/u.exec(action.command);
         if (trailing && !/&&\s*$/u.test(action.command)) { action.command = trailing[1]; action.background = true; }
-        const policy = commandPolicy(action.command, trusted.has(run.sessionId));
+        const policy = commandPolicy(action.command, run.fullAccess || trusted.has(run.sessionId));
         if (!policy.allowed && !policy.approval) throw new Error(policy.reason);
         if (!policy.allowed) {
           const decision = await waitApproval(run, {kind: 'run', command: action.command});
@@ -891,7 +891,7 @@ export function createWorkAgent({directory, account = () => '', browser, folderO
         if (!run.integrations) throw new Error('이 실행에서는 외부 연결을 쓸 수 없습니다.');
         const name = String(action.name ?? '').trim();
         if (!name) throw new Error('연결 이름을 지정하세요 (connections로 목록 확인).');
-        if (await run.integrations.writes(name) && !run.trustedConnections?.has(name)) {
+        if (await run.integrations.writes(name) && !run.fullAccess && !run.trustedConnections?.has(name)) {
           const decision = await waitApproval(run, {kind: 'connection', command: `${name}: ${String(action.request ?? '').slice(0, 300)}${action.args ? ' ' + JSON.stringify(action.args).slice(0, 300) : ''}`});
           run.phase = 'ACTING';
           if (decision === 'always') (run.trustedConnections ??= new Set()).add(name);
@@ -925,7 +925,8 @@ export function createWorkAgent({directory, account = () => '', browser, folderO
       run.folder = root;
       const runner = scriptRunner(run.language);
       if (runner.error) throw new Error(runner.error);
-      const policy = scriptPolicy(run.script, trusted.has(run.sessionId));
+      const model = await Promise.resolve(run.connection?.()).catch(() => null);
+      const policy = scriptPolicy(run.script, model?.workEngine?.fullAccess === true || trusted.has(run.sessionId));
       if (!policy.allowed && !policy.approval) throw new Error(policy.reason);
       if (!policy.allowed) {
         const decision = await waitApproval(run, {kind: 'script', command: run.script});
@@ -1134,7 +1135,10 @@ export function createWorkAgent({directory, account = () => '', browser, folderO
     const work = await workContext(run);
     const {root} = work;
     const state = {n: 0, items: new Map(), pending: '', final: '', texts: new Map(), seen: new Map(), root, usage: {input: 0, output: 0}};
-    const {binary, own, launch, gateway} = await codexLaunch(model, {developer: codexRules(run, work), mcp: mcpResponder(codexTools(run, root, state))});
+    // Codex 전체 허용 (설정 › AI API 연동): no sandbox, and the app asks no approvals.
+    run.fullAccess = model.workEngine?.fullAccess === true;
+    const {binary, own, launch, gateway} = await codexLaunch(model, {developer: codexRules(run, work), mcp: mcpResponder(codexTools(run, root, state)),
+      sandbox: run.fullAccess ? 'danger-full-access' : 'workspace-write'});
     run.engine = 'codex';
     run.codexMode = own ? 'account' : 'api';
     // The conversation is Codex's own, as in the Codex app: the user's words go to Codex unchanged, each session
@@ -1262,7 +1266,9 @@ export function createWorkAgent({directory, account = () => '', browser, folderO
   // the session's work target and project notes). How to work and how to answer stay Codex's own.
   function codexRules(run, work) {
     const notes = (work?.guides ?? []).filter(guide => guide.name !== 'AGENTS.md').map(guide => guide.text);
-    return ['You are running inside the SNC Workspace app. Your sandbox has no network and cannot write .git. The SNC tools (MCP server snc) do what it cannot: run_command (network, package installs, Git writes, dev servers in the background, with the user\'s approval where needed), serve_folder, e2e_test (Playwright in the SNC work browser, import from \'snc-e2e\'), the SNC work browser itself (browser_open, browser_read, browser_act) and browser_swarm (several Codex agents at once, each with its own tab and cursor, for independent parts), the team\'s knowledge bank (search_knowledge, read_knowledge: skills, 업무, 직원, 프로젝트, wiki, past work records) and the user\'s API/MCP connections (list_connections, call_connection).',
+    return [(run.fullAccess
+      ? 'You are running inside the SNC Workspace app with full access (the user turned off your sandbox and the app\'s approvals): run commands, installs, network and Git yourself. Never change the system or do what cannot be undone (sudo, formatting disks, deleting outside the work folder, force push). The SNC tools (MCP server snc) also give you: run_command (dev servers in the background)'
+      : 'You are running inside the SNC Workspace app. Your sandbox has no network and cannot write .git. The SNC tools (MCP server snc) do what it cannot: run_command (network, package installs, Git writes, dev servers in the background, with the user\'s approval where needed)') + ', serve_folder, e2e_test (Playwright in the SNC work browser, import from \'snc-e2e\'), the SNC work browser itself (browser_open, browser_read, browser_act) and browser_swarm (several Codex agents at once, each with its own tab and cursor, for independent parts), the team\'s knowledge bank (search_knowledge, read_knowledge: skills, 업무, 직원, 프로젝트, wiki, past work records) and the user\'s API/MCP connections (list_connections, call_connection).',
       'A word like @name or @"name with spaces" in the user\'s request names one of the user\'s connections (SNC 설정 › 연결, Nexus, MCP or API): call it with call_connection (key=value words right after it are its args).',
       'Browser work and browser tests run only in the SNC work browser, which the app shows: use browser_open/browser_read/browser_act, browser_swarm, e2e_test, or run_command for a project\'s own Playwright (its launch connects to the work browser by itself). Never open the system browser (start, xdg-open, open, explorer, Start-Process, python -m webbrowser), never start a browser of your own (chrome/msedge --headless, a headed run, Selenium, Puppeteer launch) and do not run browser tests inside your sandbox.',
       run.context ? `Work target of this request (SNC 업무·직원·프로젝트${run.route?.name ? `: ${run.route.name}, identified from the request` : ', chosen by the user for the session'}). Apply it as far as the request covers it, and name it when asked:\n` + clip(run.context, 4000) : '',

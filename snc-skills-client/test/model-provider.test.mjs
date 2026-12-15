@@ -20,7 +20,7 @@ test('the client uses the original model defaults and keeps API keys out of prof
   const defaults=await provider.profile(account);
   assert.deepEqual(defaults,{
     baseUrl:'',model:'',wire_api:'responses',timeoutSeconds:90,maxOutputTokens:32768,
-    temperature:null,maxRequestsPerMinute:60,maxConcurrentRequests:3,maxAttempts:10,retryDelaySeconds:120,quality:'enhanced',reasoningEffort:'',engine:'codex',
+    temperature:null,maxRequestsPerMinute:60,maxConcurrentRequests:3,maxAttempts:10,retryDelaySeconds:120,quality:'enhanced',reasoningEffort:'',engine:'codex',fullAccess:false,
     keyConfigured:false,keyPersistence:'PROCESS_ONLY',
   });
   const input={...defaults,baseUrl:'http://127.0.0.1:9999/v1/',model:'test-model',apiKey,clearKey:false};
@@ -110,4 +110,16 @@ test('the model chosen from a list prefers the saved one, then Codex, then GPT-5
   assert.equal(chooseModel(['whisper-1','qwen3.6','glm-5']),'qwen3.6');
   assert.equal(chooseModel(['text-embedding-3-large','tts-1']),'');
   assert.equal(chooseModel([]),'');
+});
+
+test('Codex 전체 허용 is saved with the profile and reaches the work engine; it is off unless turned on', async t=>{
+  const directory=await mkdtemp(path.join(os.tmpdir(),'snc-model-full-'));
+  t.after(()=>rm(directory,{recursive:true,force:true}));
+  const provider=createModelProvider({directory,fetcher:async()=>Response.json({data:[{id:'m'}]})});
+  const base={...(await provider.profile('a')),baseUrl:'http://127.0.0.1:9/v1',model:'m',apiKey:'',clearKey:false};
+  assert.equal((await provider.save('a',base)).fullAccess,false);
+  assert.equal((await provider.connection('a')).workEngine.fullAccess,false);
+  assert.equal((await provider.save('a',{...base,fullAccess:true})).fullAccess,true);
+  assert.equal((await provider.connection('a')).workEngine.fullAccess,true);
+  await assert.rejects(provider.save('a',{...base,fullAccess:'yes'}),{code:'CONSOLE_INVALID_PROFILE'});
 });

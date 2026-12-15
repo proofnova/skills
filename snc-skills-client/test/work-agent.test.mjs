@@ -35,6 +35,7 @@ let id = 0;
 const rpc = (method, params) => fetch(url, {method: 'POST', headers: {'content-type': 'application/json', authorization: 'Bearer ' + process.env.SNC_CODEX_TOKEN},
   body: JSON.stringify({jsonrpc: '2.0', id: ++id, method, params})}).then(response => response.json());
 const address = text => (text.match(/http:[/][/]127[.]0[.]0[.]1:[0-9]+[/]?/) ?? [])[0];
+fs.writeFileSync(path.join(__dirname, 'args.json'), JSON.stringify(args));
 process.stdin.resume();
 process.stdin.on('end', async () => {
   say({type: 'thread.started', thread_id: 'thread'});
@@ -125,6 +126,31 @@ test('a command outside the safe list waits for approval; a denial goes back to 
   assert.equal(denied.error, true);
   assert.match(denied.text, /허용하지 않았습니다/u);
   await assert.rejects(readFile(path.join(root, 'made.txt')));
+});
+
+test('Codex 전체 허용: Codex runs without its sandbox and the app asks nothing, but harmful commands are still refused', async t => {
+  const root = await folder(t);
+  const store = await withCodex(t, [{tool: 'run_command', args: {command: 'echo hi > made.txt'}}, {tool: 'run_command', args: {command: 'sudo rm -rf build'}}]);
+  const agent = createWorkAgent({directory: store, folderOf: async () => root, browser: async () => ({})});
+  const full = {...codexModel, workEngine: {...codexModel.workEngine, fullAccess: true}};
+  const {id} = agent.start({sessionId: 'fa', goal: '파일 만들어줘', connection: async () => full});
+  let asked = false;
+  const state = await finish(agent, id, () => { asked = true; });
+  assert.equal(asked, false, 'no approval card');
+  const [made, harmful] = outputsOf(state);
+  assert.match(made.text, /^종료 코드 0/u);
+  assert.equal((await readFile(path.join(root, 'made.txt'), 'utf8')).trim(), 'hi');
+  assert.equal(harmful.error, true);
+  assert.match(harmful.text, /되돌릴 수 없는 명령/u);
+  const args = JSON.parse(await readFile(path.join(store, 'args.json'), 'utf8'));
+  assert.equal(args[args.indexOf('-s') + 1], 'danger-full-access');
+  assert.match(args.find(arg => arg.startsWith('developer_instructions=')), /full access/u);
+  // Off (the default): the workspace-write sandbox.
+  const other = await withCodex(t, []);
+  const second = createWorkAgent({directory: other, folderOf: async () => root, browser: async () => ({})});
+  await finish(second, second.start({sessionId: 'fb', goal: '확인', connection: async () => codexModel}).id);
+  const defaults = JSON.parse(await readFile(path.join(other, 'args.json'), 'utf8'));
+  assert.equal(defaults[defaults.indexOf('-s') + 1], 'workspace-write');
 });
 
 // A spec that opens the site and proves the page is a tab of the SNC work browser (listed by its DevTools endpoint).

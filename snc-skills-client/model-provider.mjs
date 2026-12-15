@@ -7,6 +7,9 @@ const defaults = {
   baseUrl:"", model:"", wire_api:"responses", timeoutSeconds:90, maxOutputTokens:32768,
   temperature:null, maxRequestsPerMinute:60, maxConcurrentRequests:3, maxAttempts:10, retryDelaySeconds:120, quality:'enhanced', reasoningEffort:'',
   engine:'codex',
+  // Codex 전체 허용: Codex runs without its sandbox (network, Git, files outside the work folder) and the app's approval
+  // cards are skipped; commands that change the system or cannot be undone are still refused.
+  fullAccess:false,
 };
 // Work tasks are done by Codex CLI (this PC's Codex login, or the app's gateway with this profile). 'snc' is still
 // read from older saved settings, and is treated as 'codex'.
@@ -481,7 +484,8 @@ function validateProfile(input){
     typeof input.clearKey==='boolean'&&!(input.apiKey&&input.clearKey)&&
     (input.quality===undefined||['maximum','enhanced','standard'].includes(input.quality))&&
     (input.reasoningEffort===undefined||reasoningEfforts.includes(input.reasoningEffort))&&
-    (input.engine===undefined||knownEngines.includes(input.engine)),'CONSOLE_INVALID_PROFILE');
+    (input.engine===undefined||knownEngines.includes(input.engine))&&
+    (input.fullAccess===undefined||typeof input.fullAccess==='boolean'),'CONSOLE_INVALID_PROFILE');
   const profile=Object.fromEntries(Object.keys(defaults).map(key=>[key,input[key]??defaults[key]]));
   return {...profile,engine:'codex',baseUrl:providerUrl(input.baseUrl.trim()),model:(input.model??'').trim()};
 }
@@ -652,12 +656,12 @@ export function createModelProvider({directory,canEncrypt=()=>false,encrypt,decr
       if(result.content)result.content=redact(result.content);
       return result;
     };
-    const {model,timeoutSeconds,maxAttempts,retryDelaySeconds,quality,wire_api,reasoningEffort}=settings;
+    const {model,timeoutSeconds,maxAttempts,retryDelaySeconds,quality,wire_api,reasoningEffort,fullAccess}=settings;
     const engine='codex';
     return {
       descriptor:{model,timeoutSeconds,maxAttempts,retryDelaySeconds,quality},
       // Who does work tasks and how (kept out of descriptor, which goes to the server).
-      workEngine:{engine,model,wire_api,reasoningEffort},
+      workEngine:{engine,model,wire_api,reasoningEffort,fullAccess:fullAccess===true},
       // The Codex engine's gateway: one request as Codex made it, sent to this server with this profile's key over the
       // app's own connection, so Codex never holds the key. Only the Responses and model-list routes are forwarded.
       forward:({route,method,headers,body,signal})=>{
