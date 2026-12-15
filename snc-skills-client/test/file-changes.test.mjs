@@ -197,7 +197,7 @@ test('commit integration applies selected commits in source order and supports a
   const after = await changes('commits',{version,name:'feature'});
   const omitted = after.commits.find(commit=>commit.subject === 'omit');
   const picked = await changes('cherry-pick',{version,expectedBranch:'main',planId:after.id,commits:[omitted.oid]});
-  assert.match(picked.message,/커밋 1개를 적용/u);
+  assert.match(picked.message,/Commit 1개를 적용/u);
   assert.equal(git('log','-1','--format=%s'),'omit');
   ({version} = await changes('list'));
   const full = await changes('commits',{version,name:'feature'});
@@ -291,7 +291,7 @@ test('Git rows carry the change type and line counts, and commit records every c
   assert.deepEqual(listed.changes,{'gone.txt':{kind:'deleted',added:0,removed:1},'kept.txt':{kind:'modified',added:2,removed:1},'new.txt':{kind:'added',added:2,removed:0}});
   await assert.rejects(changes('commit',{id:'session-git',version:listed.version,message:' ',expectedBranch:listed.branch}),/메시지/u);
   const {message} = await changes('commit',{id:'session-git',version:listed.version,message:'정리',expectedBranch:listed.branch});
-  assert.match(message,/커밋했습니다: 정리/u);
+  assert.match(message,/Commit했습니다: 정리/u);
   assert.equal(run('status','--porcelain'),'');
   assert.equal(run('log','-1','--format=%s').trim(),'정리');
   assert.deepEqual((await changes('list',{id:'session-git'})).files,[]);
@@ -474,7 +474,7 @@ test('a work folder with several Git repositories lists them, shows the chosen o
   assert.equal(chosen.changes['index.html'].kind,'modified');
   // Commit goes to the chosen repository only.
   const committed = await changes('commit',{id:'multi',version:chosen.version,message:'웹 v2',expectedBranch:'main'});
-  assert.match(committed.message,/main에 커밋/u);
+  assert.match(committed.message,/main에 Commit/u);
   assert.match(execFileSync('git',['-C',web.dir,'log','--oneline','-1']).toString(),/웹 v2/u);
   assert.doesNotMatch(execFileSync('git',['-C',api.dir,'log','--oneline']).toString(),/웹 v2/u);
   // The choice stays with the session (also after a restart); the folder itself can be chosen too.
@@ -484,4 +484,89 @@ test('a work folder with several Git repositories lists them, shows the chosen o
   assert.deepEqual([whole.repository,whole.basis],['','session']);
   await assert.rejects(reopened('select-repository',{id:'multi',repo:'../elsewhere'}),/목록에서 Git 저장소/u);
   await assert.rejects(reopened('select-repository',{id:'multi',repo:'node_modules/dep'}),/목록에서 Git 저장소/u);
+});
+
+test('a branch behind its upstream shows that a Pull is due, and one ahead that a Push is due',async t=>{
+  const {root,changes} = await setup(t);
+  const run = (dir,...args) => execFileSync('git',['-C',dir,...args]).toString();
+  const remote = path.join(root,'..','remote.git');
+  execFileSync('git',['init','-q','--bare','-b','main',remote]);
+  run(root,'init','-q','-b','main');
+  run(root,'config','user.email','t@example.test'); run(root,'config','user.name','T');
+  await writeFile(path.join(root,'a.txt'),'1\n');
+  run(root,'add','-A'); run(root,'commit','-qm','one');
+  run(root,'remote','add','origin',remote); run(root,'push','-q','-u','origin','main');
+  // Someone else pushes two commits.
+  const other = path.join(root,'..','other');
+  execFileSync('git',['clone','-q',remote,other]);
+  run(other,'config','user.email','o@example.test'); run(other,'config','user.name','O');
+  for (const n of ['2','3']) { await writeFile(path.join(other,'a.txt'),n+'\n'); run(other,'commit','-qam','c'+n); }
+  run(other,'push','-q');
+  // The first listing starts a fetch in the background; the next one shows the Pull that is due.
+  const first = await changes('choose',{id:'pull'});
+  assert.equal(first.fetching,true);
+  let listed;
+  for (let attempt = 0; attempt < 50; attempt++) { listed = await changes('list',{id:'pull'}); if (listed.upstream?.behind) break; await new Promise(r=>setTimeout(r,100)); }
+  assert.deepEqual(listed.upstream,{ahead:0,behind:2});
+  assert.equal(listed.fetching,false,'fetched at most every 3 minutes');
+  // A local commit not pushed yet: ahead.
+  await writeFile(path.join(root,'b.txt'),'local\n');
+  run(root,'add','-A'); run(root,'commit','-qm','local');
+  assert.deepEqual((await changes('list',{id:'pull'})).upstream,{ahead:1,behind:2});
+});
+
+test('a changed image comes as its earlier and current pictures, also when larger than a text file may be',async t=>{
+  const {root,changes} = await setup(t);
+  const run = (...args) => execFileSync('git',['-C',root,...args]);
+  run('init','-q','-b','main'); run('config','user.email','t@example.test'); run('config','user.name','T');
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==','base64');
+  await writeFile(path.join(root,'logo.png'),png);
+  run('add','-A'); run('commit','-qm','logo');
+  // The new picture is over the 512 KB a text file may be (padding after the image data).
+  const bigger = Buffer.concat([png,Buffer.alloc(600*1024,1)]);
+  await writeFile(path.join(root,'logo.png'),bigger);
+  await writeFile(path.join(root,'icon.svg'),'<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><script>alert(1)</script></svg>');
+  const listed = await changes('choose',{id:'img'});
+  assert.deepEqual(listed.files,['icon.svg','logo.png']);
+  const logo = await changes('file',{id:'img',name:'logo.png',version:listed.version});
+  assert.equal(logo.image,true);
+  assert.equal(logo.mime,'image/png');
+  assert.equal(Buffer.from(logo.before,'base64').equals(png),true);
+  assert.equal(logo.afterSize,bigger.length);
+  assert.deepEqual([logo.added,logo.deleted],[false,false]);
+  const svg = await changes('file',{id:'img',name:'icon.svg',version:listed.version});
+  assert.deepEqual([svg.image,svg.mime,svg.added,svg.before],[true,'image/svg+xml',true,null]);
+});
+
+test('삭제 removes a new file, 폐기 puts a changed file back to its last Commit; nothing else, and never newer edits',async t=>{
+  const {root,changes} = await setup(t);
+  const run = (...args) => execFileSync('git',['-C',root,...args]).toString();
+  run('init','-q','-b','main'); run('config','user.email','t@example.test'); run('config','user.name','T');
+  await writeFile(path.join(root,'kept.txt'),'원래\n');
+  await writeFile(path.join(root,'gone.txt'),'지울 것\n');
+  run('add','-A'); run('commit','-qm','init');
+  await writeFile(path.join(root,'kept.txt'),'바뀜\n');
+  await writeFile(path.join(root,'new.txt'),'새 파일\n');
+  await writeFile(path.join(root,'staged.txt'),'스테이징한 새 파일\n');
+  run('add','staged.txt');
+  await rm(path.join(root,'gone.txt'));
+  let listed = await changes('choose',{id:'discard'});
+  assert.deepEqual(listed.files,['gone.txt','kept.txt','new.txt','staged.txt']);
+  assert.equal(listed.changes['kept.txt'].now,undefined,'the content hash stays on this PC');
+  // A file changed again after the list was read is not touched.
+  await writeFile(path.join(root,'kept.txt'),'더 바뀜\n');
+  await assert.rejects(changes('discard',{id:'discard',name:'kept.txt',version:listed.version}),/목록을 읽은 뒤 바뀌었습니다/u);
+  listed = await changes('list',{id:'discard'});
+  assert.match((await changes('discard',{id:'discard',name:'kept.txt',version:listed.version})).message,/변경을 폐기/u);
+  assert.equal(await readFile(path.join(root,'kept.txt'),'utf8'),'원래\n');
+  listed = await changes('list',{id:'discard'});
+  assert.match((await changes('discard',{id:'discard',name:'new.txt',version:listed.version})).message,/삭제했습니다/u);
+  await assert.rejects(readFile(path.join(root,'new.txt')));
+  listed = await changes('list',{id:'discard'});
+  await changes('discard',{id:'discard',name:'staged.txt',version:listed.version});
+  await assert.rejects(readFile(path.join(root,'staged.txt')));
+  assert.equal(run('status','--porcelain'),' D gone.txt\n','only the deleted file is left, as it was');
+  // A deleted file is not restored from here.
+  listed = await changes('list',{id:'discard'});
+  await assert.rejects(changes('discard',{id:'discard',name:'gone.txt',version:listed.version}),/추가되거나 변경된 파일만/u);
 });

@@ -56,24 +56,31 @@ function safeName(name) {
     (process.platform !== 'win32' || !/[. ]$/u.test(part)));
 }
 
-async function localFile(root, name) {
+// Images are shown as pictures in the comparison (이전 · 이후), so they may be larger than text files.
+const imageTypes = {'.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.gif':'image/gif','.webp':'image/webp',
+  '.svg':'image/svg+xml','.bmp':'image/bmp','.ico':'image/x-icon','.avif':'image/avif'};
+const maxImage = 8 * 1024 * 1024;
+export const imageType = name => imageTypes[path.extname(String(name)).toLowerCase()] ?? null;
+const sizeLimit = name => imageType(name) ? maxImage : maxFile;
+
+async function localFile(root, name, limit = sizeLimit(name)) {
   const file = path.join(root, ...name.split('/'));
   let handle;
   try {
     const info = await lstat(file);
-    if (!info.isFile() || await realpath(file) !== file || info.size > maxFile) return {omitted:true};
+    if (!info.isFile() || await realpath(file) !== file || info.size > limit) return {omitted:true};
     handle = await open(file, 'r');
     const opened = await handle.stat();
     if (!opened.isFile() || opened.ino !== info.ino || opened.dev !== info.dev || await realpath(file) !== file)
       return {omitted:true};
-    const buffer = Buffer.allocUnsafe(Math.min(opened.size + 1, maxFile + 1));
+    const buffer = Buffer.allocUnsafe(Math.min(opened.size + 1, limit + 1));
     let offset = 0;
     while (offset < buffer.length) {
       const {bytesRead} = await handle.read(buffer, offset, buffer.length - offset, offset);
       if (!bytesRead) break;
       offset += bytesRead;
     }
-    return offset > maxFile || offset !== opened.size ? {omitted:true} : buffer.subarray(0, offset);
+    return offset > limit || offset !== opened.size ? {omitted:true} : buffer.subarray(0, offset);
   } catch (error) {
     if (['ENOENT','ENOTDIR'].includes(error.code)) return null;
     if (['EACCES','EPERM','ELOOP'].includes(error.code)) return {omitted:true};
@@ -81,14 +88,33 @@ async function localFile(root, name) {
   } finally { await handle?.close(); }
 }
 
-async function git(directory, args, maxBuffer = 8 * 1024 * 1024, timeout = 12000) {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_/iu.test(key)));
+async function git(directory, args, maxBuffer = 8 * 1024 * 1024, timeout = 12000, extraEnv = {}) {
+  const env = {...Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_/iu.test(key))), ...extraEnv};
   const literal = ['ls-tree','ls-files','diff'].includes(args[0]) ? ['--literal-pathspecs'] : [];
   const {stdout} = await exec('git', ['--no-optional-locks','--no-pager',...literal,'-c','core.fsmonitor=false','-c','protocol.ext.allow=never','-C',directory,...args], {
     env:{...env,LC_ALL:'C',GIT_TERMINAL_PROMPT:'0',GIT_NO_LAZY_FETCH:'1'},
     encoding:'buffer',windowsHide:true,timeout,maxBuffer,
   });
   return stdout;
+}
+
+// How far the current branch is from its upstream (commits only here: ahead; only there: behind, so a Pull is due),
+// from the remote branches this PC has; null without an upstream.
+async function upstreamGap(repository) {
+  try {
+    const [ahead,behind] = (await git(repository,['rev-list','--left-right','--count','HEAD...@{upstream}'],4096,8000)).toString().trim().split(/\s+/u).map(Number);
+    return Number.isInteger(ahead) && Number.isInteger(behind) ? {ahead,behind} : null;
+  } catch { return null; }
+}
+// The upstream's remote is fetched in the background now and then (at most every 3 minutes per repository), so a
+// Pull that is due shows without fetching by hand. It never asks for a password or a login window.
+const fetchedAt = new Map();
+export function freshenUpstream(repository, {every = 180000, onDone = () => {}} = {}) {
+  if (Date.now() - (fetchedAt.get(repository) ?? 0) < every) return false;
+  fetchedAt.set(repository, Date.now());
+  void git(repository,['-c','credential.interactive=never','fetch','--quiet','--no-tags','--no-recurse-submodules'],1024*1024,20000,
+    {GCM_INTERACTIVE:'never',SSH_ASKPASS_REQUIRE:'never'}).then(()=>onDone(true),()=>onDone(false));
+  return true;
 }
 
 async function currentBranch(repository) {
@@ -211,25 +237,25 @@ async function integrate(repository,action,input,info,plan) {
     const from = plan && findBranch(info,plan.name,plan.remoteName);
     const head = info.local.find(item=>item.name === info.branch)?.oid;
     if (!plan || plan.id !== input.planId || plan.head !== head || plan.tip !== from?.oid)
-      throw new Error('브랜치가 변경되었습니다. 커밋 목록을 다시 열어 확인하세요.');
+      throw new Error('브랜치가 변경되었습니다. Commit 목록을 다시 열어 확인하세요.');
     if (info.integration) throw new Error('현재 진행 중인 Git 작업을 먼저 마치세요.');
     const status = await git(repository,['status','--porcelain=v1','--untracked-files=no']);
-    if (status.length) throw new Error('작업 폴더의 변경을 커밋하거나 임시 보관한 뒤 다시 실행하세요.');
+    if (status.length) throw new Error('작업 폴더의 변경을 Commit하거나 임시 보관한 뒤 다시 실행하세요.');
     if (action === 'merge') {
       const source = plan.remoteName ? `${plan.remoteName}/${plan.name}` : plan.name;
       args=['merge','--no-edit','--no-overwrite-ignore','-m',`Merge branch '${source}'${info.branch ? ` into ${info.branch}` : ''}`,plan.tip];
       message='브랜치를 병합했습니다.';
     } else {
       if (action === 'merge-selected' && plan.commits.some(commit=>commit.merge))
-        throw new Error('병합 커밋이 포함되어 있습니다. 일반 커밋을 Cherry-pick하거나 전체 Merge를 사용하세요.');
+        throw new Error('병합 Commit이 포함되어 있습니다. 일반 Commit을 Cherry-pick하거나 전체 Merge를 사용하세요.');
       if (!Array.isArray(input.commits) || !input.commits.length || new Set(input.commits).size !== input.commits.length)
-        throw new Error('적용할 커밋을 하나 이상 선택하세요.');
+        throw new Error('적용할 Commit을 하나 이상 선택하세요.');
       const selected = new Set(input.commits);
       const commits = plan.commits.filter(commit=>!commit.merge && selected.has(commit.oid)).map(commit=>commit.oid);
       if (commits.length !== selected.size || !commits.every(oid=>oidPattern.test(oid)))
-        throw new Error('목록에 표시된 일반 커밋을 선택하세요.');
+        throw new Error('목록에 표시된 일반 Commit을 선택하세요.');
       args=['cherry-pick',...commits];
-      message=`선택한 커밋 ${commits.length}개를 적용했습니다.`;
+      message=`선택한 Commit ${commits.length}개를 적용했습니다.`;
     }
   }
   try { await git(repository,args,2*1024*1024,90000); }
@@ -244,20 +270,20 @@ async function integrate(repository,action,input,info,plan) {
 // What a Git failure means, in Korean, ahead of Git's own message.
 const gitReasons = [
   [/would be overwritten by (?:merge|checkout)|Your local changes to the following files/iu,
-    '작업 폴더의 변경이 덮어써질 수 있어 중단했습니다. 커밋하거나 Stash에 보관한 뒤 다시 실행하세요.'],
+    '작업 폴더의 변경이 덮어써질 수 있어 중단했습니다. Commit하거나 Stash에 보관한 뒤 다시 실행하세요.'],
   [/untracked working tree files would be (?:overwritten|removed)/iu,
     '추적하지 않는 파일이 덮어써질 수 있어 중단했습니다. 해당 파일을 옮기거나 Stash(미추적 파일 포함)에 보관한 뒤 다시 실행하세요.'],
   [/\[rejected\][^\n]*\((?:non-fast-forward|fetch first)\)|Updates were rejected/iu,
-    '원격에 이 브랜치에 없는 커밋이 있어 Push가 거부되었습니다. Pull로 먼저 합친 뒤 다시 Push하세요.'],
+    '원격에 이 브랜치에 없는 Commit이 있어 Push가 거부되었습니다. Pull로 먼저 합친 뒤 다시 Push하세요.'],
   [/Please tell me who you are|unable to auto-detect email address|empty ident name/iu,
-    '커밋 작성자 정보가 없습니다. 작성자 이름과 이메일을 입력하면 이 저장소의 Git 설정에 저장하고 다시 실행합니다.'],
+    'Commit 작성자 정보가 없습니다. 작성자 이름과 이메일을 입력하면 이 저장소의 Git 설정에 저장하고 다시 실행합니다.'],
   [/Authentication failed|could not read (?:Username|Password)|Permission denied \(publickey|terminal prompts disabled|HTTP Basic: Access denied|returned error: 40[13]/iu,
     '원격 저장소 인증에 실패했습니다. 이 PC의 Git 자격 증명(자격 증명 관리자 또는 SSH 키)을 확인하세요.'],
   [/Host key verification failed/iu, '원격 서버의 SSH 호스트 키가 등록되지 않았습니다. 터미널에서 한 번 접속해 호스트 키를 등록하세요.'],
   [/Could not resolve host|Connection (?:timed out|refused)|unable to access|Failed to connect/iu,
     '원격 저장소에 연결하지 못했습니다. 네트워크와 원격 주소를 확인하세요.'],
   [/not something we can merge|couldn't find remote ref/iu, '원격 브랜치를 찾지 못했습니다. Fetch 후 다시 확인하세요.'],
-  [/is not fully merged/iu, '병합되지 않은 커밋이 있는 브랜치라 삭제하지 않았습니다. 필요한 커밋을 병합한 뒤 삭제하세요.'],
+  [/is not fully merged/iu, '병합되지 않은 Commit이 있는 브랜치라 삭제하지 않았습니다. 필요한 Commit을 병합한 뒤 삭제하세요.'],
   [/already exists/iu, '같은 이름의 브랜치가 이미 있습니다. 다른 이름을 입력하세요.'],
 ];
 function gitError(error) {
@@ -296,7 +322,7 @@ async function applyGit(repository, action, input, info) {
       break;
     }
     case 'push': {
-      if (!active) throw new Error('커밋이 있는 로컬 브랜치로 전환하세요.');
+      if (!active) throw new Error('Commit이 있는 로컬 브랜치로 전환하세요.');
       const destination=active.upstream === remoteName && active.upstreamBranch ? active.upstreamBranch : branch;
       if (name !== destination) throw new Error('Push 대상 브랜치가 변경되었습니다. 정보를 다시 확인하세요.');
       args=['push','--no-follow-tags','--recurse-submodules=no',...(!active.upstream ? ['--set-upstream'] : []),'--',remoteName,`refs/heads/${branch}:refs/heads/${destination}`];
@@ -647,7 +673,8 @@ export function createFileChanges(store, pickFolder, {account = () => ''} = {}) 
     const repositories = await Promise.all(options.map(async option=>({path:option.path,
       name:option.path || path.basename(state.folder) + (option.root ? '' : ' (폴더 전체)'), git:Boolean(option.root),
       branch:option.root ? await currentBranch(option.root).catch(()=>null) : null,
-      changes:option.root ? await changeCount(option.root, option.scope) : null})));
+      changes:option.root ? await changeCount(option.root, option.scope) : null,
+      upstream:option.root ? (freshenUpstream(option.root), await upstreamGap(option.root)) : null})));
     const chosen = id ? state.repo : selectedRepo;
     // Until one is chosen: the folder's own repository, else the first repository with changes, else the first.
     const selected = repositories.some(item=>item.path === chosen) ? chosen
@@ -690,7 +717,8 @@ export function createFileChanges(store, pickFolder, {account = () => ''} = {}) 
       // What happened to the file and, for a new text file, how many lines it has.
       const kind = old === undefined ? 'added' : current ? 'modified' : 'deleted';
       const decoded = kind === 'added' && current.length <= maxFile ? text(current) : null;
-      files.set(name,{old,kind,...(decoded !== null ? {added:decoded ? decoded.replace(/\n$/u,'').split('\n').length : 0,removed:0} : {})});
+      files.set(name,{old,kind,now:current ? createHash('sha256').update(current).digest('hex') : null,
+        ...(decoded !== null ? {added:decoded ? decoded.replace(/\n$/u,'').split('\n').length : 0,removed:0} : {})});
     }
     // Lines added and removed in tracked files (git diff --numstat against HEAD).
     if (repository && source.head && files.size) {
@@ -707,8 +735,30 @@ export function createFileChanges(store, pickFolder, {account = () => ''} = {}) 
     const version = randomUUID();
     latest = {id,account:activeAccount,folder,repository,files,version,head:source.head};
     const sorted = [...files.keys()].sort((a,b)=>a.localeCompare(b));
-    return {folder,basis:repository ? 'git' : 'session',branch,version,omitted,files:sorted,
-      changes:Object.fromEntries(sorted.map(name=>{ const {old,...change} = files.get(name); return [name,change]; }))};
+    // Whether the branch is behind its upstream (a Pull is due) or ahead of it (a Push is due).
+    // fetching: the remote is being read in the background; the panel looks again shortly to show a Pull that is due.
+    const fetching = repository ? freshenUpstream(repository) : false;
+    const upstream = repository ? await upstreamGap(repository) : null;
+    return {folder,basis:repository ? 'git' : 'session',branch,upstream,fetching,version,omitted,files:sorted,
+      changes:Object.fromEntries(sorted.map(name=>{ const {old,now,...change} = files.get(name); return [name,change]; }))};
+  }
+
+  // An image's two versions as pictures (base64). Without Git the session keeps no earlier copy of a binary file,
+  // so only the current picture is shown.
+  async function readImage(name, mime) {
+    const {old} = latest.files.get(name);
+    const current = await localFile(latest.folder,name,maxImage);
+    if (current?.omitted) return {unavailable:true};
+    let before = null, beforeKept = true;
+    if (old !== undefined) {
+      if (latest.repository) {
+        const size = Number((await git(latest.repository,['cat-file','-s',old],1024)).toString());
+        if (size > maxImage) return {unavailable:true};
+        before = await git(latest.repository,['cat-file','blob',old],maxImage + 1);
+      } else beforeKept = false;
+    }
+    return {image:true,mime,before:before ? before.toString('base64') : null,after:current ? current.toString('base64') : null,
+      beforeSize:before?.length ?? null,afterSize:current?.length ?? null,beforeKept,deleted:!current,added:old === undefined};
   }
 
   async function readChange(name) {
@@ -725,6 +775,37 @@ export function createFileChanges(store, pickFolder, {account = () => ''} = {}) 
     }
     const after = current ? text(current) : '';
     return before === null || after === null ? {unavailable:true} : {before,after,deleted:!current,added:old === undefined};
+  }
+
+  // A whole file: a new file is deleted (삭제), a changed one gets its last Commit's (or, without Git, the session
+  // start's) content back (폐기). Only when the file is still as listed, so newer edits are never lost.
+  async function discardFile(name) {
+    const entry = latest.files.get(name);
+    if (!['added','modified'].includes(entry.kind)) throw new Error('추가되거나 변경된 파일만 삭제·폐기할 수 있습니다.');
+    const {repository,folder,head} = latest;
+    const file = path.join(folder,...name.split('/'));
+    const parent = path.dirname(file);
+    const stale = new Error('파일이 목록을 읽은 뒤 바뀌었습니다. 새로고침 후 다시 확인하세요.');
+    if (await realpath(parent).catch(()=>null) !== parent) throw stale;
+    const current = await localFile(folder,name);
+    if (current?.omitted) throw new Error('너무 큰 파일이라 여기서 처리하지 않습니다.');
+    if ((current ? createHash('sha256').update(current).digest('hex') : null) !== entry.now) throw stale;
+    if (repository) {
+      if (await gitRoot(folder) !== repository || await gitHead(repository) !== head) throw stale;
+      if (await integrationState(repository)) throw new Error('진행 중인 Git 작업을 먼저 마치세요.');
+      const scope = path.relative(repository,file).split(path.sep).join('/');
+      try {
+        if (entry.kind === 'added') {
+          await git(repository,['rm','--cached','--quiet','--ignore-unmatch','--',scope]);
+          await unlink(file).catch(error=>{ if (error.code !== 'ENOENT') throw error; });
+        } else await git(repository,['checkout','HEAD','--',scope]);
+      } catch (error) { throw error.code ? gitError(error) : error; }
+    } else if (entry.kind === 'added') await unlink(file);
+    else {
+      if (typeof entry.old?.text !== 'string') throw new Error('세션 기준 비교에서는 이 파일의 이전 내용을 보관하지 않아 되돌릴 수 없습니다.');
+      await writeFile(file,entry.old.text);
+    }
+    return {message:entry.kind === 'added' ? `${name} 파일을 삭제했습니다.` : `${name} 변경을 폐기했습니다.`};
   }
 
   async function undoBlock(name,input) {
@@ -816,16 +897,24 @@ export function createFileChanges(store, pickFolder, {account = () => ''} = {}) 
   async function dispatch(action,input = {}) {
     const {id = null,name,version} = input;
     if (id !== null && (typeof id !== 'string' || !sessionId.test(id))) throw new Error('세션을 확인하세요.');
-    if (['file','undo','search','branches','commits','stashes','commit',...gitOperations,...integrationOperations,...stashOperations].includes(action)) {
+    if (['file','undo','discard','search','branches','commits','stashes','commit',...gitOperations,...integrationOperations,...stashOperations].includes(action)) {
       if (!latest || latest.id !== id || latest.account !== account() || latest.version !== version)
         throw new Error('변경 목록을 새로고침하세요.');
       if (action === 'file') {
         if (!latest.files.has(name)) throw new Error('변경 목록에서 파일을 선택하세요.');
+        const mime = imageType(name);
+        if (mime) return readImage(name, mime);
         const change = await readChange(name);
         if (change.unavailable) return change;
         return {...change,fingerprint:fingerprint(change)};
       }
       if (action === 'undo') { await undoBlock(name,input); return {}; }
+      if (action === 'discard') {
+        if (!latest.files.has(name)) throw new Error('변경 목록에서 파일을 선택하세요.');
+        const result = await discardFile(name);
+        latest = null;
+        return result;
+      }
       if (action === 'search') return searchChanges(input.query,input.mode);
       const {repository,folder} = latest;
       if (!repository || await gitRoot(folder) !== repository) throw new Error('Git 작업 폴더를 다시 선택하세요.');
@@ -834,17 +923,17 @@ export function createFileChanges(store, pickFolder, {account = () => ''} = {}) 
       // Commit every change of the work folder (git add -A for the folder, then git commit).
       if (action === 'commit') {
         const text = typeof input.message === 'string' ? input.message.trim() : '';
-        if (!text || text.length > 4000 || text.includes('\0')) throw new Error('커밋 메시지를 입력하세요.');
+        if (!text || text.length > 4000 || text.includes('\0')) throw new Error('Commit 메시지를 입력하세요.');
         if (info.integration) throw new Error('현재 진행 중인 Git 작업을 먼저 마치세요.');
         if (input.expectedBranch !== info.branch) throw new Error('현재 브랜치가 변경되었습니다. 새로고침하세요.');
-        if (!await saveAuthor(repository,input)) throw new Error('커밋 작성자 이름과 이메일을 입력하세요. 이 저장소의 Git 설정에 저장됩니다.');
+        if (!await saveAuthor(repository,input)) throw new Error('Commit 작성자 이름과 이메일을 입력하세요. 이 저장소의 Git 설정에 저장됩니다.');
         const relative = path.relative(repository,folder).split(path.sep).join('/');
         try {
           await git(repository,['add','-A','--',relative || '.']);
           await git(repository,['commit','-m',text],1024*1024,60000);
         } catch (error) { throw gitError(error); }
         latest = null;
-        return {message:`${info.branch ?? 'HEAD'}에 커밋했습니다: ${text.split('\n')[0].slice(0,80)}`};
+        return {message:`${info.branch ?? 'HEAD'}에 Commit했습니다: ${text.split('\n')[0].slice(0,80)}`};
       }
       if (action === 'branches') return info;
       if (action === 'commits') {
@@ -853,7 +942,7 @@ export function createFileChanges(store, pickFolder, {account = () => ''} = {}) 
       }
       // Pull, Merge and Cherry-pick make commits too: an author typed in the branch dialog is saved first.
       if (input.authorName !== undefined && !await saveAuthor(repository,input))
-        throw new Error('커밋 작성자 이름과 이메일을 입력하세요. 이 저장소의 Git 설정에 저장됩니다.');
+        throw new Error('Commit 작성자 이름과 이메일을 입력하세요. 이 저장소의 Git 설정에 저장됩니다.');
       let message;
       if (stashOperations.includes(action)) message = await applyStash(repository,action,input,info);
       else if (integrationOperations.includes(action)) message = await integrate(repository,action,input,info,latest.plan);
@@ -960,7 +1049,7 @@ export function createFileChanges(store, pickFolder, {account = () => ''} = {}) 
   }
 
   return (action,input) => {
-    if (!['list','choose','start','select-repository','file','undo','remove','search','read','write','folders','folder','use-paths','overview','commit','branches','commits','stashes',...gitOperations,...integrationOperations,...stashOperations].includes(action)) throw new Error('파일 변경 요청을 확인하세요.');
+    if (!['list','choose','start','select-repository','file','undo','discard','remove','search','read','write','folders','folder','use-paths','overview','commit','branches','commits','stashes',...gitOperations,...integrationOperations,...stashOperations].includes(action)) throw new Error('파일 변경 요청을 확인하세요.');
     const owner = account();
     const result = pending.then(async()=>{
       if (owner !== account()) throw new Error('SNC 서버에 다시 연결하세요.');

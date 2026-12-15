@@ -225,16 +225,58 @@
 .console-change-repo-branch { color: #8fb0d8; font-size: .72rem; }
 .console-change-repo[aria-checked="true"] .console-change-repo-branch { color: #cfe2ff; }
 .console-change-repo-count { min-width: 18px; padding: 0 5px; border-radius: 999px; background: #e0a43a; color: #1b1405; font-size: .7rem; text-align: center; }
+.console-change-repo-pull { padding: 0 5px; border-radius: 999px; background: #3b82f6; color: #fff; font-size: .7rem; }
+/* The header's tools: branch, Pull/Push due, Commit (the main action) and a round refresh icon. */
+.console-file-changes > header { gap: 10px; padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid #2a3f5c; }
+.console-change-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.console-change-branch { display: inline-flex; align-items: center; gap: 4px; border-radius: 999px; padding-inline: 12px; font: 600 .76rem/1.2 Consolas, 'Liberation Mono', monospace; }
+.console-change-sync { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 3px 5px 3px 12px; border: 1px solid #3b82f6; border-radius: 8px; background: #17325a; color: #cfe2ff; font-size: .78rem; font-weight: 600; cursor: pointer; }
+.console-change-sync-count { min-width: 20px; padding: 1px 6px; border-radius: 999px; background: #3b82f6; color: #fff; font-size: .72rem; text-align: center; }
+.console-change-sync[data-kind="pull"] { border-color: #e0a43a; background: #3a2c10; color: #ffd98f; animation: console-change-due 2.4s ease-in-out 3; }
+.console-change-sync[data-kind="pull"] .console-change-sync-count { background: #e0a43a; color: #1b1405; }
+.console-change-sync:hover:not(:disabled) { filter: brightness(1.15); }
+.console-change-sync:disabled { opacity: .55; cursor: default; }
+@keyframes console-change-due { 50% { box-shadow: 0 0 0 4px #e0a43a33; } }
+@media (prefers-reduced-motion: reduce) { .console-change-sync[data-kind="pull"] { animation: none; } }
+.console-change-primary { border-color: transparent; background: #2f6fd6; color: #fff; font-weight: 600; padding-inline: 14px; }
+.console-change-primary:hover:not(:disabled) { background: #3b7ff0; border-color: transparent; }
+.console-change-refresh { display: grid; place-items: center; width: 32px; padding: 0; border-radius: 50%; font-size: 1rem; line-height: 1; }
+.console-line-icon { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; display: block; }
+.console-browser-nav { display: inline-grid; place-items: center; }
+/* The status: the folder shown, then what it is compared with and the totals as chips. */
+.console-file-changes-status:has(.console-change-path) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.console-change-path { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--console-muted); font: .74rem/1.4 Consolas, 'Liberation Mono', monospace; }
+.console-change-chip { padding: 1px 8px; border-radius: 999px; border: 1px solid #314969; background: #13233a; color: #a9c2e3; font-size: .7rem; white-space: nowrap; }
+.console-change-chip-added { border-color: #2f7a57; color: #8fe0b6; }
+.console-change-chip-modified { border-color: #8a6a2a; color: #f2cf86; }
+.console-change-chip-deleted { border-color: #8a3d48; color: #ffb3bd; }
+.console-change-chip-plus { border-color: transparent; color: #7fd4a6; font-family: Consolas, 'Liberation Mono', monospace; }
+.console-change-chip-minus { border-color: transparent; color: #ff9aa7; font-family: Consolas, 'Liberation Mono', monospace; }
+/* Only the changes, or the whole file, in a file comparison; folded unchanged lines open on a click. */
+.console-change-view { display: inline-flex; gap: 2px; margin: 4px 0 2px; padding: 2px; border: 1px solid #314969; border-radius: 8px; }
+.console-change-view-option { min-height: 24px; padding: 1px 10px; border: 0; border-radius: 6px; background: transparent; color: #a9c2e3; font-size: .74rem; cursor: pointer; }
+.console-change-view-option[aria-checked="true"] { background: #1f4677; color: #fff; }
+.console-change-fold { display: block; width: 100%; min-width: max-content; padding: 2px 8px; border: 0; border-block: 1px dashed #314969; background: #12223a; color: #8fb0d8; font: .74rem/1.6 Consolas, 'Liberation Mono', monospace; text-align: left; cursor: pointer; }
+.console-change-fold:hover { color: #fff; background: #1a3150; }
+/* An image in the comparison: its earlier and current pictures side by side on a checkerboard (transparency shows). */
+.console-change-images { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-top: 6px; }
+.console-change-image { margin: 0; display: grid; gap: 6px; padding: 8px; border: 1px solid #314969; border-radius: 8px; background: #0d1727; }
+.console-change-image[data-kind="before"] { border-color: #8a3d48; }
+.console-change-image[data-kind="after"] { border-color: #2f7a57; }
+.console-change-image img { display: block; max-width: 100%; max-height: 520px; margin: auto; object-fit: contain;
+  background: repeating-conic-gradient(#ffffff14 0% 25%, transparent 0% 50%) 50% / 16px 16px; border-radius: 4px; }
+.console-change-image figcaption { font-size: .74rem; color: #a9c2e3; text-align: center; }
 .console-file-changes :is(button,select,input,summary):focus-visible { outline: 2px solid #90c3ff; outline-offset: 2px; }
 .console-file-changes-status { margin: 6px 0; color: var(--console-muted); font-size: .76rem; overflow-wrap: anywhere; }
 .console-change-search { display: grid; grid-template-columns: minmax(0,1fr) auto auto auto; align-items: center; gap: 6px; margin: 8px 0; }
 .console-tools .console-change-search input[type=search] { min-width: 0; width: 100%; min-height: 33px; height: auto; margin: 0; padding: 5px 9px; border: 1px solid #3a5272; border-radius: 8px; background: #0d1929; font-size: .81rem; }
 .console-change-search select,.console-branches select { width: auto; max-width: 100%; min-height: 32px; margin: 0; padding: 4px 8px; border: 1px solid #3a5272; border-radius: 8px; color: #e0eeff; background: #102036; font: inherit; font-size: .78rem; color-scheme: dark; }
-.console-file-changes-list { max-height: clamp(70px, 23vh, 235px); overflow: auto; scrollbar-color: #526e92 #111d2e; }
+/* Ten times the earlier height at most (235px → 2350px); a shorter list or file takes only its own height. */
+.console-file-changes-list { max-height: 2350px; overflow: auto; scrollbar-color: #526e92 #111d2e; }
 .console-change-empty { margin: 8px 0; padding: 10px; border: 1px dashed #395371; border-radius: 8px; color: var(--console-muted); font-size: .8rem; }
 .console-file-changes details { margin-top: 5px; border: 1px solid #314969; border-radius: 8px; background: #101e30; }
 .console-file-changes details[open] { border-color: #4a6c98; }
-.console-file-changes summary { display: flex; align-items: baseline; gap: 8px; padding: 7px 10px; color: var(--console-ink); cursor: pointer; font-size: .8rem; overflow-wrap: anywhere; }
+.console-file-changes summary { display: flex; align-items: center; gap: 8px; padding: 7px 10px; color: var(--console-ink); cursor: pointer; font-size: .8rem; overflow-wrap: anywhere; }
 .console-file-changes summary::-webkit-details-marker { display: none; }
 .console-file-changes summary::before { content: '›'; color: #a5c7f3; font: 600 1rem/1 monospace; }
 .console-file-changes details[open] summary::before { transform: rotate(90deg); }
@@ -269,6 +311,10 @@
 .console-branch-row-actions button { min-height: 26px; padding-inline: 6px; }
 .console-branch-row[data-current=true] { background: #1d3755; }
 .console-change-danger { color: #ffc5cb; }
+/* 삭제 · 폐기 at the right end of a file's row; the confirmation is red. */
+.console-change-file-actions { display: inline-flex; gap: 4px; margin-inline-start: auto; align-self: center; }
+.console-change-file-action { min-height: 24px; padding: 1px 9px; font-size: .72rem; }
+.console-change-file-action.console-change-danger { border-color: #b4414f; background: #4a1820; }
 .console-branches-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 12px; padding: 9px; border: 1px solid #a76672; border-radius: 8px; background: #432633; }
 .console-branches-confirm p { flex: 1 1 240px; margin: 0; color: #ffdbe0; font-size: .82rem; overflow-wrap: anywhere; }
 .console-branches-confirm[data-kind=checkout] { border-color: #3a5272; background: #14263d; }

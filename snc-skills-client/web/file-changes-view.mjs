@@ -101,6 +101,21 @@ export function changeBlocks(groups) {
   return blocks;
 }
 
+// Line icons drawn like the app's other icons (24px grid, current color), so a button reads as an icon, not a character.
+const linePaths = {refresh: ['M20 11a8 8 0 1 0-2.3 5.7', 'M20 4v7h-7'], back: ['M15 5l-7 7 7 7'], forward: ['M9 5l7 7-7 7']};
+function lineIcon(document, name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('class', 'console-line-icon');
+  for (const line of linePaths[name]) {
+    const shape = document.createElementNS(svg.namespaceURI, 'path');
+    shape.setAttribute('d', line);
+    svg.append(shape);
+  }
+  return svg;
+}
+
 // onFolder(folder) reports the work folder of the shown session whenever it is listed or chosen.
 const kindNames = {added:'추가',modified:'수정',deleted:'삭제'};
 
@@ -119,32 +134,47 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
   const count = make('span',null,'console-change-count');
   count.setAttribute('aria-live','polite');
   title.append(titleIcon,make('h3','Git 및 파일 변경점'),count);
+  // Branch (opens the branch manager), whether a Pull or Push is due, Commit and refresh, on the right of the title.
   const branch = make('button',null,'console-change-branch');
+  // Pull (commits on the remote) and Push (commits here), each with its count; a click does it with the branch's upstream.
+  const syncButton = kind => {
+    const control = make('button',null,'console-change-sync');
+    control.dataset.kind = kind;
+    control.append(make('span',kind === 'pull' ? 'Pull' : 'Push'),make('b',null,'console-change-sync-count'));
+    return control;
+  };
+  const pullNow = syncButton('pull'), pushNow = syncButton('push');
   const choose = make('button','작업 폴더 선택','console-change-button');
-  const refresh = make('button','새로고침','console-change-button');
-  choose.type = refresh.type = branch.type = 'button';
-  branch.hidden = true;
+  const refresh = make('button',null,'console-change-button console-change-refresh');
+  refresh.append(lineIcon(document,'refresh'));
+  refresh.title = '새로고침';
+  refresh.setAttribute('aria-label','새로고침');
+  choose.type = refresh.type = branch.type = pullNow.type = pushNow.type = 'button';
+  branch.hidden = pullNow.hidden = pushNow.hidden = true;
   // Commit the folder's changes with a message.
-  const commitToggle = make('button','커밋','console-change-button console-commit-toggle');
+  const commitToggle = make('button','Commit','console-change-button console-change-primary console-commit-toggle');
   commitToggle.type = 'button';
   commitToggle.hidden = true;
   const commitForm = make('form',null,'console-commit-form');
   const commitMessage = make('textarea');
   commitMessage.rows = 2; commitMessage.maxLength = 4000;
-  commitMessage.placeholder = '커밋 메시지 (예: 장바구니 합계에 수량 반영)';
-  commitMessage.setAttribute('aria-label','커밋 메시지');
-  const commitButton = make('button','변경 전체 커밋','console-change-button');
+  commitMessage.placeholder = 'Commit 메시지 (예: 장바구니 합계에 수량 반영)';
+  commitMessage.setAttribute('aria-label','Commit 메시지');
+  const commitButton = make('button','Commit','console-change-button console-change-primary');
   commitButton.type = 'submit';
   // Shown when the repository has no Git author yet.
   const authorFields = make('div',null,'console-commit-author');
   const authorName = make('input'), authorEmail = make('input');
-  authorName.placeholder = '작성자 이름'; authorName.maxLength = 100; authorName.setAttribute('aria-label','커밋 작성자 이름');
-  authorEmail.placeholder = '작성자 이메일'; authorEmail.type = 'email'; authorEmail.maxLength = 200; authorEmail.setAttribute('aria-label','커밋 작성자 이메일');
+  authorName.placeholder = '작성자 이름'; authorName.maxLength = 100; authorName.setAttribute('aria-label','Commit 작성자 이름');
+  authorEmail.placeholder = '작성자 이메일'; authorEmail.type = 'email'; authorEmail.maxLength = 200; authorEmail.setAttribute('aria-label','Commit 작성자 이메일');
   authorFields.append(authorName,authorEmail);
   authorFields.hidden = true;
   commitForm.append(commitMessage,authorFields,commitButton);
   commitForm.hidden = true;
-  heading.append(title,branch,commitToggle,choose,refresh);
+  // The work folder is chosen with the command prompt's folder button; this panel has no button of its own for it.
+  const tools = make('div',null,'console-change-tools');
+  tools.append(branch,pullNow,pushNow,commitToggle,refresh);
+  heading.append(title,tools);
   const status = make('p',null,'console-file-changes-status');
   status.setAttribute('role','status');
   const searchForm = make('form',null,'console-change-search');
@@ -174,6 +204,8 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
   let searchSequence = 0;
   let version;
   let summary;
+  // Whole files or only the changes (with a few lines around them) in the file comparisons.
+  let wholeFile = false;
   let filter;
 
   const call = (action,input) => post('/api/local-changes/'+action,input);
@@ -201,6 +233,30 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
       if (version !== stamp || session !== id || !body.isConnected) return;
       body.replaceChildren();
       if (change.unavailable) { note('바이너리 또는 읽기 범위를 초과한 파일입니다.'); return; }
+      // An image: its earlier and current pictures side by side (an SVG is shown as a picture, never run).
+      if (change.image) {
+        const size = bytes => bytes >= 1048576 ? (bytes / 1048576).toFixed(1) + ' MB' : bytes >= 1024 ? Math.round(bytes / 1024) + ' KB' : bytes + ' B';
+        const pictures = make('div',null,'console-change-images');
+        const figure = (title,data,bytes,kind)=>{
+          const item = make('figure',null,'console-change-image');
+          item.dataset.kind = kind;
+          if (data) {
+            const picture = document.createElement('img');
+            picture.alt = `${name} ${title}`;
+            picture.src = `data:${change.mime};base64,${data}`;
+            picture.addEventListener('error',()=>picture.replaceWith(make('p','이미지를 표시할 수 없습니다.','console-change-empty')),{once:true});
+            item.append(picture);
+          } else item.append(make('p',kind === 'before' && !change.beforeKept ? '세션 기준 비교라 이전 이미지를 보관하지 않습니다.' : '없음','console-change-empty'));
+          item.append(make('figcaption',`${title}${bytes ? ' · ' + size(bytes) : ''}`));
+          return item;
+        };
+        if (!change.added) pictures.append(figure('이전',change.before,change.beforeSize,'before'));
+        if (!change.deleted) pictures.append(figure(change.added ? '추가된 이미지' : '이후',change.after,change.afterSize,'after'));
+        else pictures.append(figure('삭제됨',null,null,'after'));
+        body.append(pictures);
+        body.dataset.loaded = 'true';
+        return;
+      }
       const {groups,simplified} = compareLines(change.before,change.after);
       if (change.deleted) note('삭제된 파일 · 이전 내용');
       else if (change.added) note('추가된 파일');
@@ -208,9 +264,32 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
           !groups.some(group=>group.kind !== 'same')) note('줄바꿈 형식 또는 마지막 줄바꿈이 변경되었습니다.');
       if (simplified) note('변경 범위가 커서 일부 줄을 묶어 표시합니다.');
       if (!groups.length) note('빈 파일');
+      // 변경점만: the changed lines with a few lines around them; long unchanged stretches fold into one row that opens
+      // on a click. 전체 파일: every line. The choice stays for the files opened next.
+      const contextLines = 3;
+      const view = make('div',null,'console-change-view');
+      view.setAttribute('role','radiogroup');
+      view.setAttribute('aria-label','변경 보기 방식');
+      const modes = [['changes','변경점만'],['whole','전체 파일']].map(([value,label])=>{
+        const option = make('button',label,'console-change-view-option');
+        option.type = 'button';
+        option.setAttribute('role','radio');
+        option.addEventListener('click',()=>{ if (wholeFile !== (value === 'whole')) { wholeFile = value === 'whole'; render(); } });
+        return [value,option];
+      });
+      view.append(...modes.map(([,option])=>option));
+      if (groups.some(group=>group.kind === 'same')) body.append(view);
+      let code = null;
+      const render = ()=>{
+        for (const [value,option] of modes) option.setAttribute('aria-checked',String((value === 'whole') === wholeFile));
+        const next = build();
+        if (code) code.replaceWith(next); else if (next.childElementCount) body.append(next);
+        code = next;
+      };
+      const build = ()=>{
       const code = make('div',null,'console-file-changes-code');
       code.tabIndex = 0;
-      code.setAttribute('aria-label','파일 내용 및 변경된 줄');
+      code.setAttribute('aria-label',wholeFile ? '파일 내용 및 변경된 줄' : '변경된 줄과 주변 줄');
       let oldLine = 1, newLine = 1;
       let block = -1, changed = false;
       const addChangeBar = index=>{
@@ -243,12 +322,8 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
         code.append(bar);
       };
       if (!groups.some(group=>group.kind !== 'same') && (change.added || change.deleted || change.before !== change.after)) addChangeBar(++block);
-      for (const {kind,values} of groups) {
-        if (kind === 'same') changed = false;
-        else if (!changed) {
-          changed = true;
-          addChangeBar(++block);
-        }
+      // Rows of lines; the line numbers count every line, shown or folded.
+      const lines = (kind,values)=>{
         const row = make('div',null,`console-change-${kind}`);
         const markers = values.map(() => {
           if (kind === 'removed') return `− ${oldLine++}`;
@@ -258,9 +333,27 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
         const content = make('pre');
         highlight(content,values.join('\n')+'\n',kind === 'same' ? null : term);
         row.append(make('pre',markers.join('\n')),content);
-        code.append(row);
-      }
-      if (code.childElementCount) body.append(code);
+        return row;
+      };
+      groups.forEach(({kind,values},index)=>{
+        if (kind === 'same') changed = false;
+        else if (!changed) {
+          changed = true;
+          addChangeBar(++block);
+        }
+        const head = index === 0 ? 0 : contextLines, tail = index === groups.length - 1 ? 0 : contextLines;
+        if (kind !== 'same' || wholeFile || values.length <= head + tail + 1) { code.append(lines(kind,values)); return; }
+        if (head) code.append(lines(kind,values.slice(0,head)));
+        const hidden = lines(kind,values.slice(head,values.length - tail));
+        const fold = make('button',`⋯ 같은 줄 ${values.length - head - tail}개 · 펼치기`,'console-change-fold');
+        fold.type = 'button';
+        fold.addEventListener('click',()=>fold.replaceWith(hidden));
+        code.append(fold);
+        if (tail) code.append(lines(kind,values.slice(values.length - tail)));
+      });
+      return code;
+      };
+      render();
       body.dataset.loaded = 'true';
     } catch (error) {
       if (version !== stamp || session !== id || !body.isConnected) return;
@@ -282,21 +375,33 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
     branch.hidden = !git;
     commitToggle.hidden = !git || !result?.files.length;
     if (commitToggle.hidden) commitForm.hidden = true;
-    branch.textContent = git ? `Git · ${result.branch ?? '분리된 HEAD'}` : '';
+    // A Pull is due when the branch is behind its upstream; ahead means commits to Push.
+    const gap = git ? result.upstream : null;
+    branch.textContent = git ? `⎇ ${result.branch ?? '분리된 HEAD'}` : '';
+    // ↓ commits on the remote to Pull, ↑ commits here to Push; a click opens the branch manager to do it.
+    pullNow.hidden = !gap?.behind;
+    pushNow.hidden = !gap?.ahead;
+    pullNow.lastChild.textContent = String(gap?.behind ?? '');
+    pushNow.lastChild.textContent = String(gap?.ahead ?? '');
+    pullNow.title = gap?.behind ? `원격의 새 Commit ${gap.behind}개를 Pull합니다.` : '';
+    pushNow.title = gap?.ahead ? `아직 Push하지 않은 Commit ${gap.ahead}개를 Push합니다.` : '';
     drawRepositories(result);
     branch.title = '로컬·원격 브랜치 관리';
     searchForm.hidden = !result?.files.length;
     clear.hidden = !filter;
-    if (!result?.folder) status.textContent = '변경점을 비교할 작업 폴더를 선택하세요.';
+    if (!result?.folder) status.textContent = '명령 프롬프트의 폴더 버튼으로 작업 폴더를 선택하면 변경점을 비교합니다.';
     else if (!ready) status.textContent = `${result.folder} · 세션을 시작하면 비교합니다.`;
     else {
       // Totals: how many files were added, modified and deleted, and the lines added and removed.
       const changes = Object.values(result.changes ?? {});
-      const tally = ['added','modified','deleted'].map(kind=>[kind,changes.filter(change=>change.kind === kind).length]).filter(([,n])=>n)
-        .map(([kind,n])=>`${kindNames[kind]} ${n}`);
       const plus = changes.reduce((sum,change)=>sum+(change.added ?? 0),0), minus = changes.reduce((sum,change)=>sum+(change.removed ?? 0),0);
-      const totals = tally.length ? ` · ${tally.join(' · ')}${plus || minus ? ` · +${plus} −${minus}` : ''}` : '';
-      status.textContent = `${result.shown ?? result.folder} · ${git ? 'Git HEAD 기준' : '세션 기준'}${totals}${omitted}${skip}`;
+      // The folder shown, what it is compared with, then the totals as small chips.
+      const chip = (text,kind)=>make('span',text,'console-change-chip' + (kind ? ' console-change-chip-' + kind : ''));
+      status.replaceChildren(make('span',result.shown ?? result.folder,'console-change-path'), chip(git ? 'Git HEAD 기준' : '세션 기준'),
+        ...['added','modified','deleted'].map(kind=>[kind,changes.filter(change=>change.kind === kind).length]).filter(([,n])=>n)
+          .map(([kind,n])=>chip(`${kindNames[kind]} ${n}`,kind)),
+        ...(plus || minus ? [chip(`+${plus}`,'plus'),chip(`−${minus}`,'minus')] : []),
+        ...(omitted ? [chip(omitted.replace(/^ · /u,''))] : []), ...(skip ? [chip(skip.replace(/^ · /u,''))] : []));
     }
     const fragment = document.createDocumentFragment();
     const id = session;
@@ -321,6 +426,8 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
         lines.append(make('ins',`+${change.added ?? 0}`),make('del',`−${change.removed ?? 0}`));
         file.append(lines);
       }
+      // At the right end: 삭제 for a new file, 폐기 for a changed one (back to the last Commit), asked once more first.
+      if (change?.kind === 'added' || change?.kind === 'modified') file.append(fileAction(name,change.kind,stamp));
       details.append(file,body);
       details.addEventListener('toggle',() => {
         if (details.open && !body.dataset.loaded && !body.dataset.loading) void showFile(body,id,name,stamp,filter?.mode !== 'name' ? filter?.query : null);
@@ -332,6 +439,35 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
   }
 
   const openFiles = () => new Set([...list.querySelectorAll('details[open]')].map(item=>item.dataset.name));
+
+  function fileAction(name,kind,stamp) {
+    const label = kind === 'added' ? '삭제' : '폐기';
+    const box = make('span',null,'console-change-file-actions');
+    const start = make('button',label,'console-change-button console-change-file-action');
+    const confirm = make('button',`${label} 확인`,'console-change-button console-change-danger console-change-file-action');
+    const cancel = make('button','취소','console-change-button console-change-file-action');
+    for (const button of [start,confirm,cancel]) button.type = 'button';
+    start.title = kind === 'added' ? `${name} 파일을 지웁니다.` : `${name}의 변경을 버리고 마지막 Commit 상태로 되돌립니다.`;
+    start.setAttribute('aria-label',`${name} ${label}`);
+    confirm.setAttribute('aria-label',`${name} ${label} 확인 (되돌릴 수 없음)`);
+    // A button inside the row's summary must not open or close the file.
+    const own = handler => event => { event.preventDefault(); event.stopPropagation(); handler(); };
+    start.addEventListener('click',own(()=>{ box.replaceChildren(cancel,confirm); confirm.focus(); }));
+    cancel.addEventListener('click',own(()=>{ box.replaceChildren(start); start.focus(); }));
+    confirm.addEventListener('click',own(async()=>{
+      confirm.disabled = cancel.disabled = true;
+      try {
+        const result = await call('discard',{id:session,name,version:stamp});
+        await update();
+        status.textContent = result.message;
+      } catch (error) {
+        status.textContent = error.message;
+        if (box.isConnected) { confirm.disabled = cancel.disabled = false; box.replaceChildren(start); }
+      }
+    }));
+    box.append(start);
+    return box;
+  }
 
   async function search(keepOpen = openFiles()) {
     const marker = ++searchSequence;
@@ -358,20 +494,22 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
       option.type = 'button';
       option.setAttribute('role','radio');
       option.setAttribute('aria-checked',String(item.path === result.repository));
-      option.title = item.git ? `${item.name} · ${item.branch ?? '분리된 HEAD'}${item.changes === null ? '' : ` · 변경 ${item.changes}개`}` : `${item.name} · 세션 시작 기준 비교`;
+      option.title = item.git ? `${item.name} · ${item.branch ?? '분리된 HEAD'}${item.changes === null ? '' : ` · 변경 ${item.changes}개`}${item.upstream?.behind ? ` · Pull 필요 (원격에 새 Commit ${item.upstream.behind}개)` : ''}` : `${item.name} · 세션 시작 기준 비교`;
       option.append(make('span',item.name,'console-change-repo-name'));
       if (item.git) option.append(make('small',item.branch ?? 'HEAD','console-change-repo-branch'));
+      if (item.upstream?.behind) option.append(make('b',`↓${item.upstream.behind}`,'console-change-repo-pull'));
       if (item.changes) option.append(make('b',String(item.changes),'console-change-repo-count'));
       option.addEventListener('click',()=>{ if (item.path !== result.repository) void update('select-repository',{repo:item.path}); });
       return option;
     }));
   }
 
+  let lookAgain;
   async function update(action = 'list', extra = {}) {
     const marker = ++sequence;
     const keepOpen = openFiles();
     searchSequence++;
-    choose.disabled = refresh.disabled = branch.disabled = true;
+    choose.disabled = refresh.disabled = branch.disabled = pullNow.disabled = pushNow.disabled = true;
     for (const option of repositories.querySelectorAll('button')) option.disabled = true;
     if (action !== 'choose') status.textContent = '파일 변경점 확인 중…';
     try {
@@ -379,6 +517,9 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
       if (marker !== sequence || !result) return;
       summary = result;
       version = result.version;
+      // The remote is being read in the background: look again shortly, so a Pull that is due shows.
+      clearTimeout(lookAgain);
+      if (result.fetching) lookAgain = setTimeout(()=>{ if (marker === sequence) void update(); }, 8000);
       onFolder(result.folder ?? null);
       // Another folder or repository: its own files, so the search and open files start over.
       const other = action === 'choose' || action === 'select-repository';
@@ -390,11 +531,11 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
       status.textContent = error.message;
       list.replaceChildren();
       version = undefined;
-      branch.hidden = searchForm.hidden = true;
+      branch.hidden = pullNow.hidden = pushNow.hidden = searchForm.hidden = true;
     } finally {
       for (const option of repositories.querySelectorAll('button')) option.disabled = false;
       if (marker === sequence) {
-        choose.disabled = branch.disabled = searchButton.disabled = false;
+        choose.disabled = branch.disabled = pullNow.disabled = pushNow.disabled = searchButton.disabled = false;
         refresh.disabled = !summary?.basis;
       }
     }
@@ -410,7 +551,7 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
     if (!message) { commitMessage.focus(); return; }
     void (async()=>{
       commitButton.disabled = true;
-      status.textContent = '커밋하는 중…';
+      status.textContent = 'Commit 중…';
       try {
         const result = await call('commit',{id:session,version,message,expectedBranch:summary?.branch ?? null,
           ...(authorFields.hidden ? {} : {authorName:authorName.value,authorEmail:authorEmail.value})});
@@ -432,6 +573,26 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
   choose.addEventListener('click',()=>void update('choose'));
   refresh.addEventListener('click',()=>void update());
   branch.addEventListener('click',()=>void manager.open());
+  // Pull or Push the current branch with its upstream at once. What needs a choice or an answer (no upstream, a
+  // conflict to finish, a Commit author to enter) goes on in the branch manager.
+  async function syncWith(action) {
+    const marker = sequence;
+    pullNow.disabled = pushNow.disabled = true;
+    status.textContent = action === 'pull' ? 'Pull 하는 중…' : 'Push 하는 중…';
+    try {
+      const info = await call('branches',{id:session,version});
+      const active = info.local.find(item=>item.name === info.branch);
+      if (!active?.upstream || !active.upstreamBranch) { await manager.open(); return; }
+      const result = await call(action,{id:session,version,remoteName:active.upstream,name:active.upstreamBranch,expectedBranch:info.branch});
+      await update();
+      status.textContent = result.message;
+    } catch (error) {
+      if (marker === sequence) { pullNow.disabled = pushNow.disabled = false; status.textContent = error.message; }
+      if (/작성자|충돌|Continue|Abort|진행 중/u.test(error.message)) await manager.open();
+    }
+  }
+  pullNow.addEventListener('click',()=>void syncWith('pull'));
+  pushNow.addEventListener('click',()=>void syncWith('push'));
   searchForm.addEventListener('submit',event=>{event.preventDefault();void search();});
   query.addEventListener('input',()=>{if (!query.value && filter) void search();});
   clear.addEventListener('click',()=>{query.value='';void search();query.focus();});
@@ -443,7 +604,7 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
         version = undefined;
         summary = filter = null;
         query.value = '';
-        branch.hidden = searchForm.hidden = true;
+        branch.hidden = pullNow.hidden = pushNow.hidden = searchForm.hidden = true;
         manager.dialog.close();
         list.replaceChildren();
         list.scrollTop = 0;
@@ -592,7 +753,7 @@ function createBranchesDialog({make,call,refresh}) {
   async function showCommits(item) {
     if (busy) return;
     clearConfirm(); closeCommits(); closeStashes(); lock(true);
-    status.dataset.state = 'waiting'; status.textContent = '커밋을 확인 중입니다.';
+    status.dataset.state = 'waiting'; status.textContent = 'Commit을 확인 중입니다.';
     try {
       const plan = await call('commits',{name:item.name,remoteName:item.remote});
       const source = item.remote ? `${item.remote}/${item.name}` : item.name;
@@ -600,7 +761,7 @@ function createBranchesDialog({make,call,refresh}) {
       const head = make('header');
       head.append(make('h4',`${source} → ${info.branch}`),actionButton('Close Commits',closeCommits));
       const modes = make('select');
-      modes.setAttribute('aria-label','커밋 적용 방식');
+      modes.setAttribute('aria-label','Commit 적용 방식');
       for (const [value,label] of [['merge','Merge'],['merge-selected','Merge Selected'],['cherry-pick','Cherry-pick']]) {
         const option = Object.assign(make('option',label),{value});
         if (value === 'merge-selected' && hasMerges) option.disabled = true;
@@ -624,7 +785,7 @@ function createBranchesDialog({make,call,refresh}) {
       const form = make('div',null,'console-branches-toolbar');
       form.append(modes,apply);
       commitsPanel.replaceChildren(head,form,help,list);
-      if (!plan.commits.length) list.append(make('p','현재 브랜치에 없는 커밋이 없습니다.','console-change-empty'));
+      if (!plan.commits.length) list.append(make('p','현재 브랜치에 없는 Commit이 없습니다.','console-change-empty'));
       const sync = reset=>{
         const mode = modes.value;
         for (const {pick,commit} of selections) {
@@ -634,9 +795,9 @@ function createBranchesDialog({make,call,refresh}) {
         }
         apply.textContent = modes.selectedOptions[0].textContent;
         apply.disabled = !plan.commits.length || (mode !== 'merge' && !selections.some(item=>item.pick.checked));
-        if (mode === 'merge-selected') help.textContent = '제외할 커밋의 체크를 해제하세요. 선택된 커밋만 새 커밋으로 기록합니다.';
-        else if (mode === 'cherry-pick') help.textContent = '적용할 일반 커밋을 체크하세요.';
-        else help.textContent = hasMerges ? '병합 커밋을 포함한 이 브랜치는 전체 Merge를 지원합니다. 일반 커밋은 Cherry-pick에서 고를 수 있습니다.' : '원본 브랜치의 모든 변경을 현재 브랜치에 병합합니다.';
+        if (mode === 'merge-selected') help.textContent = '제외할 Commit의 체크를 해제하세요. 선택된 Commit만 새 Commit으로 기록합니다.';
+        else if (mode === 'cherry-pick') help.textContent = '적용할 일반 Commit을 체크하세요.';
+        else help.textContent = hasMerges ? '병합 Commit을 포함한 이 브랜치는 전체 Merge를 지원합니다. 일반 Commit은 Cherry-pick에서 고를 수 있습니다.' : '원본 브랜치의 모든 변경을 현재 브랜치에 병합합니다.';
       };
       modes.addEventListener('change',()=>sync(true));
       list.addEventListener('change',()=>sync(false));
@@ -741,7 +902,7 @@ function createBranchesDialog({make,call,refresh}) {
         if (conflicts.length) progress.append(make('p',`충돌 파일 ${conflicts.join(', ')} · 파일에서 충돌 표시(<<<<<<< ======= >>>>>>>)를 정리하고 저장한 뒤 Continue를 누르세요.`));
         const actions = make('div',null,'console-branches-toolbar');
         actions.append(actionButton('Continue',()=>void execute('continue',{},'Git 작업을 재개하는 중…')));
-        if (kind === 'cherry-pick') actions.append(actionButton('Skip',()=>void execute('skip',{},'현재 커밋을 건너뛰는 중…')));
+        if (kind === 'cherry-pick') actions.append(actionButton('Skip',()=>void execute('skip',{},'현재 Commit을 건너뛰는 중…')));
         actions.append(actionButton('Abort',()=>void execute('abort',{},'Git 작업을 되돌리는 중…')));
         progress.append(actions);
       }
@@ -780,7 +941,7 @@ function createBranchesDialog({make,call,refresh}) {
     }
     for (const item of local) localPane.append(row(item,false));
     for (const item of seen) remotePane.append(row(item,true));
-    if (!local.length) localPane.append(make('p','첫 커밋을 만들면 브랜치가 표시됩니다.','console-change-empty'));
+    if (!local.length) localPane.append(make('p','첫 Commit을 만들면 브랜치가 표시됩니다.','console-change-empty'));
     if (!seen.length) remotePane.append(make('p',chosen ? 'Fetch를 눌러 원격 브랜치를 가져오세요.' : 'Git에 등록한 원격 저장소가 여기에 표시됩니다.','console-change-empty'));
     columns.replaceChildren(localPane,remotePane);
   }

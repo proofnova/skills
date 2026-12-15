@@ -283,6 +283,7 @@ dialog::backdrop { background: #142f4da6; }
 .console-tools .console-branch-integration p { color: #85521d; }
 .console-tools .console-branch-commit-list code { color: var(--theme-accent-hover); }
 .console-tools :is(.console-change-danger,.console-change-undo-error,[data-state=error]) { color: #9c2947; }
+.console-tools .console-change-file-action.console-change-danger { color: #fff; background: #c2364a; border-color: #c2364a; }
 .console-tools .console-branches-status[data-state=success] { color: #28634d; }
 .console-tools .console-branches-confirm[data-kind=checkout] { background: var(--theme-raised); border-color: var(--line); }
 .console-tools .console-branches-confirm[data-kind=checkout] p { color: var(--muted); }
@@ -304,6 +305,28 @@ dialog::backdrop { background: #142f4da6; }
 .console-tools .console-change-repo-branch { color: var(--muted); }
 .console-tools .console-change-repo[aria-checked="true"] { color: var(--theme-on-accent); background: var(--theme-accent); border-color: var(--theme-accent); box-shadow: none; }
 .console-tools .console-change-repo[aria-checked="true"] .console-change-repo-branch { color: var(--theme-on-accent); opacity: .8; }
+.console-tools .console-change-view { border-color: var(--line); }
+.console-tools .console-change-view-option { color: var(--theme-accent-hover); }
+.console-tools .console-change-view-option[aria-checked="true"] { color: var(--theme-on-accent); background: var(--theme-accent); }
+.console-tools .console-change-fold { color: var(--muted); background: var(--theme-button-surface); border-color: var(--line); }
+.console-tools .console-change-fold:hover { color: var(--theme-accent-hover); background: var(--theme-button-hover); }
+.console-tools .console-change-image { background: var(--theme-raised); }
+.console-tools .console-change-image figcaption { color: var(--muted); }
+.console-tools .console-change-image img { background-image: repeating-conic-gradient(#0000000f 0% 25%, transparent 0% 50%); }
+.console-tools .console-file-changes > header { border-color: var(--line); }
+.console-tools .console-change-branch { color: var(--theme-accent-hover); background: var(--theme-raised); border-color: var(--theme-accent); }
+.console-tools .console-change-sync { color: var(--theme-accent-hover); background: var(--theme-button-surface); border-color: var(--theme-accent); }
+.console-tools .console-change-sync-count { color: var(--theme-on-accent); background: var(--theme-accent); }
+.console-tools .console-change-sync[data-kind="pull"] { color: #7a4a00; background: #fff3d6; border-color: #e0a43a; }
+.console-tools .console-change-sync[data-kind="pull"] .console-change-sync-count { color: #fff; background: #d18a14; }
+.console-tools .console-change-primary { color: var(--theme-on-accent); background: var(--theme-accent); border-color: transparent; }
+.console-tools .console-change-primary:hover:not(:disabled) { color: var(--theme-on-accent); background: var(--theme-accent-hover); }
+.console-tools .console-change-chip { color: var(--muted); background: var(--theme-raised); border-color: var(--line); }
+.console-tools .console-change-chip-added { color: #1f7a50; border-color: #9fd8bd; background: #ecf8f2; }
+.console-tools .console-change-chip-modified { color: #8a5a00; border-color: #ecd29c; background: #fff7e6; }
+.console-tools .console-change-chip-deleted { color: #a3313f; border-color: #f0b8c0; background: #fdf0f2; }
+.console-tools .console-change-chip-plus { color: #1f7a50; background: transparent; border-color: transparent; }
+.console-tools .console-change-chip-minus { color: #a3313f; background: transparent; border-color: transparent; }
 
 @media (max-width: 790px) {
   .brand-mark { width: 54px; }
