@@ -1,9 +1,8 @@
-import {hasIntegrationReference,integrationCompletion,integrationMentions,integrationReference,normalizeIntegrationName} from './integration-reference.mjs';
+import {integrationCompletion,integrationMentions,integrationReference,normalizeIntegrationName} from './integration-reference.mjs';
 import {isMonitoringCommand,runMonitoringCommand} from "./monitoring-command.mjs";
 import {createFileChangesView} from './file-changes-view.mjs';
 import {createBrowserView} from './browser-view.mjs';
-import {browserStartUrl,describeBrowserCommand,needsBrowserAgent,needsWorkBrowser,parseBrowserCommands} from './browser-command.mjs';
-import {aboutFolder,codeBlocks,fileProposals,isRemoval,keyFiles,mentionedPaths,nameFromLine,parseFileCommand,relativeInstruction,relativePath,writtenPaths} from './file-proposals.mjs';
+import {codeBlocks,fileProposals,isRemoval,mentionedPaths,nameFromLine,relativeInstruction,relativePath,writtenPaths} from './file-proposals.mjs';
 import {targetBrief,workRequest} from './work-command.mjs';
 
 const labels = { project: "프로젝트", employee: "직원", business: "업무" };
@@ -185,7 +184,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   let pickerSelection = new Set();
   let titleSessionId = null, savingTitle = false;
   let deletingSession = false;
-  let pendingTurn = null, nextCursor = null, pageVersion = 0, loadingPage = false, readingImages = false;
+  let nextCursor = null, pageVersion = 0, loadingPage = false, readingImages = false;
   let liveView = null;
   let elapsedTimer = null;
   const drafts = new Map();
@@ -197,7 +196,6 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   let workTurns = [];
   const liveTurn = () => current?.turns.find(turn => turn.status === "RUNNING");
   // A browser task started from the prompt, still running in this session.
-  const runningAgent = () => monitoringTurns.find(turn => turn.agent && turn.status === "RUNNING" && turn.sessionId === (current?.id ?? null));
   const scopeKey = value => value ? value.type + ":" + value.id : "";
   function rememberDraft() {
     if (!current) return;
@@ -421,13 +419,6 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   async function stopCurrent() {
     const turn = liveTurn();
     if (turn) { await call("cancel", { sessionId: current.id, turnId: turn.id }); return; }
-    const browsing = runningAgent();
-    if (browsing) {
-      if (!browsing.agent.id || browsing.agent.stopping) return;
-      browsing.agent.stopping = true;
-      await post("/api/browser-agent/stop", { id: browsing.agent.id }).catch(error => { browsing.agent.stopping = false; msg(status, error.message); });
-      return;
-    }
     const working = runningWork();
     if (!working || working.stopping) return;
     working.stopping = true;
@@ -448,7 +439,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     send.disabled = readingImages || Boolean(current?.archived) || !prompt.value.trim();
     // One button, as in Codex: while an answer is coming it stops it, and once something is typed it sends (the
     // instruction then waits in the queue).
-    const busy = Boolean(liveTurn() || runningWork() || runningAgent());
+    const busy = Boolean(liveTurn() || runningWork());
     send.hidden = busy && !prompt.value.trim();
     cancel.hidden = !busy || !send.hidden;
     cancel.disabled = Boolean(runningWork()?.stopping);
@@ -634,11 +625,6 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     const named = /(?:^|\s)(?:path|file|파일)\s*[=:]\s*("[^"]+"|'[^']+'|\S+)/iu.exec(info);
     const name = named ? relativePath(named[1]) : options.above ? nameFromLine(options.above) : null;
     bar.append(make("span", name ?? (info.split(/\s+/u)[0] || "코드"), "console-code-label"));
-    // A ```browser block from the model is an instruction for the work browser, run with one click.
-    if (/^browser\b/iu.test(info) && options.onSave) {
-      const play = iconButton("right", "브라우저에서 실행", () => void runBrowserText(code.textContent.trim()), "console-code-run");
-      bar.append(play);
-    }
     if (!name && options.onSave && !/^browser\b/iu.test(info)) {
       // Any code can be saved under a name typed here (into the session's work folder).
       const saveAs = iconButton("save", "다른 이름으로 저장", () => {
@@ -1038,7 +1024,6 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   // Per turn: the planned steps (all shown at once) and the text each step produced, kept for this window.
   const workLogs = new Map();
   let qualityMode = null;
-  const workEngine = "codex"; // Codex is the only work engine (설정 › AI API 연동).
   const loadQualityMode = () => get("/api/local-model/profile").then(profile => { qualityMode = profile?.quality ?? null; }, () => {});
   void loadQualityMode();
   function plannedSteps(mode) {
@@ -1147,9 +1132,6 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
           [make("p", step.state === "current" ? "내용을 기다리는 중입니다." : "이 단계는 내부 점검용이라 화면에 내용을 보내지 않습니다.", "console-note")] };
     });
   }
-  // This PC's system, so answers give scripts that run here (PowerShell on Windows).
-  const clientOs = /Win/iu.test(window.navigator.userAgentData?.platform ?? window.navigator.platform ?? "") ? "Windows"
-    : /Mac/iu.test(window.navigator.userAgentData?.platform ?? window.navigator.platform ?? "") ? "macOS" : "Linux";
   // The files an answer gives to save: blocks with path=…, or the one file the request named.
   function turnProposals(turn) {
     let proposals = fileProposals(turn.output);
@@ -1357,49 +1339,6 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   // The work between independent reviews forms one round; rounds fold, labelled by their review's outcome, and the
   // round in progress stays open, so a long goal reads as its repeat sections instead of one long list.
   const reviewLabel = /^(?:목표 검토|변경 검토|목표 달성 확인|목표 검토 한도|작업 검토|작업 완료 확인|작업 검토 한도)/u;
-  function workItems(run, extra = [], openSteps) {
-    const steps = workSteps(run);
-    if (!(run.steps ?? []).some(step => reviewLabel.test(step.label ?? ""))) return [...steps, ...extra];
-    const rounds = [];
-    let current = [];
-    (run.steps ?? []).forEach((step, index) => {
-      current.push(steps[index]);
-      if (reviewLabel.test(step.label ?? "")) { rounds.push({ items: current, review: step }); current = []; }
-    });
-    const running = run.status === "RUNNING" || !run.status;
-    if (current.length || (running && extra.length)) rounds.push({ items: [...current, ...extra], review: null });
-    return rounds.map((round, index) => {
-      const key = "round-" + index;
-      const last = index === rounds.length - 1;
-      if (last && running && openSteps && !openSteps.has(key + "-seen")) { openSteps.add(key); openSteps.add(key + "-seen"); }
-      const passed = round.review && /달성 확인|검토 통과/u.test(round.review.label);
-      const note = round.review?.output ? " · " + String(round.review.output).split("\n")[0].slice(0, 70) : "";
-      return { key, state: !round.review ? (last && running ? "current" : "done") : passed ? "done" : "failed",
-        label: round.review ? round.review.label + (passed ? "" : note) : last && running ? "진행 중" : "마무리",
-        body: [stepListView(round.items, openSteps ?? new Set())] };
-    });
-  }
-  // Like Codex's chat: what the agent says it found and will do next is a plain line of the conversation, and the
-  // actions it took sit under it as compact rows (펼치면 출력).
-  function workSteps(run) {
-    const active = activeStep(run);
-    let said = "";
-    return (run.steps ?? []).flatMap((step, index) => {
-      const thought = String(step.thought ?? "").trim();
-      const say = thought && thought !== said && !["done", "ask"].includes(step.action) ? [{ key: "t" + index, state: "say", label: thought }] : [];
-      if (thought) said = thought;
-      // A line Codex said by itself (no action under it).
-      if (step.action === "say") return say;
-      const row = step === active
-        // It shimmers like the title and shows what it prints as it runs (a script also shows itself).
-        ? { key: "w" + index, state: "current", label: stepLabel(step) + (run.phase === "APPROVAL" ? " · 승인 대기" : ""),
-            body: run.swarm?.length ? [swarmGrid(run.swarm)] : run.live ? [make("pre", liveText(run.live))] : null }
-        : { key: "w" + index, state: step.ok === false ? "failed" : "done",
-            label: stepLabel(step) + (step.seconds >= 2 ? " · " + step.seconds + "초" : ""),
-            body: step.output ? [make("pre", step.output)] : null };
-      return [...say, row];
-    });
-  }
   // While the model writes its next action, the readable part of the JSON (the report, the file, the command or
   // the reason) is shown instead of the raw JSON; command and test output is shown as it is.
   function liveText(text) {
@@ -1903,7 +1842,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     void startNextGoal(sessionId);
   }
   const runningWork = () => workTurns.find(turn => turn.sessionId === (current?.id ?? null) && turn.work.status === "RUNNING");
-  async function runWorkAgent(requested, work, marker) {
+  async function runWorkAgent(requested, work, marker, along = {}) {
     if (!work.goal) { msg(status, work.mode === "goal" ? "달성할 목표를 입력하세요. 예: /목표 로그인 E2E 테스트가 모두 통과하게 만들기" : "할 일을 입력하세요."); return; }
     if (!current && !(await createSession(requested.trim().replace(/\s+/gu, " ").slice(0, 60), marker))) return;
     if (!sessionFolder) {
@@ -1923,12 +1862,12 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       return;
     }
     msg(status, "");
-    await startWork(sessionId, requested, work, workContext());
+    await startWork(sessionId, requested, work, workContext(), along);
   }
-  async function startWork(sessionId, requested, work, context) {
+  async function startWork(sessionId, requested, work, context, along = {}) {
     // The request shows in the conversation at once; routing it to its 업무 (a model call that can take a while)
     // and starting the run happen under it.
-    const turn = { sessionId, request: requested, attachments: [], status: "RUNNING", monitoring: true, started: Date.now(), seenRunning: true,
+    const turn = { sessionId, request: requested, attachments: [...(along.attachments ?? []), ...(along.images ?? [])].map(item => item.name), status: "RUNNING", monitoring: true, started: Date.now(), seenRunning: true,
       work: { id: null, mode: work.mode, goal: work.goal, status: "RUNNING", phase: "READING", steps: [], plan: [], changes: [], started: Date.now() } };
     workTurns.push(turn);
     if (current?.id === sessionId) { drawTranscript(true); drawControls(); }
@@ -1943,7 +1882,9 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       const estimate = work.mode === "goal" || (work.mode === "task" && (level ?? 23) > 20);
       const { id } = await post("/api/work-agent/start", { sessionId, goal: work.goal, mode: work.mode, context, ...(level ? { level } : {}), ...(routed ? { route: routed } : {}),
         ...(work.minutes ? { minutes: work.minutes } : {}), ...(estimate ? { estimate: true } : {}),
-        ...(work.script ? { script: work.script, language: work.language } : {}) });
+        ...(work.script ? { script: work.script, language: work.language } : {}),
+        ...(along.attachments?.length ? { attachments: along.attachments } : {}), ...(along.images?.length ? { images: along.images } : {}),
+        ...(along.skills?.length ? { skills: along.skills } : {}) });
       Object.assign(turn.work, { id, ...(level ? { level } : {}), ...(routed ? { route: routed } : {}), ...(work.minutes ? { budget: work.minutes } : {}) });
       // 중지 pressed while it was starting.
       if (turn.stopping) void post("/api/work-agent/stop", { id }).catch(() => {});
@@ -1954,67 +1895,6 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     }
     if (current?.id === sessionId) drawTranscript(true);
     void followWork(turn);
-  }
-  // Each site in turn, each in its own browser when there are several; every page is captured.
-  async function runBrowsing(requested, commands, marker = sequence) {
-    const outputs = [], captures = [];
-    for (const command of commands) {
-      try {
-        const opened = await browserView.open(command.url);
-        outputs.push(describeBrowserCommand(command, opened.endpoint));
-        if (opened.capture) captures.push(opened.capture);
-      } catch (error) { outputs.push(command.site + "에서 열지 못했습니다: " + error.message + (command.url ? "\n" + command.url : "")); }
-      if (disposed || marker !== sequence) return;
-    }
-    monitoringTurns = [...monitoringTurns, {sessionId:current?.id ?? null, request:requested, output:outputs.join("\n\n"), captures,
-      attachments:[], status:"COMPLETED", monitoring:true, started:Date.now()}].slice(-8);
-    msg(status, "");
-    drawTranscript(true);
-  }
-  // A ```browser block from an answer: an open/search instruction, or a browser task for the agent.
-  async function runBrowserText(text) {
-    if (submitting) return;
-    // A bare address is opened (in the browser of its site).
-    let address = null;
-    if (/^https?:\/\/\S+$/iu.test(text)) { try { address = new URL(text); } catch {} }
-    const commands = address ? [{ url: address.href, site: address.hostname }] : parseBrowserCommands(text);
-    if (commands) await runBrowsing(text, commands);
-    else if (text) await runBrowserAgent(text, sequence);
-  }
-  async function runBrowserAgent(requested, marker) {
-    const turn = { sessionId: current?.id ?? null, request: requested, attachments: [], status: "RUNNING", monitoring: true,
-      started: Date.now(), agent: { phase: null, steps: [], open: false } };
-    monitoringTurns = [...monitoringTurns, turn].slice(-8);
-    if (prompt.value === requested) prompt.value = "";
-    msg(status, "");
-    sizePrompt();
-    drawTranscript(true);
-    try {
-      // A task on the page in view stays in the selected browser; one on a site without a known address starts in an
-      // empty browser, so a browser showing another site is not taken over.
-      const start = browserStartUrl(requested);
-      const here = /(?:이|현재|지금|열린|보이는)\s*(?:페이지|화면|사이트|탭|브라우저)|여기서/u.test(requested);
-      const opened = await browserView.open(start, { fresh: !start && !here });
-      const { id } = await post("/api/browser-agent/start", { browserId: opened.browserId, goal: requested });
-      turn.agent.id = id;
-      for (;;) {
-        await new Promise(resolve => window.setTimeout(resolve, 800));
-        if (disposed) return;
-        const state = await post("/api/browser-agent/status", { id });
-        Object.assign(turn.agent, state, { openSteps: turn.agent.openSteps, stopping: turn.agent.stopping });
-        if (state.status !== "RUNNING") break;
-        drawTranscript();
-      }
-      const state = turn.agent;
-      const verdict = state.status === "FAILED" ? "❌ 진행 실패" : state.status === "STOPPED" ? "■ 중지했습니다" :
-        state.result === "pass" ? "✅ 통과" : state.result === "fail" ? "❌ 실패" : "ℹ️ 완료";
-      turn.output = verdict + "\n\n" + ((state.status === "FAILED" ? state.error : state.summary) || "");
-      turn.capture = state.capture;
-    } catch (error) {
-      turn.output = "브라우저 작업을 시작하지 못했습니다: " + error.message;
-    }
-    turn.status = "COMPLETED";
-    if (!disposed) drawTranscript(true);
   }
   function updateLiveView(progress, retryAt) {
     if (!liveView) return;
@@ -2047,19 +1927,6 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       liveView.steps.replaceChildren(stepListView(modelSteps(liveView.id), log.openSteps));
     }
     if (keepBottom) transcript.scrollTop = transcript.scrollHeight;
-  }
-  function observeProgress(sessionId, turnId, observe) {
-    let timer, stopped = false;
-    async function read() {
-      if (stopped || disposed) return;
-      try {
-        const state = await call("turn-progress", { sessionId, turnId });
-        if (!stopped && !disposed && state.progress) observe(state.progress);
-      } catch { /* The main operation still returns the authoritative outcome. */ }
-      if (!stopped && !disposed) timer = window.setTimeout(read, 150);
-    }
-    timer = window.setTimeout(read, 120);
-    return () => { stopped = true; window.clearTimeout(timer); };
   }
 
   function stopPoll() { window.clearTimeout(poll); poll = null; }
@@ -2121,7 +1988,6 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     images = draft?.images ?? [];
     skillIds = draft?.skills ?? [];
     sizePrompt();
-    pendingTurn = null;
     msg(status, "");
     drawSessions(); drawTranscript(true); drawControls(); pollSession();
     void fileChanges.setSession(id);
@@ -2138,7 +2004,6 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     attachments = [];
     images = [];
     skillIds = [];
-    pendingTurn = null;
     prompt.value = "";
     sizePrompt();
     msg(status, "");
@@ -2398,7 +2263,6 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   const folderButton = button("", () => void chooseFolder(), "console-folder-control");
   folderButton.append(svgIcon("folder"), make("span", "", "console-folder-name"));
   // Work on the folder goes to the agent by itself; "/목표 …" registers a goal, "/대화 …" asks for a written answer.
-  let forceChat = false;
   prompt.placeholder = "무엇을 도와드릴까요? 목표는 /목표 … 로 등록합니다";
   // The model for the next messages: the connected server's models (read when the API connection is saved).
   const modelPicker = make("select", "", "console-model-picker");
@@ -2498,7 +2362,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   function submitWith(item, { chat = false } = {}) {
     const draft = { text: prompt.value, attachments, images, skillIds };
     prompt.value = item.text; attachments = item.attachments; images = item.images; skillIds = item.skillIds;
-    draining = true; pathsResolved = true; forceChat = chat;
+    draining = true; pathsResolved = true;
     updateSend();
     try { composer.requestSubmit(); }
     finally {
@@ -2527,7 +2391,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   });
   prompt.addEventListener("keydown", event => {
     if (event.isComposing || event.keyCode === 229) return;
-    if (event.key === "Escape" && !completion && (liveTurn() || runningWork() || runningAgent())) {
+    if (event.key === "Escape" && !completion && (liveTurn() || runningWork())) {
       event.preventDefault();
       void run(stopCurrent);
       return;
@@ -2596,97 +2460,19 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       return;
     }
     const requested = prompt.value;
-    const sentWith = { attachments, images, skillIds };
-    const hasIntegration = hasIntegrationReference(requested);
-    const monitoring = !hasIntegration && isMonitoringCommand(requested);
-    const plain = !hasIntegration && !monitoring && !attachments.length && !images.length && !skillIds.length;
-    // One or more open/search instructions ("네이버는 test1, 다음은 test2 검색해줘").
-    const browsing = plain && parseBrowserCommands(requested);
-    // Browser tasks and tests: the model drives the work browser one action at a time (browser-agent.mjs).
-    const fileCommand = plain && !browsing && parseFileCommand(requested);
-    // Work on the folder (implement, fix, run, test, E2E) and goals go to the work agent (work-agent.mjs).
-    let work = !hasIntegration && !monitoring && !browsing && !fileCommand && !forceChat
-      ? workRequest(requested, Boolean(sessionFolder)) : { mode: "chat" };
-    // With the Codex engine, as in the Codex app, every message goes to Codex (the session's thread; a folder is asked
-    // for when none is chosen); only "/대화 …" asks for a written answer of the app's own.
-    if (workEngine === "codex" && !forceChat && work.mode === "chat" && (work.text === undefined || work.text === requested) &&
-      !hasIntegration && !monitoring && !browsing && !fileCommand && !attachments.length && !images.length && !skillIds.length)
-      work = { mode: "task", goal: requested.trim() };
-    forceChat = false;
-    const working = work.mode === "task" || work.mode === "goal" || work.mode === "estimate";
-    // "/대화 …": the same instruction without the prefix, as a written answer.
-    // Submitted again after this event: a form ignores a submit requested while its own submit event runs.
-    if (work.mode === "chat" && work.text !== undefined && work.text !== requested) {
-      const again = { text: work.text, attachments, images, skillIds };
-      window.setTimeout(() => submitWith(again, { chat: true }));
-      return;
-    }
-    const agentTask = plain && !browsing && !fileCommand && !working && needsBrowserAgent(requested);
-    if (!browsing && !agentTask && !working) void loadQualityMode();
-    const uploads = [...attachments];
-    const files = uploads.map(file=>file.name);
-    // Files of the work folder the instruction names ("a.txt 수정해줘") go along, so the model edits their
-    // current content.
-    const mentionedFiles = plain && !browsing && !fileCommand && !agentTask && !working
-      ? mentionedPaths(requested).filter(name => !uploads.some(file => file.name === name)) : [];
-    const imageUploads = images.map(({name,mime,base64}) => ({ name, mime, base64 }));
-    const skills = [...skillIds];
-    if (!monitoring && (skills.length || files.some(file => file.includes("/"))) && getSnapshot().commandConsoleReferences !== true) {
-      msg(status, "선택한 스킬과 하위 폴더 파일을 보내려면 대시보드를 재시작한 뒤 새로고침하세요.");
-      return;
-    }
-    const revision = getSnapshot().revision;
-    if (!monitoring && imageUploads.length && getSnapshot().commandConsoleImages !== true) {
-      msg(status, "이미지를 보내려면 SNC 서버를 업데이트하세요.");
-      return;
-    }
+    // Every instruction goes to Codex (the session's thread), with what is attached to it (files, images, skills;
+    // "/대화 …" too). Only "/모니터링 …" is answered by the app itself: a lookup of the monitoring sources.
+    const monitoring = isMonitoringCommand(requested);
+    let work = monitoring ? null : workRequest(requested, Boolean(sessionFolder));
+    if (work && !["task", "goal", "estimate", "script"].includes(work.mode)) work = { mode: "task", goal: String(work.text ?? requested).trim() };
+    const along = { attachments: attachments.map(({ name, text }) => ({ name, text })),
+      images: images.map(({ name, mime, base64 }) => ({ name, mime, base64 })), skills: [...skillIds] };
     const marker = sequence;
     submitting = true;
     drawControls(); drawSessions();
     status.classList.add("console-waiting");
-    msg(status, hasIntegration ? "등록된 연결을 호출하는 중" : monitoring ? "모니터링 조회 중" :
-      browsing ? browsing.map(item => item.site).join("·") + (browsing.some(item => item.query) ? "에서 검색하는 중" : " 여는 중") :
-      agentTask ? "브라우저 작업을 시작하는 중" : working ? (work.mode === "goal" ? "목표 작업을 시작하는 중" : work.mode === "estimate" ? "예상 시간을 계산하는 중" : "에이전트 작업을 시작하는 중") : "요청을 준비하는 중");
+    msg(status, monitoring ? "모니터링 조회 중" : work.mode === "goal" ? "목표 작업을 시작하는 중" : "Codex에 보내는 중");
     void run(async () => {
-      if (working || (plain && !browsing && !fileCommand && runningWork())) {
-        const going = work.mode === "goal" ? null : runningWork();
-        if (going) {
-          // The agent is working in this session: the message joins its work from the next step. A run that has
-          // ended meanwhile (or was lost to a restart) no longer takes notes: the message is then sent on its own.
-          const delivered = await post("/api/work-agent/note", { id: going.work.id, text: work.goal ?? work.text ?? requested })
-            .then(() => true, () => { Object.assign(going.work, { status: "STOPPED" }); going.status = "STOPPED"; return false; });
-          if (delivered) {
-            if (prompt.value === requested) prompt.value = "";
-            msg(status, "작업 중인 에이전트에게 전달했습니다.");
-            sizePrompt();
-            return;
-          }
-        }
-        if (working) { await runWorkAgent(requested, work, marker); return; }
-      }
-      if (fileCommand) {
-        // "a.txt 삭제해줘", "파일 추가 a.txt: …": done right away in the work folder (asking for it first if none).
-        const key = window.crypto.randomUUID();
-        monitoringTurns = [...monitoringTurns, { sessionId: current?.id ?? null, request: requested, attachments: [], status: "COMPLETED",
-          monitoring: true, started: Date.now(), key, files: [fileCommand] }].slice(-8);
-        if (prompt.value === requested) prompt.value = "";
-        msg(status, "");
-        sizePrompt();
-        drawTranscript(true);
-        await applyProposals(key, [fileCommand]);
-        return;
-      }
-      if (agentTask) {
-        // Followed in the background, so other sessions can be used meanwhile.
-        void runBrowserAgent(requested, marker);
-        return;
-      }
-      if (browsing) {
-        if (prompt.value === requested) prompt.value = "";
-        sizePrompt();
-        await runBrowsing(requested, browsing, marker);
-        return;
-      }
       if (monitoring) {
         const output = await runMonitoringCommand(requested, {get,post});
         if (disposed || marker !== sequence) return;
@@ -2698,66 +2484,21 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
         drawTranscript(true);
         return;
       }
-      // E2E and browser test instructions open the work browser so the test run connects to it.
-      if (needsWorkBrowser(requested)) void browserView.ensure().catch(() => {});
-      const sentAlong = [];
-      for (const name of mentionedFiles) {
-        if (uploads.length >= 4) break;
-        const file = await post("/api/local-changes/read", { id: current?.id ?? null, name }).catch(() => null);
-        if (!file?.exists || new TextEncoder().encode(file.content).length > 24000) continue;
-        uploads.push({ name, text: file.content });
-        files.push(name);
-        sentAlong.push(name);
-      }
-      // The session's work folder goes along with every answer: its path and file list, and for a question about the
-      // folder itself its main files, so the answer is about the folder the user chose.
-      let folderContext = null;
-      if (sessionFolder && plain) {
-        const view = await post("/api/local-changes/overview", { id: current?.id ?? null }).catch(() => null);
-        if (view?.folder) {
-          folderContext = { path: view.folder, files: view.files, total: view.total };
-          if (!sentAlong.length && aboutFolder(requested)) for (const name of keyFiles(view.files)) {
-            if (uploads.length >= 4) break;
-            const file = await post("/api/local-changes/read", { id: current?.id ?? null, name }).catch(() => null);
-            if (!file?.exists || new TextEncoder().encode(file.content).length > 24000) continue;
-            uploads.push({ name, text: file.content });
-            files.push(name);
-            sentAlong.push(name);
-          }
+      const going = work.mode === "goal" ? null : runningWork();
+      if (going && !along.attachments.length && !along.images.length && !along.skills.length) {
+        // Codex is working in this session: the message is its next turn in the same thread. A run that has ended
+        // meanwhile (or was lost to a restart) no longer takes notes: the message is then sent on its own.
+        const delivered = await post("/api/work-agent/note", { id: going.work.id, text: work.goal ?? requested })
+          .then(() => true, () => { Object.assign(going.work, { status: "STOPPED" }); going.status = "STOPPED"; return false; });
+        if (delivered) {
+          if (prompt.value === requested) prompt.value = "";
+          msg(status, "작업 중인 Codex에게 전달했습니다.");
+          sizePrompt();
+          return;
         }
       }
-      if (sentAlong.length) msg(status, "작업 폴더의 " + sentAlong.join(", ") + " 내용을 함께 보냅니다.");
-      if (!current && !(await createSession(requested.trim().replace(/\s+/gu, " ").slice(0, 60), marker))) return;
-      const id = current.id;
-      const fingerprint = JSON.stringify([id, requested, uploads, skills, imageUploads]);
-      if (pendingTurn?.fingerprint !== fingerprint) pendingTurn = { fingerprint, id: window.crypto.randomUUID() };
-      const turnId = pendingTurn.id;
-      const stop = observeProgress(id, turnId, progress => {
-        if (marker === sequence && progress.phase === "READING_FILES") msg(status, activityLabels.READING_FILES);
-      });
-      let sent;
-      try { sent = await call("send", { sessionId: id, turnId, prompt: requested, files, uploads, skills, expectedRevision: revision,
-        ...(folderContext ? { folder: folderContext } : {}), os: clientOs,
-        ...(imageUploads.length ? { images: imageUploads } : {}) }); }
-      finally { stop(); }
-      if (disposed || marker !== sequence || current?.id !== id) return;
-      if (attachments === sentWith.attachments) attachments = [];
-      if (images === sentWith.images) images = [];
-      if (!draining) drafts.delete(id);
-      if (skillIds === sentWith.skillIds) skillIds = [];
-      pendingTurn = null;
-      // The instruction now shows in the transcript; the box is cleared unless the reader already typed more.
-      if (prompt.value === requested) prompt.value = "";
-      if (!current.turns.some(turn => turn.id === turnId)) {
-        current.turns.push({ id: turnId, request: requested, attachments: files, skills, images: imageUploads.map(({name}) => ({name})), source_files: sent.source_files,
-          route: sent.route, status: "RUNNING", started: Date.now() });
-      }
-      msg(status, "");
-      sizePrompt();
-      drawTranscript(true);
-      drawControls();
-      pollSession();
-      await loadSessions({ reset: true });
+      attachments = []; images = []; skillIds = [];
+      await runWorkAgent(requested, work, marker, along);
     }).finally(() => {
       status.classList.remove("console-waiting");
       submitting = false;

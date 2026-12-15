@@ -25,8 +25,8 @@ cleanup() {
 trap cleanup EXIT
 app="$stage/app"
 mkdir -p -- "$app"
-cp -r -- "$client/package.json" "$client/desktop.mjs" "$client/client-records.mjs" "$client/command-history.mjs" "$client/model-provider.mjs" "$client/integrations.mjs" "$client/integration-discovery.mjs" "$client/agent-browser.mjs" "$client/browser-endpoint.mjs" "$client/browser-agent.mjs" "$client/work-agent.mjs" "$client/e2e-modules" "$client/work-browser" "$client/agent-browser-pointer.mjs" "$client/playwright-fixture.mjs" "$client/file-changes.mjs" "$client/pdf-report.mjs" "$client/local-search.mjs" "$client/search-index.mjs" "$client/synonyms.json" "$client/semantic.mjs" \
-  "$client/project-maps.mjs" "$client/project_map_scan.py" "$client/codex-engine.mjs" "$client/codex-instructions.md" "$client/patch-text.mjs" "$client/background.mjs" "$client/code-reuse.mjs" "$client/mouse-swarm.mjs" "$client/web" "$client/knowledge" "$app/"
+cp -r -- "$client/package.json" "$client/desktop.mjs" "$client/client-records.mjs" "$client/command-history.mjs" "$client/model-provider.mjs" "$client/integrations.mjs" "$client/integration-discovery.mjs" "$client/agent-browser.mjs" "$client/browser-endpoint.mjs" "$client/work-agent.mjs" "$client/e2e-modules" "$client/work-browser" "$client/agent-browser-pointer.mjs" "$client/playwright-fixture.mjs" "$client/file-changes.mjs" "$client/pdf-report.mjs" "$client/local-search.mjs" "$client/search-index.mjs" "$client/synonyms.json" "$client/semantic.mjs" \
+  "$client/project-maps.mjs" "$client/project_map_scan.py" "$client/codex-engine.mjs" "$client/codex-instructions.md" "$client/patch-text.mjs" "$client/background.mjs" "$client/mouse-swarm.mjs" "$client/web" "$client/knowledge" "$app/"
 # Playwright Test comes with the app (common required tool): E2E runs in the work browser, nothing is downloaded.
 for module in @playwright/test playwright playwright-core; do
   [[ -f "$client/node_modules/$module/package.json" ]] || { printf 'Missing node_modules/%s: run npm ci first.\n' "$module" >&2; exit 1; }

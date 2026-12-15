@@ -1,39 +1,53 @@
 # skills — 이번 반영
 
-브라우저 작업을 앱 안 작업 브라우저에서만 실행하고, 멀티 커서 화면에 커서를 표시하고, 모델 선택 위치를 고정합니다.
+명령 프롬프트의 모든 요청을 Codex로 처리하고, SNC 엔진(앱 채팅 엔진·SNC 브라우저 에이전트·SNC 작업 루프·연결 플래너)을 삭제합니다.
 
-원본 커밋: snc-skills-client ee32aa4..bbce3b1 · snc-skills-server 52d3c59(변경 없음, offline 포함) · ai-data-bank 06c4b4a(변경 없음)
+원본 커밋: snc-skills-client bbce3b1..541f4f6 · snc-skills-server 52d3c59(변경 없음, offline 포함) · ai-data-bank 06c4b4a(변경 없음)
 
-이 저장소에는 이번에 바뀐 파일과 `snc-skills-server/offline/` 전체만 있습니다. 직전 반영(d5ab5df, 전체 묶음)을 적용한 폴더 위에 같은 경로로 덮어쓰세요. 이번에 지워진 파일은 없습니다.
+이 저장소에는 이번에 바뀐 파일과 `snc-skills-server/offline/` 전체만 있습니다. 직전 반영까지 적용한 폴더 위에 같은 경로로 덮어쓰고, **아래 "지울 파일"을 직접 지우세요**.
 
 ## 바뀐 것
 
-- **모델 선택 위치 고정** (`web/console.css`): 작업 중 ■ 중지 버튼이 나타나도, 대기열이 떠도 모델 선택이 같은 자리에 있습니다.
-- **멀티 커서 화면에 커서 표시** (`mouse-swarm.mjs`, `agent-browser.mjs`, `web/console-view.mjs`, `web/console.css`): 에이전트별 화면 위에 그 에이전트의 커서(색·이름)를 마지막으로 조작한 자리에 크게 그립니다.
-- **앱 내장 브라우저에서도 멀티 커서** (`agent-browser.mjs`, `work-browser/main.cjs`): Chrome·Edge를 쓸 수 없는 PC에서 쓰는 앱 내장 브라우저에서도 에이전트마다 숨은 페이지가 열리고 닫힙니다. 전에는 탭이 열리지 않았습니다.
-- **브라우저 작업은 앱 안에서만** (`work-agent.mjs`, `e2e-modules/*`)
-  - 시스템 브라우저를 여는 명령(`start`, `xdg-open`, `open`, `explorer`, `Start-Process`, `python -m webbrowser`, `chrome`/`msedge` 실행)은 실행하지 않고, 주소는 작업 브라우저에서 엽니다. Playwright `codegen`·`--ui`·`--debug`도 막습니다.
-  - 프로젝트의 Playwright(Node ESM·CommonJS, Python 동기·비동기)가 브라우저를 띄우려 하면 작업 브라우저에 연결됩니다. 작업 브라우저가 없으면 다른 브라우저를 띄우지 않고 실패합니다.
-  - Codex·작업 에이전트에게 앱 밖 브라우저, Selenium, Puppeteer를 쓰지 않도록 지시합니다.
-- **설치판 포장 목록 보완** (`package.json`, `packaging/build.sh`, `packaging/deb_from_zip.py`): 빠져 있던 `mouse-swarm.mjs`, `codex-engine.mjs`, `codex-instructions.md`, `patch-text.mjs`, `background.mjs`, `code-reuse.mjs`를 넣었습니다.
-- 테스트: `test/work-browser-only.test.mjs`, `test/packaging-files.test.mjs` 추가, `test/mouse-swarm.test.mjs` 보완. 클라이언트 테스트 190개 통과.
+- **모든 요청이 Codex로**(`web/console-view.mjs`, `work-agent.mjs`): `/모니터링 …`을 뺀 모든 메시지가 세션의 Codex 대화로 갑니다.
+  - `@연결`(Nexus·MCP·API), 첨부 파일·이미지·스킬, `/대화`, 파일 명령, 브라우저 지시가 모두 포함됩니다.
+  - 첨부 파일·이미지는 작업 동안 저장해 Codex에 경로를 알리고, 이미지는 `--image`로 함께 보냅니다.
+- **연결 호출을 Codex가 직접**(`integrations.mjs`, `integration-discovery.mjs`): 자동 연결(Nexus·OpenAPI·Elasticsearch·MCP)은 Codex가 먼저 작업 목록을 받은 뒤, 고른 작업과 인자로 호출합니다. 앱 모델이 대신 정하던 SNC 플래너는 없앴습니다.
+- **브라우저를 Codex가 직접**(`work-agent.mjs`, `mouse-swarm.mjs`):
+  - Codex가 `browser_open`·`browser_read`·`browser_act`로 작업 브라우저를 조작합니다.
+  - 멀티 커서는 에이전트마다 자기 탭의 브라우저 도구만 가진 별도 Codex 실행입니다.
+- **SNC 엔진 삭제**:
+  - SNC 작업 루프·검토·성공 기준·예상 시간 모델 호출을 지웠습니다. Codex를 실행할 수 없으면 다른 엔진으로 넘어가지 않고 이유와 함께 실패합니다.
+  - 앱 모델 채팅과 업무 판별 질문(`client-records.mjs`)을 지웠습니다. 업무 판별은 서버 규칙만 씁니다.
+  - `model-provider.mjs`의 send·step·agent·review·route·plan을 지웠습니다.
+- 테스트: 지운 기능의 테스트는 삭제하고, E2E·로컬 서버·명령 승인·연결·멀티 커서 테스트는 Codex 경로로 옮겼습니다. 클라이언트 테스트 136개가 통과합니다.
+
+## 지울 파일 (이번에 삭제됨)
+
+`snc-skills-client` 안에서 다음 파일을 지우세요.
+
+- browser-agent.mjs
+- code-reuse.mjs
+- web/browser-command.mjs
+- test/browser-command.test.mjs
+- test/client-quality-steps.test.mjs
+- test/code-reuse.test.mjs
+- test/stale-running-turn.test.mjs
 
 ## 파일
 
-snc-skills-client (17개)
-- README.md, agent-browser.mjs, mouse-swarm.mjs, package.json, work-agent.mjs, work-browser/main.cjs
-- e2e-modules/register.mjs, e2e-modules/resolve-hooks.mjs, e2e-modules/work-browser-only.cjs (새 파일), e2e-modules/python/sitecustomize.py (새 파일)
-- web/console-view.mjs, web/console.css
+snc-skills-client (21개)
+- README.md, client-records.mjs, desktop.mjs, integration-discovery.mjs, integrations.mjs, model-provider.mjs, mouse-swarm.mjs, package.json, work-agent.mjs
+- web/console-view.mjs, web/loading.mjs
 - packaging/build.sh, packaging/deb_from_zip.py
-- test/mouse-swarm.test.mjs, test/packaging-files.test.mjs (새 파일), test/work-browser-only.test.mjs (새 파일)
+- test/agent-browser-e2e.test.mjs, test/client-route.test.mjs, test/codex-engine.test.mjs, test/integrations.test.mjs, test/model-provider.test.mjs, test/mouse-swarm.test.mjs, test/project-map-agent.test.mjs, test/work-agent.test.mjs
 
 snc-skills-server
-- offline/ 전체 (런타임·검색 묶음 조각, parts.txt). 52d3c59와 같습니다.
+- offline/ 전체(런타임·검색 묶음 조각, parts.txt). 52d3c59와 같습니다.
 
 ## 적용 방법
 
 1. SNC Workspace를 완전히 끕니다.
-2. 위 파일을 같은 경로로 덮어씁니다.
+2. 위 파일을 같은 경로로 덮어쓰고, "지울 파일"을 지웁니다.
 3. `start-with-client.cmd`로 다시 실행합니다.
 
-확인하지 못한 것: Windows에서의 시스템 브라우저 명령 판별과 앱 내장 브라우저 탭 동작은 Linux에서만 확인했습니다.
+확인하지 못한 것: Windows에서는 실행하지 않았습니다(Linux에서 실제 Codex로 Nexus 조회와 멀티 커서를 확인했습니다). 서버의 예전 채팅 엔진(`scripts/local-command-console.mjs`)은 그대로 있지만, 앱은 더 이상 이 엔진을 호출하지 않습니다.

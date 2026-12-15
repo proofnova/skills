@@ -14,9 +14,9 @@ PACKAGING = Path(__file__).resolve().parent
 CLIENT = PACKAGING.parent
 APP_PREFIX = "./opt/snc-workspace-client/resources/app/"
 RUNTIME_PREFIX = "./opt/snc-workspace-client/"
-APP_FILES = ("package.json", "desktop.mjs", "client-records.mjs", "command-history.mjs", "model-provider.mjs", "integrations.mjs", "integration-discovery.mjs", "agent-browser.mjs", "browser-endpoint.mjs", "browser-agent.mjs", "work-agent.mjs", "agent-browser-pointer.mjs", "playwright-fixture.mjs",
+APP_FILES = ("package.json", "desktop.mjs", "client-records.mjs", "command-history.mjs", "model-provider.mjs", "integrations.mjs", "integration-discovery.mjs", "agent-browser.mjs", "browser-endpoint.mjs", "work-agent.mjs", "agent-browser-pointer.mjs", "playwright-fixture.mjs",
              "file-changes.mjs", "project-maps.mjs", "project_map_scan.py", "pdf-report.mjs", "local-search.mjs", "search-index.mjs", "synonyms.json", "semantic.mjs",
-             "codex-engine.mjs", "codex-instructions.md", "patch-text.mjs", "background.mjs", "code-reuse.mjs", "mouse-swarm.mjs")
+             "codex-engine.mjs", "codex-instructions.md", "patch-text.mjs", "background.mjs", "mouse-swarm.mjs")
 # Playwright is a common requirement: E2E runs with the bundled runner in the work browser (no browser download).
 BUNDLED_MODULES = ("@playwright/test", "playwright", "playwright-core")
 # Meaning search: tokenizer and the ONNX runtime (Linux x64 binaries only).
