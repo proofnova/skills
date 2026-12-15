@@ -429,8 +429,10 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       return;
     }
     const working = runningWork();
-    if (!working?.work.id || working.stopping) return;
+    if (!working || working.stopping) return;
     working.stopping = true;
+    // Still starting (the request is being routed): it stops as soon as it has started.
+    if (!working.work.id) { updateSend(); return; }
     updateSend();
     await post("/api/work-agent/stop", { id: working.work.id }).catch(error => { working.stopping = false; msg(status, error.message); });
   }
@@ -442,7 +444,8 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     prompt.style.height = Math.min(prompt.scrollHeight + 2, 192) + "px";
   }
   function updateSend() {
-    send.disabled = submitting || readingImages || Boolean(current?.archived) || !prompt.value.trim();
+    // While a request is being prepared the button still takes the next instruction: it waits in the queue.
+    send.disabled = readingImages || Boolean(current?.archived) || !prompt.value.trim();
     // One button, as in Codex: while an answer is coming it stops it, and once something is typed it sends (the
     // instruction then waits in the queue).
     const busy = Boolean(liveTurn() || runningWork() || runningAgent());
@@ -1390,7 +1393,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       const row = step === active
         // It shimmers like the title and shows what it prints as it runs (a script also shows itself).
         ? { key: "w" + index, state: "current", label: stepLabel(step) + (run.phase === "APPROVAL" ? " · 승인 대기" : ""),
-            body: run.live ? [make("pre", liveText(run.live))] : null }
+            body: run.swarm?.length ? [swarmGrid(run.swarm)] : run.live ? [make("pre", liveText(run.live))] : null }
         : { key: "w" + index, state: step.ok === false ? "failed" : "done",
             label: stepLabel(step) + (step.seconds >= 2 ? " · " + step.seconds + "초" : ""),
             body: step.output ? [make("pre", step.output)] : null };
@@ -1434,6 +1437,33 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     const size = /\((\d+)줄\)/u.exec(first);
     const verb = step.action === "delete" ? "삭제함" : step.action === "write" && !/덮어씀/u.test(first) ? "추가함" : "수정함";
     return verb + " " + target + (counts ? ` (+${counts[2]} −${counts[1]})` : size ? ` (${size[1]}줄)` : "");
+  }
+  // Mouse swarm: each agent's own tab as a live picture, framed in its cursor color, with its latest step.
+  function swarmGrid(agents) {
+    const grid = make("div", "", "console-swarm");
+    grid.setAttribute("aria-label", "멀티 커서 에이전트");
+    const outcome = { pass: "통과", fail: "실패", info: "완료" };
+    for (const agent of agents) {
+      const card = make("figure", "", "console-swarm-agent");
+      card.style.setProperty("--agent", agent.color || "#398cff");
+      card.dataset.status = agent.status;
+      let shot;
+      if (agent.thumb) {
+        shot = document.createElement("img");
+        shot.src = agent.thumb;
+        shot.alt = agent.name + " 화면";
+      } else shot = make("div", "화면을 여는 중…", "console-swarm-wait");
+      const state = agent.status === "RUNNING" ? (agent.phase === "THINKING" ? "생각 중" : agent.phase === "ACTING" ? "조작 중" : "화면 읽는 중")
+        : agent.status === "FAILED" ? "실패" : agent.status === "STOPPED" ? "중지" : agent.status === "STARTING" ? "시작 중"
+        : (outcome[agent.result] ?? "완료") + (agent.result === "pass" ? (agent.verified ? " · 근거 확인" : " · 근거 미확인") : "");
+      const caption = make("figcaption");
+      const head = make("span", "", "console-swarm-head");
+      head.append(make("b", agent.name), make("span", state, "console-swarm-state"));
+      caption.append(head, make("small", agent.error || agent.label || agent.task));
+      card.append(shot, caption);
+      grid.append(card);
+    }
+    return grid;
   }
   function feedRow(key, kind, head, detail, openSet, extra = {}) {
     const row = make("li", "", "console-feed-item");
@@ -1508,7 +1538,13 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       if (step === active) {
         flush();
         const live = run.live ? outputPreview(liveText(run.live), 3).lines : null;
-        list.append(feedRow(key, "run", stepLabel(step), live, openSet, { state: "current", code: step.action === "run", verb: run.phase === "APPROVAL" ? "승인 대기 " : "실행 중 " }));
+        list.append(feedRow(key, "run", stepLabel(step), run.swarm ? null : live, openSet, { state: "current", code: step.action === "run", verb: run.phase === "APPROVAL" ? "승인 대기 " : "실행 중 " }));
+        if (run.swarm?.length) {
+          const item = make("li", "", "console-feed-item");
+          item.dataset.kind = "swarm";
+          item.append(swarmGrid(run.swarm));
+          list.append(item);
+        }
         return;
       }
       if (exploring.has(step.action) && step.ok !== false) {
@@ -1679,7 +1715,9 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     const ended = run.status === "COMPLETED" && ["pass", "info"].includes(run.result ?? "info");
     result.append(responseBody((ended ? "" : workVerdict(run) + "\n\n") + ((run.status === "FAILED" ? run.error : run.summary) || "")));
     const took = Math.round(((run.finished ?? Date.now()) - run.started) / 1000);
-    result.append(make("p", "작업 시간 " + (took >= 60 ? Math.floor(took / 60) + "분 " + took % 60 + "초" : took + "초"), "console-feed-sep"));
+    // Each session is one Codex conversation: say whether this turn continued it or Codex started a new one.
+    const thread = run.codexThread && typeof run.codexContinued === "boolean" ? (run.codexContinued ? " · Codex 대화 이어서" : " · Codex 새 대화") : "";
+    result.append(make("p", "작업 시간 " + (took >= 60 ? Math.floor(took / 60) + "분 " + took % 60 + "초" : took + "초") + thread, "console-feed-sep"));
     if (run.changes?.length) {
       const box = make("section", "", "console-file-plan console-work-changes");
       const head = make("div", "", "console-file-plan-head");
@@ -1797,7 +1835,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     catch (error) { if (current?.id === sessionId) msg(status, "목표를 시작하지 못했습니다: " + error.message); drawGoals(); }
   }
   function workSignature(run) {
-    return JSON.stringify([run.status, run.phase, run.steps?.length, run.live?.length, run.pending?.command, run.plan, run.todo, run.changes?.length, run.estimate?.label,
+    return JSON.stringify([run.status, run.phase, run.steps?.length, run.live?.length, run.swarm?.map(agent => agent.stamp + agent.label + agent.status), run.pending?.command, run.plan, run.todo, run.changes?.length, run.estimate?.label,
       run.budget ? Math.floor((Date.now() - (run.started ?? Date.now())) / 60000) : 0]);
   }
   async function followWork(turn) {
@@ -1878,20 +1916,32 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     await startWork(sessionId, requested, work, workContext());
   }
   async function startWork(sessionId, requested, work, context) {
-    // Without a chosen 업무·직원·프로젝트, the work gets the one its request belongs to (the server's router), with its
-    // stages and completion criteria.
-    const chosen = (current?.id === sessionId ? current?.target : null) ?? (current?.id === sessionId ? scope : null);
-    const routed = work.mode !== "script" && !chosen ? await call("route", { prompt: work.goal }).then(value => value?.target ? { ...value.target, ...(value.routedBy === "MODEL" ? { by: "MODEL" } : {}) } : null).catch(() => null) : null;
-    if (routed) context = [targetBrief(getSnapshot(), routed), context].filter(Boolean).join("\n\n");
-    const level = (work.mode === "task" || work.mode === "estimate") && Number.isInteger(work.level) ? work.level : undefined;
-    // A goal and feature-sized work (level 21 up) start with an estimate of their time; a time budget always does.
-    const estimate = work.mode === "goal" || (work.mode === "task" && (level ?? 23) > 20);
-    const { id } = await post("/api/work-agent/start", { sessionId, goal: work.goal, mode: work.mode, context, ...(level ? { level } : {}), ...(routed ? { route: routed } : {}),
-      ...(work.minutes ? { minutes: work.minutes } : {}), ...(estimate ? { estimate: true } : {}),
-      ...(work.script ? { script: work.script, language: work.language } : {}) });
+    // The request shows in the conversation at once; routing it to its 업무 (a model call that can take a while)
+    // and starting the run happen under it.
     const turn = { sessionId, request: requested, attachments: [], status: "RUNNING", monitoring: true, started: Date.now(), seenRunning: true,
-      work: { id, mode: work.mode, ...(level ? { level } : {}), ...(routed ? { route: routed } : {}), ...(work.minutes ? { budget: work.minutes } : {}), goal: work.goal, status: "RUNNING", phase: "READING", steps: [], plan: [], changes: [], started: Date.now() } };
+      work: { id: null, mode: work.mode, goal: work.goal, status: "RUNNING", phase: "READING", steps: [], plan: [], changes: [], started: Date.now() } };
     workTurns.push(turn);
+    if (current?.id === sessionId) { drawTranscript(true); drawControls(); }
+    try {
+      // Without a chosen 업무·직원·프로젝트, the work gets the one its request belongs to (the server's router), with its
+      // stages and completion criteria.
+      const chosen = (current?.id === sessionId ? current?.target : null) ?? (current?.id === sessionId ? scope : null);
+      const routed = work.mode !== "script" && !chosen ? await call("route", { prompt: work.goal }).then(value => value?.target ? { ...value.target, ...(value.routedBy === "MODEL" ? { by: "MODEL" } : {}) } : null).catch(() => null) : null;
+      if (routed) context = [targetBrief(getSnapshot(), routed), context].filter(Boolean).join("\n\n");
+      const level = (work.mode === "task" || work.mode === "estimate") && Number.isInteger(work.level) ? work.level : undefined;
+      // A goal and feature-sized work (level 21 up) start with an estimate of their time; a time budget always does.
+      const estimate = work.mode === "goal" || (work.mode === "task" && (level ?? 23) > 20);
+      const { id } = await post("/api/work-agent/start", { sessionId, goal: work.goal, mode: work.mode, context, ...(level ? { level } : {}), ...(routed ? { route: routed } : {}),
+        ...(work.minutes ? { minutes: work.minutes } : {}), ...(estimate ? { estimate: true } : {}),
+        ...(work.script ? { script: work.script, language: work.language } : {}) });
+      Object.assign(turn.work, { id, ...(level ? { level } : {}), ...(routed ? { route: routed } : {}), ...(work.minutes ? { budget: work.minutes } : {}) });
+      // 중지 pressed while it was starting.
+      if (turn.stopping) void post("/api/work-agent/stop", { id }).catch(() => {});
+    } catch (error) {
+      workTurns.splice(workTurns.indexOf(turn), 1);
+      if (current?.id === sessionId) { drawTranscript(true); drawControls(); }
+      throw error;
+    }
     if (current?.id === sessionId) drawTranscript(true);
     void followWork(turn);
   }
@@ -2131,6 +2181,12 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       expectedRevision: getSnapshot().revision });
     if (marker !== sequence || disposed) return false;
     current = created;
+    if (queued.has(null)) { queued.set(created.id, [...queued.get(null), ...(queued.get(created.id) ?? [])]); queued.delete(null); }
+    // The new session is listed right away (the list itself is read again in the background).
+    sessions = [created, ...sessions.filter(item => item.id !== created.id)];
+    drawSessions();
+    drawControls();
+    void loadSessions({ reset: true });
     await fileChanges.setSession(created.id,true);
     return marker === sequence && !disposed;
   }
@@ -2382,7 +2438,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   // Instructions sent while an answer was coming, per session, in order (Codex's queued messages). Each can be
   // taken back into the box to edit, or dropped; the next one goes by itself when the answer ends.
   function drawQueue() {
-    const list = queued.get(current?.id) ?? [];
+    const list = queued.get(current?.id ?? null) ?? [];
     queueView.hidden = !list.length;
     queueView.replaceChildren(...list.map((item, index) => {
       const row = make("li", "", "console-queue-item");
@@ -2392,7 +2448,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
         // 바로 보내기: the answer in progress stops and this instruction goes first (Codex's "send now").
         iconButton("send", "바로 보내기", () => {
           const going = runningWork();
-          if (going) {
+          if (going?.work.id) {
             // The work in progress takes it as its next turn (Codex: the same thread).
             queued.set(current.id, list.filter(other => other !== item));
             void run(async () => {
@@ -2416,7 +2472,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
           skillIds = [...new Set([...skillIds, ...item.skillIds])];
           sizePrompt(); drawControls(); prompt.focus();
         }, "console-queue-action"),
-        iconButton("close", "삭제", () => { queued.set(current.id, list.filter(other => other !== item)); drawControls(); }, "console-queue-action"));
+        iconButton("close", "삭제", () => { queued.set(current?.id ?? null, list.filter(other => other !== item)); drawControls(); }, "console-queue-action"));
       return row;
     }));
   }
@@ -2494,15 +2550,17 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   composer.addEventListener("submit", event => {
     event.preventDefault();
     if (send.disabled) return;
-    if ((liveTurn() || runningWork()) && current && !draining) {
+    if ((submitting || liveTurn() || runningWork()) && !draining) {
       // An answer or a work run is still going: the instruction (with what is attached to it) waits and goes when it
       // ends, as Codex queues messages; 바로 보내기 sends it at once.
-      const list = queued.get(current.id) ?? [];
+      // A new session may still be being created: its instructions wait under no id and move to it once it exists.
+      const key = current?.id ?? null;
+      const list = queued.get(key) ?? [];
       list.push({ key: window.crypto.randomUUID(), text: prompt.value, attachments, images, skillIds });
-      queued.set(current.id, list);
+      queued.set(key, list);
       prompt.value = "";
       attachments = []; images = []; skillIds = [];
-      drafts.delete(current.id);
+      if (current) drafts.delete(current.id);
       sizePrompt();
       drawControls();
       msg(status, "대기열에 넣었습니다. 지금 작업이 끝나면 이어서 보냅니다.");
