@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import test from 'node:test';
-import {chromiumPath,computerBrowserSettings,createAgentBrowser} from '../agent-browser.mjs';
+import {chromiumPath,computerBrowserSettings,createAgentBrowser,mirrorBrowserProfile} from '../agent-browser.mjs';
 import {createAgentPointer} from '../agent-browser-pointer.mjs';
 
 async function cdpEndpoint(t,title) {
@@ -143,4 +143,86 @@ test('the work browser starts with those settings: its new profile holds them an
   const args = (await readFile(path.join(folder,'args.txt'),'utf8')).split('\n');
   assert.ok(args.includes('--lang=ko') && args.includes('--accept-lang=ko-KR,ko'));
   assert.deepEqual(JSON.parse(await readFile(path.join(folder,'prefs.json'),'utf8')),{intl:{accept_languages:'ko-KR,ko'}});
+});
+
+// A stand-in Edge "User Data" folder: the last used profile with logins, storage, a cache and a lock file.
+async function edgeData(root) {
+  const {mkdir,writeFile} = await import('node:fs/promises');
+  const path = await import('node:path');
+  const profile = path.join(root,'Profile 1');
+  for (const folder of ['Network','Cache/Cache_Data','Local Storage/leveldb','Extensions/abc/1.0']) await mkdir(path.join(profile,folder),{recursive:true});
+  await writeFile(path.join(root,'Local State'),JSON.stringify({profile:{last_used:'Profile 1'},os_crypt:{encrypted_key:'KEY'}}));
+  await writeFile(path.join(profile,'Preferences'),'{"intl":{"accept_languages":"ko-KR"}}');
+  await writeFile(path.join(profile,'Network','Cookies'),'cookies-v1');
+  await writeFile(path.join(profile,'Login Data'),'passwords');
+  await writeFile(path.join(profile,'Local Storage','leveldb','000003.log'),'storage');
+  await writeFile(path.join(profile,'Extensions','abc','1.0','manifest.json'),'{}');
+  await writeFile(path.join(profile,'Cache','Cache_Data','data_0'),'big cache');
+  await writeFile(path.join(profile,'LOCK'),'');
+  return profile;
+}
+
+test('the user\'s Edge profile is copied the same — logins, passwords, storage, extensions — without caches or locks, and kept up to date', async t => {
+  const {mkdtemp,readFile,writeFile,rm,chmod,access} = await import('node:fs/promises');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const root = await mkdtemp(path.join(os.tmpdir(),'snc-edge-copy-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const source = path.join(root,'User Data'), target = path.join(root,'copy');
+  const profile = await edgeData(source);
+  const exists = file => access(file).then(()=>true,()=>false);
+  const first = await mirrorBrowserProfile(source,target,'Profile 1');
+  assert.equal(first.copied,6);
+  for (const file of ['Local State','Profile 1/Network/Cookies','Profile 1/Login Data','Profile 1/Local Storage/leveldb/000003.log','Profile 1/Extensions/abc/1.0/manifest.json'])
+    assert.ok(await exists(path.join(target,file)),file);
+  assert.ok(!await exists(path.join(target,'Profile 1','Cache')),'no cache');
+  assert.ok(!await exists(path.join(target,'Profile 1','LOCK')),'no lock file');
+  // Only what changed is copied again; what is gone from Edge goes from the copy (no stale journal is left).
+  const again = await mirrorBrowserProfile(source,target,'Profile 1');
+  assert.deepEqual([again.copied,again.kept],[0,6]);
+  await writeFile(path.join(profile,'Network','Cookies'),'cookies-v2-longer');
+  await writeFile(path.join(target,'Profile 1','Network','Cookies-journal'),'stale');
+  await rm(path.join(profile,'Login Data'));
+  const updated = await mirrorBrowserProfile(source,target,'Profile 1');
+  assert.equal(updated.copied,1);
+  assert.equal(await readFile(path.join(target,'Profile 1','Network','Cookies'),'utf8'),'cookies-v2-longer');
+  assert.ok(!await exists(path.join(target,'Profile 1','Network','Cookies-journal')));
+  assert.ok(!await exists(path.join(target,'Profile 1','Login Data')));
+  // A file the open browser keeps locked stays as copied last time, and is named.
+  if (process.platform !== 'win32' && process.getuid?.() !== 0) {
+    await writeFile(path.join(profile,'Network','Cookies'),'cookies-v3-even-longer');
+    await chmod(path.join(profile,'Network','Cookies'),0o000);
+    t.after(()=>chmod(path.join(profile,'Network','Cookies'),0o600).catch(()=>{}));
+    const locked = await mirrorBrowserProfile(source,target,'Profile 1');
+    assert.deepEqual(locked.lockedImportant,['Profile 1/Network/Cookies']);
+    assert.equal(await readFile(path.join(target,'Profile 1','Network','Cookies'),'utf8'),'cookies-v2-longer');
+  }
+});
+
+test('Edge starts on that copy with the profile the user last used; a second one at once gets its own copy; closing keeps the copy', async t => {
+  if (process.platform === 'win32') return t.skip('shell scripts');
+  const {mkdtemp,writeFile,chmod,readFile,rm,access} = await import('node:fs/promises');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const home = await mkdtemp(path.join(os.tmpdir(),'snc-edge-home-'));
+  t.after(()=>rm(home,{recursive:true,force:true}));
+  await edgeData(path.join(home,'.config','microsoft-edge'));
+  const store = path.join(home,'store');
+  const port = await cdpEndpoint(t,'Edge');
+  const exe = path.join(home,'microsoft-edge');
+  await writeFile(exe,`#!/bin/sh\nfor a in "$@"; do case "$a" in --user-data-dir=*) d="\${a#--user-data-dir=}";; esac; done\nprintf '%s\\n' "$@" >> "${home}/args.txt"\nprintf -- '--\\n' >> "${home}/args.txt"\nprintf '${port}\\n/devtools/browser/x\\n' > "$d/DevToolsActivePort"\nexec sleep 30\n`);
+  await chmod(exe,0o755);
+  const browser = createAgentBrowser({browserPath:async()=>[exe],profileStore:()=>store,profileSource:{platform:'linux',home}});
+  t.after(()=>browser.close());
+  await browser.request('start');
+  await browser.request('start');
+  const runs = (await readFile(path.join(home,'args.txt'),'utf8')).split('--\n').filter(Boolean).map(run=>run.split('\n'));
+  const dirs = runs.map(args=>args.find(arg=>arg.startsWith('--user-data-dir=')).slice('--user-data-dir='.length));
+  assert.equal(dirs[0],path.join(store,'edge'),'the kept copy');
+  assert.notEqual(dirs[1],dirs[0],'a second browser at the same time: its own copy');
+  for (const args of runs) assert.ok(args.includes('--profile-directory=Profile 1'));
+  for (const dir of dirs) assert.equal(await readFile(path.join(dir,'Profile 1','Network','Cookies'),'utf8'),'cookies-v1');
+  await browser.close();
+  assert.ok(await access(path.join(store,'edge','Profile 1','Login Data')).then(()=>true,()=>false),'the kept copy stays');
+  assert.ok(!await access(dirs[1]).then(()=>true,()=>false),'the temporary copy goes');
 });

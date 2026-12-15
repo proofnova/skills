@@ -176,6 +176,7 @@ export function createClientRecords({directory,request,index,now=Date.now}){
     const next={...state,records:{...state.records,tasks}};
     await save(file,next);
     Object.assign(state,next);
+    changed(state);
     index(account,state);
     return true;
   }
@@ -230,11 +231,23 @@ export function createClientRecords({directory,request,index,now=Date.now}){
       });
     },
     // The server's rules decide which 업무·직원·프로젝트 a line belongs to; no model is asked.
-    command(settings,method,route,input){return lockedCommand(settings,method,route,input);},
+    // Choosing a request's 업무 (route) only reads the records, so it does not wait behind other commands (it runs while
+    // a new session is being created, for one).
+    command(settings,method,route,input){
+      return route.split('?')[0]==='/api/console/route'?commandBody(settings,method,route,input,{readOnly:true}):lockedCommand(settings,method,route,input);
+    },
   };
-  function lockedCommand(settings,method,route,input){return serial(async()=>{
+  // Reused answers, so opening the command prompt and its sessions needs no round trip to the SNC server each time:
+  // - the licence check (client/authorize) for 5 minutes after the server last accepted this Client (any 401 ends it);
+  // - the session list (it depends only on this PC's records) until the records change, while authorized, and never
+  //   while a request is running.
+  const authorizedFor=5*60*1000, authorized=new WeakMap(), revisions=new WeakMap(), sessionLists=new WeakMap();
+  function changed(state){revisions.set(state,(revisions.get(state)??0)+1);}
+  function lockedCommand(settings,method,route,input){return serial(()=>commandBody(settings,method,route,input));}
+  async function commandBody(settings,method,route,input,{readOnly=false}={}){
       const current=await workspace(settings);
       const {file,account,state}=current;
+      const fresh=now()-(authorized.get(current)??-Infinity)<authorizedFor;
       const pathname=route.split('?')[0];
       if(['/api/snapshot','/api/tasks','/api/history-document','/api/prompt'].includes(pathname)||taskId.test(pathname))
         await expire(current,now());
@@ -242,8 +255,15 @@ export function createClientRecords({directory,request,index,now=Date.now}){
       const records=recordsFor(state.records,route,method,input);
       const console=consoleFor(state.console,action,input);
       if(action==='session' && console.sessions.length && !console.turns.some(turn=>turn.status==='RUNNING')){
+        if(fresh)return Response.json(localSession(state.console,input.id));
         const auth=await request(settings,'GET','/api/client/authorize');
+        if(auth.ok)authorized.set(current,now());else if(auth.status===401)authorized.delete(current);
         return auth.ok?Response.json(localSession(state.console,input.id)):auth;
+      }
+      const listKey=action==='sessions'?JSON.stringify(input??{}):null;
+      if(listKey&&fresh&&!state.console.turns.some(turn=>turn.status==='RUNNING')){
+        const kept=sessionLists.get(current);
+        if(kept?.key===listKey&&kept.revision===(revisions.get(state)??0))return Response.json(structuredClone(kept.result));
       }
       if(action==='session'){
         console.turns=console.turns.filter(turn=>turn.status==='RUNNING');
@@ -252,8 +272,10 @@ export function createClientRecords({directory,request,index,now=Date.now}){
       const reply=await request(settings,'POST','/api/client/command',null,JSON.stringify({
         method,route,input,deviceId:state.deviceId,records,console,
       }));
-      if(!reply.ok)return reply;
+      if(!reply.ok){if(reply.status===401)authorized.delete(current);return reply;}
+      authorized.set(current,now());
       const value=await reply.json();
+      if(readOnly)return Response.json(value.result,{status:reply.status});
       if(route==='/api/snapshot'){
         current.supportsIntegrations=value.result.commandConsoleIntegrations===true;
         current.supportsIntegrationPlanning=value.result.commandConsoleIntegrationPlanning===true;
@@ -269,6 +291,7 @@ export function createClientRecords({directory,request,index,now=Date.now}){
       if(apply(next,route,method,value) && (differs(next.records,state.records)||differs(next.console,state.console))){
         await save(file,next);
         Object.assign(state,next);
+        changed(state);
         index(account,state);
       }
       if(action==='session' || action==='send'){
@@ -279,7 +302,8 @@ export function createClientRecords({directory,request,index,now=Date.now}){
       const result=action==='session' && console.sessions.length
         ?localSession(state.console,input.id,new Map(value.result.turns.map(turn=>[turn.id,turn.progress])))
         :value.result;
+      if(listKey&&reply.status===200)sessionLists.set(current,{key:listKey,revision:revisions.get(state)??0,result:structuredClone(result)});
       return Response.json(result,{status:reply.status});
-    });}
+  }
   return service;
 }

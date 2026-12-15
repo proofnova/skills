@@ -1,6 +1,6 @@
 import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
-import {access,mkdir,mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
+import {access,copyFile,mkdir,mkdtemp,readFile,readdir,rm,stat,utimes,writeFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -12,6 +12,8 @@ const targetId = /^[a-z0-9_-]{1,128}$/iu;
 const maxFrame = 4 * 1024 * 1024;
 const launchWait = 20_000;
 const launched = {ok:null,failed:new Set()};
+// Kept profile copies a work browser of this app has open now (a second one gets a temporary copy).
+const mirrorsInUse = new Set();
 
 function localPort(value) {
   const parsed = /^(?:http:\/\/(?:localhost|127\.0\.0\.1):)?([1-9]\d{0,4})\/?$/u.exec(String(value ?? '').trim());
@@ -71,12 +73,9 @@ async function readJson(file) {
 }
 export async function computerBrowserSettings(exe, options = {}) {
   const folders = browserDataFolders(options);
-  const file = typeof exe === 'string' ? exe : '';
-  const name = path.basename(file.replaceAll('\\','/')).toLowerCase();
   // The browser's own settings; for a Chromium (Playwright's is also named chrome) or the app's browser, Edge's
   // (else Chrome's).
-  const kind = /msedge|microsoft-edge/u.test(name) ? 'edge'
-    : /^(?:chrome\.exe|google-chrome(?:-stable)?)$/u.test(name) && !/ms-playwright/iu.test(file) ? 'chrome' : null;
+  const kind = profileKind(exe);
   const order = kind ? [kind] : ['edge','chrome'];
   for (const vendor of order) {
     const root = folders[vendor];
@@ -96,6 +95,60 @@ export async function computerBrowserSettings(exe, options = {}) {
   }
   return null;
 }
+// ── This computer's Edge (or Chrome) environment, the same: the work browser runs on a copy of the profile the user
+// last used — logins (cookies), saved passwords, autofill, site storage, extensions and settings. The browser's own
+// folder cannot be used: Edge/Chrome refuse remote control on it and it is locked while open. The copy is kept and
+// brought up to date before each start (only files that changed; files gone from the browser go from the copy too, so
+// no stale database journal is left). Caches, crash reports and lock files are not copied. A file the open browser
+// keeps locked (on Windows often the cookies) stays as it was copied last time, and the start says so.
+const notCopied = /^(?:Cache|Code Cache|GPUCache|DawnCache|DawnGraphiteCache|DawnWebGPUCache|GrShaderCache|GraphiteDawnCache|ShaderCache|CacheStorage|ScriptCache|Crashpad|Crash Reports|BrowserMetrics|BrowserMetrics-spare\.pma|component_crx_cache|extensions_crx_cache|optimization_guide_[\w-]*|OptimizationHints|Safe Browsing|segmentation_platform|LOCK|lockfile|SingletonLock|SingletonCookie|SingletonSocket|RunningChromeVersion|DevToolsActivePort|[^/]*\.tmp)$/u;
+const important = /(?:^|\/)(?:Network\/)?(?:Cookies|Login Data|Web Data|Local State)$/u;
+export function profileKind(exe) {
+  const file = typeof exe === 'string' ? exe : '';
+  const name = path.basename(file.replaceAll('\\','/')).toLowerCase();
+  if (/msedge|microsoft-edge/u.test(name)) return 'edge';
+  return /^(?:chrome\.exe|google-chrome(?:-stable)?)$/u.test(name) && !/ms-playwright/iu.test(file) ? 'chrome' : null;
+}
+export async function mirrorBrowserProfile(source, target, profile) {
+  const report = {copied:0,kept:0,removed:0,locked:[]};
+  const same = (a,b) => b && a.size === b.size && Math.abs(a.mtimeMs - b.mtimeMs) < 2;
+  async function copyOne(from, to, relative) {
+    const [stats,existing] = await Promise.all([stat(from),stat(to).catch(()=>null)]);
+    if (same(stats,existing)) { report.kept++; return; }
+    try {
+      await mkdir(path.dirname(to),{recursive:true});
+      await copyFile(from,to);
+      await utimes(to,stats.atime,stats.mtime).catch(()=>{});
+      report.copied++;
+    } catch (error) {
+      if (['EBUSY','EPERM','EACCES','ENOENT'].includes(error.code)) report.locked.push(relative); else throw error;
+    }
+  }
+  async function walk(relative) {
+    const from = path.join(source,relative), to = path.join(target,relative);
+    const [entries,present] = await Promise.all([readdir(from,{withFileTypes:true}),readdir(to,{withFileTypes:true}).catch(()=>[])]);
+    const names = new Set();
+    for (const entry of entries) {
+      if (notCopied.test(entry.name) || entry.isSymbolicLink()) continue;
+      names.add(entry.name);
+      const inside = relative ? `${relative}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) await walk(inside);
+      else if (entry.isFile()) await copyOne(path.join(from,entry.name),path.join(to,entry.name),inside);
+    }
+    // Gone from the browser: gone from the copy (what is not copied, like caches, stays).
+    for (const entry of present) {
+      if (names.has(entry.name) || notCopied.test(entry.name)) continue;
+      await rm(path.join(to,entry.name),{recursive:true,force:true});
+      report.removed++;
+    }
+  }
+  await mkdir(target,{recursive:true});
+  await copyOne(path.join(source,'Local State'),path.join(target,'Local State'),'Local State');
+  await walk(profile);
+  report.lockedImportant = report.locked.filter(item=>important.test(item));
+  return report;
+}
+
 // Writes the settings into a new profile folder and gives the switches that go with them.
 async function applyBrowserSettings(profile, settings) {
   if (!settings) return [];
@@ -434,12 +487,40 @@ async function controlPage(port,tab,action,input,view) {
   });
 }
 
-function createBrowserConnection(browserPath, browserSettings = computerBrowserSettings) {
+function createBrowserConnection(browserPath, browserSettings = computerBrowserSettings, {profileStore = null, profileSource = {}} = {}) {
   let browser;
   let managed;
   let queue = Promise.resolve();
   let framePending = false;
   let closing = false;
+
+  async function userProfile(exe) {
+    const store = typeof profileStore === 'function' ? profileStore() : profileStore;
+    const kind = typeof exe === 'string' && store && process.env.SNC_WORK_BROWSER_COPY !== '0' ? profileKind(exe) : null;
+    const source = kind ? browserDataFolders(profileSource)[kind] : null;
+    if (!source) return null;
+    const label = kind === 'edge' ? 'Edge' : 'Chrome';
+    try {
+      const state = await readJson(path.join(source,'Local State'));
+      const name = typeof state?.profile?.last_used === 'string' && /^[\w .-]{1,64}$/u.test(state.profile.last_used) ? state.profile.last_used : 'Default';
+      if (!await stat(path.join(source,name)).then(item=>item.isDirectory(),()=>false)) return null;
+      const kept = path.join(store,kind);
+      const busy = mirrorsInUse.has(kept);
+      const profile = busy ? await mkdtemp(path.join(os.tmpdir(),'snc-web-agent-')) : kept;
+      if (!busy) mirrorsInUse.add(kept);
+      let report;
+      try { report = await mirrorBrowserProfile(source,profile,name); }
+      catch (error) {
+        if (busy) await rm(profile,{recursive:true,force:true}).catch(()=>{}); else mirrorsInUse.delete(kept);
+        throw error;
+      }
+      const notice = report.lockedImportant.length
+        ? `${label}가 켜져 있어 ${report.lockedImportant.join(', ')}을(를) 새로 복사하지 못했습니다(지난번 사본 사용). 최신 로그인 상태가 필요하면 ${label}를 닫고 다시 여세요.` : null;
+      return {profile,name,temporary:busy,notice};
+    } catch (error) {
+      return {failed:error,profile:null,notice:`${label} 환경을 복사하지 못해 새 프로필로 엽니다: ${error.message}`};
+    }
+  }
 
   async function stop() {
     browser = null;
@@ -448,19 +529,28 @@ function createBrowserConnection(browserPath, browserSettings = computerBrowserS
     if (!previous) return;
     if (previous.child.exitCode === null) previous.child.kill();
     await Promise.race([previous.closed,delay(1200)]);
-    await rm(previous.profile,{recursive:true,force:true,maxRetries:2,retryDelay:100}).catch(()=>{});
+    // The kept copy of the user's profile stays for the next start; a temporary profile goes.
+    if (previous.temporary) await rm(previous.profile,{recursive:true,force:true,maxRetries:2,retryDelay:100}).catch(()=>{});
+    else mirrorsInUse.delete(previous.profile);
   }
 
   // Starts one browser and waits for its debugging port: a first start on a slow PC (antivirus, a new profile)
   // can take well over ten seconds. Returns null on success, otherwise why it did not start.
   async function launch(exe) {
-    const profile = await mkdtemp(path.join(os.tmpdir(),'snc-web-agent-'));
-    const debugging = [`--user-data-dir=${profile}`,'--remote-debugging-address=127.0.0.1','--remote-debugging-port=0'];
+    // Edge or Chrome: the same environment as on this computer (a kept copy of the user's profile; a second one open
+    // at the same time gets its own copy). Otherwise, or with SNC_WORK_BROWSER_COPY=0: a new profile with the
+    // computer's settings only.
+    const attempt = await userProfile(exe);
+    const copied = attempt?.profile ? attempt : null;
+    const profile = copied?.profile ?? await mkdtemp(path.join(os.tmpdir(),'snc-web-agent-'));
+    const temporary = !copied || copied.temporary;
+    await rm(path.join(profile,'DevToolsActivePort'),{force:true}).catch(()=>{});
+    const debugging = [`--user-data-dir=${profile}`,...(copied ? [`--profile-directory=${copied.name}`] : []),'--remote-debugging-address=127.0.0.1','--remote-debugging-port=0'];
     let child;
     if (typeof exe === 'string') {
       const launcherFlags = /(?:^|[\\/])msedge\.exe$/iu.test(exe) ? ['--edge-skip-compat-layer-relaunch'] : [];
-      // This computer's Edge/Chrome settings (languages, fonts, zoom, site permission defaults) in the new profile.
-      const settings = await applyBrowserSettings(profile,await browserSettings(exe).catch(()=>null)).catch(()=>[]);
+      // Without the copy: this computer's Edge/Chrome settings (languages, fonts, zoom, site permission defaults).
+      const settings = copied ? [] : await applyBrowserSettings(profile,await browserSettings(exe).catch(()=>null)).catch(()=>[]);
       child = spawn(exe,[...debugging,'--headless=new','--window-size=1280,800','--no-first-run','--no-default-browser-check','--disable-sync',
         '--disable-background-networking',...settings,...launcherFlags,'about:blank'],{stdio:'ignore',windowsHide:true});
     } else {
@@ -474,7 +564,7 @@ function createBrowserConnection(browserPath, browserSettings = computerBrowserS
       child.once('close',exit);
       child.once('error',exit);
     });
-    managed = {child,profile,closed};
+    managed = {child,profile,closed,temporary};
     let reason = `${Math.round(launchWait/1000)}초 안에 디버깅 포트를 열지 않음(회사 정책으로 원격 디버깅이 막혔을 수 있음)`;
     try {
       for (const started = Date.now(); Date.now()-started < launchWait;) {
@@ -485,7 +575,7 @@ function createBrowserConnection(browserPath, browserSettings = computerBrowserS
           const port = localPort(address.split(/\r?\n/u)[0]);
           await tabsAt(port);
           if (closing) break;
-          browser = {port,managed:true};
+          browser = {port,managed:true,notice:attempt?.notice ?? null};
           return null;
         }
         await delay(125);
@@ -528,7 +618,7 @@ function createBrowserConnection(browserPath, browserSettings = computerBrowserS
       browser.tabs = entries;
       browser.listed = now;
     }
-    return {connected:true,managed:browser.managed,endpoint:getAddress(browser.port),tabs:browser.tabs};
+    return {connected:true,managed:browser.managed,endpoint:getAddress(browser.port),tabs:browser.tabs,...(browser.notice ? {notice:browser.notice} : {})};
   }
 
   async function dispatch(action,input) {
@@ -596,7 +686,7 @@ function createBrowserConnection(browserPath, browserSettings = computerBrowserS
 
 // publishEndpoint receives the CDP address of the most recently opened work browser (null when none),
 // so Playwright E2E runs find it without SNC_BROWSER_CDP.
-export function createAgentBrowser({account = ()=>'local', browserPath = chromiumPath, browserSettings = computerBrowserSettings, publishEndpoint = ()=>{}} = {}) {
+export function createAgentBrowser({account = ()=>'local', browserPath = chromiumPath, browserSettings = computerBrowserSettings, profileStore = null, profileSource = {}, publishEndpoint = ()=>{}} = {}) {
   const entries = new Map();
   let identity;
   let generation = 0;
@@ -664,7 +754,7 @@ export function createAgentBrowser({account = ()=>'local', browserPath = chromiu
         const existing = port && [...entries.values()].find(entry=>entry.state?.endpoint === getAddress(port));
         if (existing) return {...overview(),selected:existing.id};
         const id = randomUUID();
-        const entry = {id,number:++number,connection:createBrowserConnection(browserPath,browserSettings)};
+        const entry = {id,number:++number,connection:createBrowserConnection(browserPath,browserSettings,{profileStore,profileSource})};
         entries.set(id,entry);
         try {
           const snapshot = await entry.connection.request(action,{port});

@@ -106,3 +106,50 @@ test('the records search index is reused: built once per opened workspace and ag
   await client.prepare(settings);
   assert.equal(indexed,2);
 });
+
+test('opening sessions reuses the licence check for 5 minutes and the session list until the records change; a 401 ends it', async t => {
+  const directory = await mkdtemp(join(tmpdir(),'snc-console-reuse-'));
+  t.after(()=>rm(directory,{recursive:true,force:true}));
+  let time = today, refuse = false;
+  const asked = [];
+  const sessions = [{id:'s1',title:'첫 세션',target:'null'}];
+  const request = async(settings,method,route,unused,body) => {
+    asked.push(route);
+    if(refuse)return Response.json({error:'licence'},{status:401});
+    if(route==='/api/client/authorize')return Response.json({storage:'client',licenseId:settings.license});
+    if(route==='/api/client/import')return Response.json({records:{},console:{sessions,turns:[],turn_dispatch:[]}});
+    const envelope=JSON.parse(body);
+    const action=envelope.route.split('/').pop();
+    if(action==='sessions')return Response.json({result:{sessions:envelope.console.sessions,nextCursor:null}});
+    if(action==='create-session'){
+      const made={id:'s'+(envelope.console.sessionCount+1),title:envelope.input.title,target:'null'};
+      return Response.json({result:made,console:{sessions:[made],turns:[],turn_dispatch:[]}});
+    }
+    return Response.json({result:{}});
+  };
+  const client = createClientRecords({directory,request,now:()=>time,index(){}});
+  const settings = {server:'https://snc.example',license:'reuse'};
+  const call = async (action,input={}) => (await client.command(settings,'POST','/api/console/'+action,input)).json();
+  const trips = async run => { const before = asked.length; const result = await run(); return [asked.length-before,result]; };
+  await client.prepare(settings);
+  assert.equal((await trips(()=>call('sessions',{target:null})))[0],1,'the first list asks the server');
+  const [again,list] = await trips(()=>call('sessions',{target:null}));
+  assert.equal(again,0,'the same list again: reused');
+  assert.deepEqual(list.sessions.map(item=>item.id),['s1']);
+  assert.equal((await trips(()=>call('session',{id:'s1'})))[0],0,'opening a session: the licence was checked just now');
+  // A change of the records: the list is asked again.
+  await call('create-session',{title:'둘째'});
+  const [after,updated] = await trips(()=>call('sessions',{target:null}));
+  assert.equal(after,1);
+  assert.deepEqual(updated.sessions.map(item=>item.id).sort(),['s1','s2']);
+  // After 5 minutes the licence is checked again.
+  time += 5*60*1000;
+  assert.equal((await trips(()=>call('session',{id:'s1'})))[0],1);
+  // Refused by the server (401): nothing is reused any more.
+  refuse = true;
+  time += 5*60*1000;
+  const refused = await client.command(settings,'POST','/api/console/session',{id:'s1'});
+  assert.equal(refused.status,401);
+  refuse = false;
+  assert.equal((await trips(()=>call('session',{id:'s1'})))[0],1);
+});

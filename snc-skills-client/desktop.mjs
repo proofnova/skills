@@ -59,7 +59,9 @@ const records=createClientRecords({directory:localBank(),request:requestServer,i
 let window,connection,fileChanges,workAgent,reportService,registering=false,quitting=false;
 const printPages=new Map();
 const connectionIdentity=()=>connection ? JSON.stringify([connection.server,connection.license]) : '';
-const agentBrowser=createAgentBrowser({account:connectionIdentity,publishEndpoint:writeEndpoint});
+// The work browser runs on a kept copy of this computer's Edge (else Chrome) profile — the same logins, passwords,
+// extensions and settings (SNC_WORK_BROWSER_COPY=0: a new profile with the settings only).
+const agentBrowser=createAgentBrowser({account:connectionIdentity,publishEndpoint:writeEndpoint,profileStore:()=>path.join(app.getPath('userData'),'work-browser-profile')});
 // The session work folders and their Git changes (file-changes.mjs), created on first use.
 function changes(){
   fileChanges ??= createFileChanges(path.join(app.getPath('userData'),'file-changes'),async()=>{
@@ -175,7 +177,12 @@ function validateSettings({server,license}){
   return {server:url.origin,license:license.trim()};
 }
 
-function requestServer(settings,method,route,token,body){
+// SNC_DEBUG_SERVER_DELAY (ms, for measuring only): every request to the SNC server waits that long first, as over a
+// company network, and is listed in globalThis.sncServerRequests (how many round trips a screen needs).
+const serverDelay=Number(process.env.SNC_DEBUG_SERVER_DELAY)||0;
+if(serverDelay)globalThis.sncServerRequests=[];
+async function requestServer(settings,method,route,token,body){
+  if(serverDelay){globalThis.sncServerRequests.push(route);await new Promise(resolve=>setTimeout(resolve,serverDelay));}
   return fetch(settings.server+route,{
     method,body,headers:{
       Authorization:'Bearer '+Buffer.from(settings.license).toString('base64url'),
