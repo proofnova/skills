@@ -528,7 +528,7 @@ label { color: var(--muted); }
 .console-tools .console-review-token-change summary { color: var(--muted); }
 .console-tools .console-ignore input { color: var(--white); background: var(--theme-button-surface); border-color: var(--line); }
 .console-tools .console-ignore-note { color: var(--muted); }
-.console-tools .console-review-file:hover,.console-tools .console-review-file[aria-expanded="true"] { background: var(--theme-button-hover); }
-.console-tools .console-review-file small { color: var(--muted); }
-.console-tools .console-review-diff { color: var(--white); background: var(--theme-inset); }
-.console-tools .console-review-diff > .console-change-hunk { color: var(--theme-accent-hover); background: var(--theme-button-surface); }
+.console-tools .console-stash-actions .console-change-button[aria-expanded="true"] { border-color: var(--theme-accent); box-shadow: inset 0 0 0 1px var(--theme-accent); }
+
+.console-tools .console-review-file:hover { background: var(--theme-button-hover); }
+.console-tools :is(.console-review-file small,.console-review-count) { color: var(--muted); }.console-tools .console-review-mode[aria-pressed="true"] { border-color: var(--theme-accent); box-shadow: inset 0 0 0 1px var(--theme-accent); }

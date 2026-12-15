@@ -156,6 +156,15 @@ async function git(directory, args, maxBuffer = 8 * 1024 * 1024, timeout = 12000
   return stdout;
 }
 
+// git with what it says on stderr too (a push's "remote:" lines, where GitLab gives a new MR's address).
+async function gitWithMessages(directory, args, timeout = 90000) {
+  const env = {...Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_/iu.test(key)))};
+  const {stdout,stderr} = await exec('git', ['--no-optional-locks','--no-pager','-c','core.fsmonitor=false','-c','protocol.ext.allow=never','-C',directory,...args], {
+    env:{...env,LC_ALL:'C',GIT_TERMINAL_PROMPT:'0',GIT_NO_LAZY_FETCH:'1'},encoding:'utf8',windowsHide:true,timeout,maxBuffer:4*1024*1024,
+  });
+  return {stdout,stderr};
+}
+
 // How far the current branch is from its upstream (commits only here: ahead; only there: behind, so a Pull is due),
 // from the remote branches this PC has; null without an upstream.
 async function upstreamGap(repository) {
@@ -208,7 +217,7 @@ async function branchInfo(repository) {
 }
 
 const gitOperations = ['fetch','pull','push','switch','track','delete-local','delete-remote'];
-const reviewActions = ['reviews','review-create','review-token','review-open','review-changes','review-file'];
+const reviewActions = ['reviews','review-create','review-kind','review-open','review-changes','review-file'];
 const ignoreActions = ['ignore-add'];
 const integrationOperations = ['merge','merge-selected','cherry-pick','continue','abort','skip'];
 const stashOperations = ['stash-save','stash-apply','stash-pop','stash-drop'];
@@ -508,6 +517,24 @@ async function changeCount(repository, scope = '') {
   } catch { return null; }
 }
 
+// One repository's switch in the list: branch, number of changes and ahead/behind from one git status (three
+// separate Git processes with an older Git).
+async function repositorySummary(repository, scope = '') {
+  try {
+    const output = await git(repository,['status','--porcelain=v2','-z','--branch','--untracked-files=normal','--',...(scope ? [scope] : [])],4 * 1024 * 1024,8000);
+    let branch = null, upstream = false, gap = null, changes = 0;
+    for (const row of output.toString('utf8').split('\0')) {
+      if (row.startsWith('# branch.head ')) { const name = row.slice(14); branch = name === '(detached)' ? null : name; }
+      else if (row.startsWith('# branch.upstream ')) upstream = true;
+      else if (row.startsWith('# branch.ab ')) { const match = /^# branch\.ab \+(\d+) -(\d+)$/u.exec(row); if (match) gap = {ahead:Number(match[1]),behind:Number(match[2])}; }
+      else if (/^[12u?] /u.test(row)) changes++;
+    }
+    return {branch,changes,upstream:upstream ? gap : null};
+  } catch {
+    return {branch:await currentBranch(repository).catch(()=>null),changes:await changeCount(repository,scope),upstream:await upstreamGap(repository)};
+  }
+}
+
 async function gitHead(repository) {
   try { return (await git(repository,['rev-parse','--verify','HEAD'])).toString().trim(); }
   catch (error) {
@@ -516,7 +543,83 @@ async function gitHead(repository) {
   }
 }
 
+// The files to compare, from one `git status` (porcelain v2): the changed ones with their HEAD object, the untracked
+// ones, and with them the branch, ahead/behind and the number of stashes, so one Git process does what about eight
+// did. An older Git without --show-stash is asked again without it; one that cannot do this at all goes the long way
+// (gitFilesByListing), as before.
 async function gitFiles(directory, repository) {
+  const relative = path.relative(repository,directory).split(path.sep).join('/');
+  const scope = relative ? [relative] : [];
+  const ask = extra => git(repository,['status','--porcelain=v2','-z','--branch',...extra,'--no-renames','--untracked-files=all','--',...scope],64*1024*1024,60000);
+  let output, stashCount = null;
+  try { output = await ask(['--show-stash']); }
+  catch {
+    try { output = await ask([]); }
+    catch { return gitFilesByListing(directory,repository); }
+  }
+  const prefix = relative ? relative + '/' : '';
+  const baseline = new Map(), names = new Set(), candidates = new Set(), normalize = new Set();
+  let head, branch = null, upstream = false, ahead = null, behind = null;
+  const add = full => {
+    if (!full.startsWith(prefix)) return null;
+    const name = full.slice(prefix.length);
+    if (!safeName(name)) return null;
+    names.add(name);
+    return name;
+  };
+  // A field list ends with the path, which may hold spaces: the first `count` fields, then the rest.
+  const fields = (row, count) => { const parts = row.split(' '); return [...parts.slice(0,count),parts.slice(count).join(' ')]; };
+  for (const row of output.toString('utf8').split('\0')) {
+    if (row.startsWith('# branch.oid ')) { const oid = row.slice(13); head = oidPattern.test(oid) ? oid : undefined; }
+    else if (row.startsWith('# branch.head ')) { const name = row.slice(14); branch = name === '(detached)' ? null : name; }
+    else if (row.startsWith('# branch.upstream ')) upstream = true;
+    else if (row.startsWith('# branch.ab ')) { const match = /^# branch\.ab \+(\d+) -(\d+)$/u.exec(row); if (match) { ahead = Number(match[1]); behind = Number(match[2]); } }
+    else if (row.startsWith('# stash ')) stashCount = Number(row.slice(8)) || 0;
+    else if (row.startsWith('1 ')) {
+      // 1 XY sub mH mI mW hH hI path
+      const [, , , modeHead, , , oidHead, , full] = fields(row,8);
+      const name = add(full);
+      if (!name) continue;
+      candidates.add(name);
+      if (/^100644$|^100755$/u.test(modeHead) && oidPattern.test(oidHead) && !/^0+$/u.test(oidHead)) baseline.set(name,oidHead);
+    } else if (row.startsWith('u ')) {
+      // u XY sub m1 m2 m3 mW h1 h2 h3 path: HEAD's side is stage 2 (ours).
+      const [, , , , modeOurs, , , , oidOurs, , full] = fields(row,10);
+      const name = add(full);
+      if (!name) continue;
+      candidates.add(name);
+      if (/^100644$|^100755$/u.test(modeOurs) && oidPattern.test(oidOurs) && !/^0+$/u.test(oidOurs)) baseline.set(name,oidOurs);
+    } else if (row.startsWith('? ')) add(row.slice(2));
+  }
+  // Line endings (CRLF in the folder, LF in Git) only matter for committed files that changed: only those are asked
+  // about (git ls-files --eol reads each file it names).
+  const committedChanges = [...candidates].filter(name=>baseline.has(name));
+  if (committedChanges.length) {
+    const autoCrlf = await git(repository,['config','--get','core.autocrlf']).then(buffer=>buffer.toString().trim()).catch(error=>{
+      if (error.code === 1 && !error.stderr?.length) return '';
+      throw error;
+    });
+    for (let start = 0; start < committedChanges.length; start += 200)
+      lineEndingsOf(await git(repository,['ls-files','-c','--eol','-z','--',...committedChanges.slice(start,start + 200).map(name=>prefix + name)],32*1024*1024,60000),prefix,autoCrlf,normalize);
+  }
+  for (const name of await ignoredLogs(repository, scope)) add(name);
+  return {names:[...names],baseline,normalize,head,candidates,branch,
+    upstream:upstream && ahead !== null ? {ahead,behind} : null,stashCount,fast:true};
+}
+function lineEndingsOf(output, prefix, autoCrlf, normalize) {
+  for (const row of output.toString('utf8').split('\0')) {
+    const separator = row.indexOf('\t');
+    if (separator < 0) continue;
+    const full = row.slice(separator+1);
+    if (!full.startsWith(prefix)) continue;
+    const attributes = row.slice(0,separator).trimEnd();
+    if (/^i\/lf\s+w\/crlf\s+attr\//u.test(attributes) && !attributes.includes('attr/-text') &&
+        (/attr\/(?:text|eol=)/u.test(attributes) || /^(true|input)$/i.test(autoCrlf))) normalize.add(full.slice(prefix.length));
+  }
+}
+
+// The long way (a Git too old for the above): every list of Git read separately.
+async function gitFilesByListing(directory, repository) {
   const relative = path.relative(repository,directory).split(path.sep).join('/');
   const scope = relative ? [relative] : [];
   const head = await gitHead(repository);
@@ -709,6 +812,9 @@ async function writeWorkFile(root, name, {content, expected}) {
   return {name, kind:current.exists ? 'replace' : 'create', before:current.hash, after:sha256(Buffer.from(content))};
 }
 
+// For tests: the quick path (one git status) and the long way must find the same files.
+export const gitReaders = {gitFiles, gitFilesByListing};
+
 export function createFileChanges(store, pickFolder, {account = () => '', reviews: reviewOptions = {}, openExternal = null} = {}) {
   // Pull requests (GitHub) and merge requests (GitLab): review-requests.mjs.
   const reviews = createReviewRequests({store, ...reviewOptions});
@@ -766,11 +872,11 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
     const own = state.repository ? path.relative(state.repository, state.folder).split(path.sep).join('/') : '';
     const options = [...nested.map(relative=>({path:relative, root:path.join(state.folder, ...relative.split('/')), scope:''})),
       ...(state.repository ? [{path:'', root:state.repository, scope:own}] : state.baseline ? [{path:'', root:null}] : [])];
-    const repositories = await Promise.all(options.map(async option=>({path:option.path,
-      name:option.path || path.basename(state.folder) + (option.root ? '' : ' (폴더 전체)'), git:Boolean(option.root),
-      branch:option.root ? await currentBranch(option.root).catch(()=>null) : null,
-      changes:option.root ? await changeCount(option.root, option.scope) : null,
-      upstream:option.root ? (freshenUpstream(option.root), await upstreamGap(option.root)) : null})));
+    const repositories = await Promise.all(options.map(async option=>{
+      const summary = option.root ? (freshenUpstream(option.root), await repositorySummary(option.root, option.scope)) : null;
+      return {path:option.path,name:option.path || path.basename(state.folder) + (option.root ? '' : ' (폴더 전체)'),git:Boolean(option.root),
+        branch:summary?.branch ?? null,changes:summary ? summary.changes : null,upstream:summary?.upstream ?? null};
+    }));
     const chosen = id ? state.repo : selectedRepo;
     // Until one is chosen: the folder's own repository, else the first repository with changes, else the first.
     const selected = repositories.some(item=>item.path === chosen) ? chosen
@@ -786,7 +892,9 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
     if (!state) return {folder:id ? null : selectedFolder ?? null,basis:null,files:[]};
     const {folder,repository,baseline} = state;
     if (await realpath(folder) !== folder) throw new Error('작업 폴더의 위치가 변경되었습니다. 작업 폴더를 다시 선택하세요.');
-    const [source,branch] = repository ? await Promise.all([gitFiles(folder,repository),currentBranch(repository)]) : [await walk(folder),null];
+    // In Git, one status gives the files, the branch, ahead/behind and the stash count (source.fast).
+    const source = repository ? await gitFiles(folder,repository) : await walk(folder);
+    const branch = repository ? (source.fast ? source.branch : await currentBranch(repository)) : null;
     const previous = repository ? source.baseline : new Map(baseline.entries);
     const names = new Set([...source.names,...previous.keys()]);
     const files = new Map();
@@ -847,11 +955,13 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
     // Whether the branch is behind its upstream (a Pull is due) or ahead of it (a Push is due).
     // fetching: the remote is being read in the background; the panel looks again shortly to show a Pull that is due.
     const fetching = repository ? freshenUpstream(repository) : false;
-    const upstream = repository ? await upstreamGap(repository) : null;
-    // How many stashes the repository keeps (the Stash button shows it).
-    const stashCount = repository ? (await stashes(repository).catch(()=>[])).length : 0;
-    // PR (GitHub), MR (GitLab) or PR/MR, from the remote's address; null without a remote.
-    const review = repository ? await reviews.hint(repository,git).catch(()=>null) : null;
+    // How many stashes the repository keeps (the Stash button shows it), and PR (GitHub), MR (GitLab) or PR/MR from
+    // the remote's address (null without a remote), read together.
+    const [upstream,stashCount,review] = repository ? await Promise.all([
+      source.fast ? source.upstream : upstreamGap(repository),
+      source.stashCount ?? stashes(repository).then(list=>list.length,()=>0),
+      reviews.hint(repository,git).catch(()=>null),
+    ]) : [null,0,null];
     return {folder,basis:repository ? 'git' : 'session',branch,upstream,fetching,stashes:stashCount,review,version,omitted,files:sorted,
       changes:Object.fromEntries(sorted.map(name=>{ const {old,now,...change} = files.get(name); return [name,change]; }))};
   }
@@ -1093,9 +1203,9 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
       if (action === 'branches') return info;
       if (ignoreActions.includes(action)) return ignoreAction(repository,input);
       if (action === 'reviews') return reviews.status(repository,info,git);
-      if (action === 'review-changes') return reviews.changes(repository,info,git,input.base);
-      if (action === 'review-file') return reviews.fileDiff(repository,info,git,input.base,input.path);
-      if (action === 'review-token') return reviews.saveToken(repository,info,git,input);
+      if (action === 'review-changes') return reviews.changes(repository,info,git,input.base,input.head);
+      if (action === 'review-file') return reviews.fileDiff(repository,info,git,input.base,input.path,input.head);
+      if (action === 'review-kind') return reviews.saveKind(repository,info,git,input);
       if (action === 'review-open') {
         const url = await reviews.link(repository,info,git,input.url);
         if (openExternal) await openExternal(url);
@@ -1108,6 +1218,19 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
         if (info.integration) throw new Error('현재 진행 중인 Git 작업을 먼저 마치세요.');
         const place = await reviews.target(repository,info,git);
         reviews.checked(input,place.head);
+        // How: 'api' (a token), or over SSH without one 'push' (GitLab push options) or 'page' (GitHub's page opens).
+        const how = await reviews.mode(repository,info,git);
+        const opened = async made => {
+          if (made.open && openExternal) await openExternal(await reviews.link(repository,info,git,made.url));
+          return made;
+        };
+        if (how === 'push') {
+          let made;
+          try { made = await reviews.createByPush(repository,info,git,input,args=>gitWithMessages(repository,args)); }
+          catch (error) { throw new Error(`Push하지 못해 만들지 않았습니다. ${gitError(error).message}`); }
+          latest = null;
+          return opened(made);
+        }
         const active = info.local.find(item=>item.name === info.branch);
         const gap = active?.upstream ? await upstreamGap(repository) : null;
         let pushed = '';
@@ -1116,7 +1239,8 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
           catch (error) { throw new Error(`Push하지 못해 만들지 않았습니다. ${error.message}`); }
           latest = null;
         }
-        const made = await reviews.create(repository,await branchInfo(repository),git,input);
+        const made = how === 'page' ? await opened(await reviews.createOnPage(repository,info,git,input))
+          : await reviews.create(repository,await branchInfo(repository),git,input);
         return {...made,message:pushed ? `${pushed} ${made.message}` : made.message};
       }
       if (action === 'commits') {

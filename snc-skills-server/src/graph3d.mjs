@@ -17,6 +17,8 @@ export function initials(node){
   return words.map(x=>x[0]).join('').slice(0,3).toUpperCase()||node.label.slice(0,2);
 }
 export function createGraph3D(container,{graph,mode='knowledge',focusIds=[],onSelect=()=>{},onHover=()=>{}}){
+  // host and handlers change when a kept map is put back on a new screen (attach); park() sets it aside meanwhile.
+  let host=container,handlers={onSelect,onHover};
   const nodes=graph.nodes,ids=new Set(nodes.map(n=>n.id)); const edges=graph.edges.filter(e=>ids.has(e.source)&&ids.has(e.target));
   const backdrop = getComputedStyle(container).getPropertyValue('--theme-inset').trim() || '#edf4fb';
   const scene=new THREE.Scene();scene.background=new THREE.Color(backdrop);scene.fog=new THREE.FogExp2(backdrop,.00065);
@@ -68,19 +70,27 @@ export function createGraph3D(container,{graph,mode='knowledge',focusIds=[],onSe
     renderer.domElement.dataset.focused=String(activeCount);renderer.domElement.dataset.related=String(selection?.related.size||0);renderer.domElement.dataset.dimmed=String(nodes.length-activeCount);renderer.domElement.dataset.selected=selected||'';
     dirty=true;
   }
-  function select(id){selected=ids.has(id)?id:null;selection=selectionNeighborhood({nodes,edges},selected);paint();onSelect(selected?nodes.find(n=>n.id===selected):null);}
+  function select(id){selected=ids.has(id)?id:null;selection=selectionNeighborhood({nodes,edges},selected);paint();handlers.onSelect(selected?nodes.find(n=>n.id===selected):null);}
   paint();const raycaster=new THREE.Raycaster(),pointer=new THREE.Vector2();const targets=[...meshes.values()];let start;
   const hit=event=>{const rect=renderer.domElement.getBoundingClientRect();pointer.set((event.clientX-rect.left)/rect.width*2-1,-(event.clientY-rect.top)/rect.height*2+1);raycaster.setFromCamera(pointer,camera);return raycaster.intersectObjects(targets)[0]?.object.userData.node;};
   const down=e=>{start={x:e.clientX,y:e.clientY};};const up=e=>{if(start&&Math.hypot(e.clientX-start.x,e.clientY-start.y)<6){const node=hit(e);select(node?.id);}start=null;};
-  const move=e=>{const node=hit(e);renderer.domElement.style.cursor=node?'pointer':'grab';onHover(node,e);};const leave=()=>onHover(null);
+  const move=e=>{const node=hit(e);renderer.domElement.style.cursor=node?'pointer':'grab';handlers.onHover(node,e);};const leave=()=>handlers.onHover(null);
   renderer.domElement.addEventListener('pointerdown',down);renderer.domElement.addEventListener('pointerup',up);renderer.domElement.addEventListener('pointermove',move);renderer.domElement.addEventListener('pointerleave',leave);
   let fitted=false;
-  const resize=new ResizeObserver(()=>{const r=container.getBoundingClientRect();renderer.setSize(r.width,r.height);camera.aspect=r.width/r.height;camera.updateProjectionMatrix();if(!fitted){const half=Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov/2))*Math.min(camera.aspect,1));const fit=camera.aspect>1.4?.75:1.06;camera.position.normalize().multiplyScalar(Math.max(220,extent/Math.sin(half)*fit));controls.update();controls.saveState();fitted=true;}dirty=true;});resize.observe(container);
+  const resize=new ResizeObserver(()=>{const r=host.getBoundingClientRect();if(!r.width||!r.height)return;renderer.setSize(r.width,r.height);camera.aspect=r.width/r.height;camera.updateProjectionMatrix();if(!fitted){const half=Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov/2))*Math.min(camera.aspect,1));const fit=camera.aspect>1.4?.75:1.06;camera.position.normalize().multiplyScalar(Math.max(220,extent/Math.sin(half)*fit));controls.update();controls.saveState();fitted=true;}dirty=true;});resize.observe(container);
   controls.addEventListener('change',()=>{dirty=true;});
   let frame=0,closed=false,last=0,visible=true;const observer=new IntersectionObserver(entries=>{visible=entries[0].isIntersecting;if(visible)dirty=true;});observer.observe(container);
   // Canvas textures need an explicit redraw when the local Korean font arrives.
   document.fonts?.load('650 36px "SUIT Variable"','SNC 지식 지도').then(()=>{if(closed)return;for(const node of nodes){const texture=labels.get(node.id).material.map;drawLabel(texture.image,node);texture.needsUpdate=true;}dirty=true;renderer.domElement.dataset.labelFont='SUIT Variable';}).catch(()=>{});
   function animate(time){if(closed)return;frame=requestAnimationFrame(animate);if(visible&&time-last>30){controls.update();if(dirty){dirty=false;renderer.render(scene,camera);}last=time;}}frame=requestAnimationFrame(animate);
-  return{available:true,select,setFocus(values){focus=new Set(values);paint();},reset(){controls.reset();select(null);},zoom(factor){camera.position.sub(controls.target).multiplyScalar(factor).add(controls.target);controls.update();},rotate(){controls.autoRotate=!controls.autoRotate;return controls.autoRotate;},dispose(){closed=true;cancelAnimationFrame(frame);resize.disconnect();observer.disconnect();controls.dispose();for(const resource of resources)resource.dispose();renderer.dispose();renderer.forceContextLoss();renderer.domElement.remove();}};
+  // park(): off screen until attach(); nothing runs meanwhile. attach(): back on a new screen with its handlers,
+  // the camera where it was and nothing selected. False when the map was disposed.
+  function park(){cancelAnimationFrame(frame);frame=0;resize.unobserve(host);observer.unobserve(host);renderer.domElement.remove();}
+  function attach(next,{onSelect=()=>{},onHover=()=>{}}={}){
+    if(closed)return false;
+    park();host=next;handlers={onSelect,onHover};next.appendChild(renderer.domElement);resize.observe(next);observer.observe(next);
+    selected=null;selection=null;paint();dirty=true;last=0;frame=requestAnimationFrame(animate);return true;
+  }
+  return{available:true,select,park,attach,setFocus(values){focus=new Set(values);paint();},reset(){controls.reset();select(null);},zoom(factor){camera.position.sub(controls.target).multiplyScalar(factor).add(controls.target);controls.update();},rotate(){controls.autoRotate=!controls.autoRotate;return controls.autoRotate;},dispose(){closed=true;cancelAnimationFrame(frame);resize.disconnect();observer.disconnect();controls.dispose();for(const resource of resources)resource.dispose();renderer.dispose();renderer.forceContextLoss();renderer.domElement.remove();}};
 }
 export {organizationProjection} from './organization-model.mjs';

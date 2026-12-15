@@ -4,7 +4,7 @@ import {mkdtemp,mkdir,readFile,rm,writeFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import {createFileChanges} from '../file-changes.mjs';
+import {createFileChanges,gitReaders} from '../file-changes.mjs';
 import {compareLines} from '../web/file-changes-view.mjs';
 
 async function setup(t) {
@@ -657,4 +657,44 @@ test('a repository with more than 10,000 committed files lists every change: unc
   assert.deepEqual(files,['m7/f7.txt','m9/f9.txt','new.txt']);
   assert.equal(omitted,0);
   assert.deepEqual([listed['m7/f7.txt'].kind,listed['m9/f9.txt'].kind,listed['new.txt'].kind],['modified','deleted','added']);
+});
+
+test('the quick Git reading (one git status) finds what the long way finds: changed, deleted, staged, untracked, CRLF, subfolder',async t=>{
+  const {root,file} = await setup(t);
+  const git = initRepository(root);
+  git('config','core.autocrlf','true');
+  await mkdir(file('sub/deep'),{recursive:true});
+  await writeFile(file('sub/kept.txt'),'same\n');
+  await writeFile(file('sub/edit.txt'),'one\ntwo\n');
+  await writeFile(file('sub/gone.txt'),'bye\n');
+  await writeFile(file('sub/crlf.txt'),'a\nb\n');
+  await writeFile(file('sub/name with space.txt'),'x\n');
+  await writeFile(file('outside.txt'),'o\n');
+  git('add','.'); git('commit','-qm','base');
+  await writeFile(file('sub/edit.txt'),'one\nTWO\n');
+  await rm(file('sub/gone.txt'));
+  await writeFile(file('sub/crlf.txt'),'a\r\nb\r\n');
+  await writeFile(file('sub/staged.txt'),'new\n'); git('add','sub/staged.txt');
+  await writeFile(file('sub/deep/untracked.txt'),'u\n');
+  await writeFile(file('sub/name with space.txt'),'y\n');
+  await writeFile(file('outside.txt'),'changed outside\n');
+  for (const folder of [root,file('sub')]) {
+    const quick = await gitReaders.gitFiles(folder,root);
+    const long = await gitReaders.gitFilesByListing(folder,root);
+    assert.equal(quick.fast,true);
+    const changed = source => [...source.candidates].sort();
+    // Every file the long way would compare and find changed is among the quick candidates, with the same HEAD object.
+    for (const name of changed(long)) {
+      assert.ok(quick.candidates.has(name) || !long.baseline.has(name) || name.endsWith('crlf.txt'),name);
+      if (quick.baseline.has(name)) assert.equal(quick.baseline.get(name),long.baseline.get(name),name);
+    }
+    for (const name of long.names.filter(name=>!long.baseline.has(name) && !quick.baseline.has(name))) assert.ok(quick.names.includes(name) || !/untracked|staged/u.test(name),name);
+    assert.equal(quick.head,long.head);
+  }
+  // And the panel shows the same list either way (the quick way is what it uses).
+  const changes = createFileChanges(path.join(path.dirname(root),'state-quick'),async()=>file('sub'));
+  const {files,branch,stashes} = await changes('choose');
+  assert.deepEqual(files,['deep/untracked.txt','edit.txt','gone.txt','name with space.txt','staged.txt']);
+  assert.equal(branch,'main');
+  assert.equal(stashes,0);
 });

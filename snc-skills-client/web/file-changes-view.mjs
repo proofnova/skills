@@ -102,7 +102,9 @@ export function changeBlocks(groups) {
 }
 
 // Line icons drawn like the app's other icons (24px grid, current color), so a button reads as an icon, not a character.
-const linePaths = {refresh: ['M20 11a8 8 0 1 0-2.3 5.7', 'M20 4v7h-7'], back: ['M15 5l-7 7 7 7'], forward: ['M9 5l7 7-7 7']};
+const linePaths = {refresh: ['M20 11a8 8 0 1 0-2.3 5.7', 'M20 4v7h-7'], back: ['M15 5l-7 7 7 7'], forward: ['M9 5l7 7-7 7'],
+  // 전체 파일 (unfold: chevrons apart) and 변경점만 (fold: chevrons together).
+  unfold: ['M7 9l5-5 5 5', 'M7 15l5 5 5-5'], fold: ['M7 4l5 5 5-5', 'M7 20l5-5 5 5']};
 function lineIcon(document, name) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', '0 0 24 24');
@@ -253,6 +255,110 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
     node.append(document.createTextNode(value.slice(start)));
   }
 
+  // A text file's comparison (before → after): 변경점만 / 전체 파일, folded unchanged lines and line numbers, with Undo per
+  // block when the change carries a fingerprint (the Git panel's own files). The PR/MR changes use it too.
+  function drawText(body, change, {name, term = null, id = null, stamp = null, toggle = true} = {}) {
+    const note = (message) => body.append(make('p',message,'console-file-changes-status'));
+    const {groups,simplified} = compareLines(change.before,change.after);
+    if (change.deleted) note('삭제된 파일 · 이전 내용');
+    else if (change.added) note('추가된 파일');
+    if (!change.added && !change.deleted && change.before !== change.after &&
+        !groups.some(group=>group.kind !== 'same')) note('줄바꿈 형식 또는 마지막 줄바꿈이 변경되었습니다.');
+    if (simplified) note('변경 범위가 커서 일부 줄을 묶어 표시합니다.');
+    if (!groups.length) note('빈 파일');
+    // 변경점만: the changed lines with a few lines around them; long unchanged stretches fold into one row that opens
+    // on a click. 전체 파일: every line. The choice stays for the files opened next.
+    const contextLines = 3;
+    const view = make('div',null,'console-change-view');
+    view.setAttribute('role','radiogroup');
+    view.setAttribute('aria-label','변경 보기 방식');
+    const modes = [['changes','변경점만'],['whole','전체 파일']].map(([value,label])=>{
+      const option = make('button',label,'console-change-view-option');
+      option.type = 'button';
+      option.setAttribute('role','radio');
+      option.addEventListener('click',()=>{ if (wholeFile !== (value === 'whole')) { wholeFile = value === 'whole'; render(); } });
+      return [value,option];
+    });
+    view.append(...modes.map(([,option])=>option));
+    if (toggle && groups.some(group=>group.kind === 'same')) body.append(view);
+    let code = null;
+    const render = ()=>{
+      for (const [value,option] of modes) option.setAttribute('aria-checked',String((value === 'whole') === wholeFile));
+      const next = build();
+      if (code) code.replaceWith(next); else if (next.childElementCount) body.append(next);
+      code = next;
+    };
+    const build = ()=>{
+    const code = make('div',null,'console-file-changes-code');
+    code.tabIndex = 0;
+    code.setAttribute('aria-label',wholeFile ? '파일 내용 및 변경된 줄' : '변경된 줄과 주변 줄');
+    let oldLine = 1, newLine = 1;
+    let block = -1, changed = false;
+    const addChangeBar = index=>{
+      const bar = make('div',null,'console-change-hunk');
+      bar.append(make('span',`변경 ${index+1}`));
+      if (change.fingerprint && !simplified) {
+        const undo = make('button','Undo','console-change-button');
+        undo.type = 'button';
+        undo.setAttribute('aria-label',`${name} 변경 ${index+1} Undo`);
+        const actions = make('div',null,'console-branch-row-actions');
+        const yes = make('button','Confirm Undo','console-change-button console-change-danger');
+        const cancel = make('button','Cancel','console-change-button');
+        yes.type = cancel.type = 'button';
+        const dismiss = ()=>{actions.replaceChildren(undo);undo.focus();};
+        undo.addEventListener('click',()=>{actions.replaceChildren(cancel,yes);yes.focus();});
+        cancel.addEventListener('click',dismiss);
+        yes.addEventListener('click',async()=>{
+          yes.disabled = cancel.disabled = true;
+          try {
+            await call('undo',{id,name,version:stamp,fingerprint:change.fingerprint,block:index});
+            await update();
+          } catch (error) {
+            body.querySelector('.console-change-undo-error')?.remove();
+            body.prepend(make('p',error.message,'console-change-undo-error'));
+          } finally { yes.disabled = cancel.disabled = false; if (actions.isConnected) dismiss(); }
+        });
+        actions.append(undo);
+        bar.append(actions);
+      }
+      code.append(bar);
+    };
+    if (!groups.some(group=>group.kind !== 'same') && (change.added || change.deleted || change.before !== change.after)) addChangeBar(++block);
+    // Rows of lines; the line numbers count every line, shown or folded.
+    const lines = (kind,values)=>{
+      const row = make('div',null,`console-change-${kind}`);
+      const markers = values.map(() => {
+        if (kind === 'removed') return `− ${oldLine++}`;
+        if (kind === 'same') oldLine++;
+        return `${kind === 'added' ? '+' : ' '} ${newLine++}`;
+      });
+      const content = make('pre');
+      highlight(content,values.join('\n')+'\n',kind === 'same' ? null : term);
+      row.append(make('pre',markers.join('\n')),content);
+      return row;
+    };
+    groups.forEach(({kind,values},index)=>{
+      if (kind === 'same') changed = false;
+      else if (!changed) {
+        changed = true;
+        addChangeBar(++block);
+      }
+      const head = index === 0 ? 0 : contextLines, tail = index === groups.length - 1 ? 0 : contextLines;
+      if (kind !== 'same' || wholeFile || values.length <= head + tail + 1) { code.append(lines(kind,values)); return; }
+      if (head) code.append(lines(kind,values.slice(0,head)));
+      const hidden = lines(kind,values.slice(head,values.length - tail));
+      const fold = make('button',`⋯ 같은 줄 ${values.length - head - tail}개 · 펼치기`,'console-change-fold');
+      fold.type = 'button';
+      fold.addEventListener('click',()=>fold.replaceWith(hidden));
+      code.append(fold);
+      if (tail) code.append(lines(kind,values.slice(values.length - tail)));
+    });
+    return code;
+    };
+    render();
+    body.dataset.loaded = 'true';
+  }
+
   async function showFile(body,id,name,stamp,term) {
     body.textContent = '파일 읽는 중…';
     body.dataset.loading = 'true';
@@ -297,104 +403,7 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
         body.dataset.loaded = 'true';
         return;
       }
-      const {groups,simplified} = compareLines(change.before,change.after);
-      if (change.deleted) note('삭제된 파일 · 이전 내용');
-      else if (change.added) note('추가된 파일');
-      if (!change.added && !change.deleted && change.before !== change.after &&
-          !groups.some(group=>group.kind !== 'same')) note('줄바꿈 형식 또는 마지막 줄바꿈이 변경되었습니다.');
-      if (simplified) note('변경 범위가 커서 일부 줄을 묶어 표시합니다.');
-      if (!groups.length) note('빈 파일');
-      // 변경점만: the changed lines with a few lines around them; long unchanged stretches fold into one row that opens
-      // on a click. 전체 파일: every line. The choice stays for the files opened next.
-      const contextLines = 3;
-      const view = make('div',null,'console-change-view');
-      view.setAttribute('role','radiogroup');
-      view.setAttribute('aria-label','변경 보기 방식');
-      const modes = [['changes','변경점만'],['whole','전체 파일']].map(([value,label])=>{
-        const option = make('button',label,'console-change-view-option');
-        option.type = 'button';
-        option.setAttribute('role','radio');
-        option.addEventListener('click',()=>{ if (wholeFile !== (value === 'whole')) { wholeFile = value === 'whole'; render(); } });
-        return [value,option];
-      });
-      view.append(...modes.map(([,option])=>option));
-      if (groups.some(group=>group.kind === 'same')) body.append(view);
-      let code = null;
-      const render = ()=>{
-        for (const [value,option] of modes) option.setAttribute('aria-checked',String((value === 'whole') === wholeFile));
-        const next = build();
-        if (code) code.replaceWith(next); else if (next.childElementCount) body.append(next);
-        code = next;
-      };
-      const build = ()=>{
-      const code = make('div',null,'console-file-changes-code');
-      code.tabIndex = 0;
-      code.setAttribute('aria-label',wholeFile ? '파일 내용 및 변경된 줄' : '변경된 줄과 주변 줄');
-      let oldLine = 1, newLine = 1;
-      let block = -1, changed = false;
-      const addChangeBar = index=>{
-        const bar = make('div',null,'console-change-hunk');
-        bar.append(make('span',`변경 ${index+1}`));
-        if (change.fingerprint && !simplified) {
-          const undo = make('button','Undo','console-change-button');
-          undo.type = 'button';
-          undo.setAttribute('aria-label',`${name} 변경 ${index+1} Undo`);
-          const actions = make('div',null,'console-branch-row-actions');
-          const yes = make('button','Confirm Undo','console-change-button console-change-danger');
-          const cancel = make('button','Cancel','console-change-button');
-          yes.type = cancel.type = 'button';
-          const dismiss = ()=>{actions.replaceChildren(undo);undo.focus();};
-          undo.addEventListener('click',()=>{actions.replaceChildren(cancel,yes);yes.focus();});
-          cancel.addEventListener('click',dismiss);
-          yes.addEventListener('click',async()=>{
-            yes.disabled = cancel.disabled = true;
-            try {
-              await call('undo',{id,name,version:stamp,fingerprint:change.fingerprint,block:index});
-              await update();
-            } catch (error) {
-              body.querySelector('.console-change-undo-error')?.remove();
-              body.prepend(make('p',error.message,'console-change-undo-error'));
-            } finally { yes.disabled = cancel.disabled = false; if (actions.isConnected) dismiss(); }
-          });
-          actions.append(undo);
-          bar.append(actions);
-        }
-        code.append(bar);
-      };
-      if (!groups.some(group=>group.kind !== 'same') && (change.added || change.deleted || change.before !== change.after)) addChangeBar(++block);
-      // Rows of lines; the line numbers count every line, shown or folded.
-      const lines = (kind,values)=>{
-        const row = make('div',null,`console-change-${kind}`);
-        const markers = values.map(() => {
-          if (kind === 'removed') return `− ${oldLine++}`;
-          if (kind === 'same') oldLine++;
-          return `${kind === 'added' ? '+' : ' '} ${newLine++}`;
-        });
-        const content = make('pre');
-        highlight(content,values.join('\n')+'\n',kind === 'same' ? null : term);
-        row.append(make('pre',markers.join('\n')),content);
-        return row;
-      };
-      groups.forEach(({kind,values},index)=>{
-        if (kind === 'same') changed = false;
-        else if (!changed) {
-          changed = true;
-          addChangeBar(++block);
-        }
-        const head = index === 0 ? 0 : contextLines, tail = index === groups.length - 1 ? 0 : contextLines;
-        if (kind !== 'same' || wholeFile || values.length <= head + tail + 1) { code.append(lines(kind,values)); return; }
-        if (head) code.append(lines(kind,values.slice(0,head)));
-        const hidden = lines(kind,values.slice(head,values.length - tail));
-        const fold = make('button',`⋯ 같은 줄 ${values.length - head - tail}개 · 펼치기`,'console-change-fold');
-        fold.type = 'button';
-        fold.addEventListener('click',()=>fold.replaceWith(hidden));
-        code.append(fold);
-        if (tail) code.append(lines(kind,values.slice(values.length - tail)));
-      });
-      return code;
-      };
-      render();
-      body.dataset.loaded = 'true';
+      drawText(body,change,{name,term,id,stamp});
     } catch (error) {
       if (version !== stamp || session !== id || !body.isConnected) return;
       body.replaceChildren();
@@ -666,7 +675,7 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
     reviewToggle.title = label === 'MR' ? 'GitLab Merge Request: 열린 MR을 보고, 이 브랜치의 MR을 만듭니다.'
       : label === 'PR' ? 'GitHub Pull Request: 열린 PR을 보고, 이 브랜치의 PR을 만듭니다.' : 'PR(GitHub)·MR(GitLab)을 보고 만듭니다.';
   }
-  const reviewSources = {gh:'gh 로그인 사용',glab:'glab 로그인 사용',env:'환경 변수 토큰',saved:'저장한 토큰'};
+  const reviewSources = {os:'이 PC의 Git 로그인 사용',gh:'gh 로그인 사용',glab:'glab 로그인 사용',env:'환경 변수 사용'};
   const smallButton = (label,hint,handler,cls = '') => {
     const control = make('button',label,'console-change-button '+cls);
     control.type = 'button';
@@ -687,7 +696,7 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
     try { info = await call('reviews',{id:session,version}); }
     catch (error) {
       note.textContent = error.message;
-      reviewPanel.replaceChildren(note,...(/토큰|권한/u.test(error.message) ? [tokenForm(null,note)] : []));
+      reviewPanel.replaceChildren(note);
       return;
     }
     reviewFor = reviewShown;
@@ -704,14 +713,14 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
       const own = make('ol',null,'console-stash-list');
       own.append(reviewCard(info.current,note));
       parts.push(own);
-    } else if (info.branch && info.auth) parts.push(createForm(info,note));
-    if (!info.auth) {
-      const how = info.kind === 'gitlab' ? 'GitLab의 Preferences → Access tokens에서 api 권한으로 만든 토큰'
-        : info.kind === 'github' ? 'GitHub의 Settings → Developer settings → Personal access tokens에서 Pull requests 읽기·쓰기(또는 repo) 권한으로 만든 토큰'
-        : 'GitHub 또는 GitLab에서 만든 토큰';
-      parts.push(make('p',info.message ?? `토큰이 있으면 열린 ${label}을 보고 앱에서 바로 만듭니다. ${how}을 저장하세요. 이 PC에 ${info.kind === 'gitlab' ? 'glab' : 'gh'} 로그인이 되어 있으면 저절로 씁니다.`,'console-stash-intro'));
-      parts.push(tokenForm(info,note));
-      if (info.newPage && info.branch) parts.push(smallButton(`브라우저에서 ${label} 만들기`,'토큰 없이 사이트의 만들기 화면을 엽니다.',()=>void openLink(info.newPage,note)));
+    } else if (info.branch && info.kind) parts.push(createForm(info,note));
+    if (!info.kind) {
+      // A host whose name says neither: only which site it is (no token is ever asked for).
+      parts.push(make('p',info.message ?? 'GitHub인지 GitLab인지 고르세요.','console-stash-intro'),siteKindForm(note));
+    } else if (!info.auth) {
+      // No login of this PC user for the site: GitLab makes the MR with the Push; GitHub's page opens filled in.
+      parts.push(make('p',`이 PC의 ${info.host} 로그인 정보가 없어 ${info.via === 'push' ? 'Push로 MR을 만듭니다' : 'Push한 뒤 사이트의 PR 만들기 화면을 채워서 엽니다'}. 열린 ${label}은 사이트에서 봅니다(이 PC에서 Git으로 이 사이트에 로그인하면 앱에서도 보입니다).`,'console-stash-intro'),
+        smallButton(`사이트에서 열린 ${label} 보기`,'시스템 브라우저에서 엽니다.',()=>void openLink(info.listPage,note)));
     } else {
       const others = info.open.filter(item=>item.number !== info.current?.number);
       parts.push(make('h4',`열린 ${label} · ${info.open.length}`));
@@ -719,11 +728,6 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
       for (const item of others) list.append(reviewCard(item,note));
       if (!others.length) list.append(make('li',info.open.length ? `다른 열린 ${label}이 없습니다.` : `열린 ${label}이 없습니다.`,'console-change-empty'));
       parts.push(list);
-      if (info.auth === 'saved') {
-        const change = make('details',null,'console-review-token-change');
-        change.append(make('summary','토큰 바꾸기·지우기'),tokenForm(info,note));
-        parts.push(change);
-      }
     }
     parts.push(note);
     reviewPanel.replaceChildren(...parts);
@@ -738,9 +742,99 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
     if (item.draft) name.prepend(make('span','초안','console-change-chip console-review-draft'));
     title.addEventListener('click',()=>void openLink(item.url,note));
     const actions = make('div',null,'console-stash-actions');
-    actions.append(smallButton('열기','브라우저에서 엽니다.',()=>void openLink(item.url,note)));
+    // 변경점: what this PR/MR carries (its source against its target), opened and closed here.
+    let shown = null;
+    const changesButton = smallButton('변경점','이 PR/MR의 변경 파일과 바뀐 줄을 여기서 열고 닫습니다.',()=>{
+      if (shown) { shown.remove(); shown = null; changesButton.setAttribute('aria-expanded','false'); return; }
+      shown = changesBox(item.target,item.source);
+      shown.classList.add('console-review-card-changes');
+      card.append(shown);
+      changesButton.setAttribute('aria-expanded','true');
+    });
+    changesButton.setAttribute('aria-expanded','false');
+    actions.append(changesButton,smallButton('열기','브라우저에서 엽니다.',()=>void openLink(item.url,note)));
     card.append(title,actions);
     return card;
+  }
+  // The changes a PR/MR carries — head (its source branch; null: the current branch) against base, as the site
+  // compares them. Plain lines, no boxes: › opens and closes the list and each file; one 변경점만 / 전체 choice for all
+  // its files (the Git panel's own comparison, read only when a file is opened).
+  function changesBox(base, head) {
+    const box = make('section',null,'console-review-changes');
+    const top = make('div',null,'console-review-changes-head');
+    const fold = make('button',null,'console-review-fold');
+    fold.type = 'button';
+    fold.setAttribute('aria-expanded','true');
+    const totals = make('span','읽는 중…','console-review-count');
+    fold.append(lineIcon(document,'forward'),make('b',`${base}에 없는 변경`),totals);
+    // One icon button: 변경점만 ↔ 전체 for all of its open files.
+    const opened = new Map();
+    const mode = make('button',null,'console-change-button console-review-mode');
+    mode.type = 'button';
+    const drawMode = ()=>{
+      mode.replaceChildren(lineIcon(document,wholeFile ? 'fold' : 'unfold'));
+      mode.setAttribute('aria-pressed',String(wholeFile));
+      const label = wholeFile ? '지금 전체 파일 · 누르면 변경점만' : '지금 변경점만 · 누르면 전체 파일';
+      mode.title = label;
+      mode.setAttribute('aria-label',label);
+    };
+    mode.addEventListener('click',()=>{
+      wholeFile = !wholeFile;
+      drawMode();
+      for (const [body,{change,name}] of opened) { body.replaceChildren(); drawText(body,change,{name,toggle:false}); }
+    });
+    drawMode();
+    top.append(fold,mode);
+    const list = make('div',null,'console-review-files');
+    box.append(top,list);
+    let loaded = false;
+    const load = async()=>{
+      if (loaded) return;
+      loaded = true;
+      let result;
+      try { result = await call('review-changes',{id:session,version,base,...(head ? {head} : {})}); }
+      catch (error) { totals.textContent = ''; list.replaceChildren(make('p',error.message,'console-stash-intro')); loaded = false; return; }
+      totals.replaceChildren(make('span',`Commit ${result.commits}개 · 파일 ${result.total}개`),
+        make('span',`+${result.added}`,'console-change-chip console-change-chip-plus'),make('span',`−${result.removed}`,'console-change-chip console-change-chip-minus'));
+      list.replaceChildren(...result.files.map(file=>{
+        const row = make('div',null,'console-review-file-row');
+        const open = make('button',null,'console-review-file');
+        open.type = 'button';
+        open.setAttribute('aria-expanded','false');
+        open.append(lineIcon(document,'forward'),make('span',{A:'추가',D:'삭제'}[file.status] ?? '수정','console-change-chip console-change-chip-'+({A:'added',D:'deleted'}[file.status] ?? 'modified')),
+          make('code',file.path),make('small',file.binary ? '바이너리' : `+${file.added} −${file.removed}`));
+        const body = make('div',null,'console-review-file-body');
+        body.hidden = true;
+        open.addEventListener('click',async()=>{
+          const show = body.hidden;
+          body.hidden = !show;
+          open.setAttribute('aria-expanded',String(show));
+          if (!show || body.dataset.loaded || body.dataset.loading) return;
+          body.dataset.loading = 'true';
+          body.textContent = '파일 읽는 중…';
+          try {
+            const change = await call('review-file',{id:session,version,base,path:file.path,...(head ? {head} : {})});
+            body.replaceChildren();
+            if (change.unavailable) body.append(make('p',change.large ? '512KB가 넘는 파일이라 내용을 보여 주지 않습니다.' : '바이너리 파일입니다.','console-file-changes-status'));
+            else { opened.set(body,{change,name:file.path}); drawText(body,change,{name:file.path,toggle:false}); }
+            body.dataset.loaded = 'true';
+          } catch (error) { body.replaceChildren(make('p',error.message,'console-file-changes-status')); }
+          finally { delete body.dataset.loading; }
+        });
+        row.append(open,body);
+        return row;
+      }));
+      if (!result.total) list.append(make('p',`${base}와 다른 점이 없습니다.`,'console-stash-intro'));
+      if (result.total > result.files.length) list.append(make('p',`외 ${result.total - result.files.length}개 파일`,'console-stash-intro'));
+    };
+    fold.addEventListener('click',()=>{
+      const show = list.hidden;
+      list.hidden = !show;
+      fold.setAttribute('aria-expanded',String(show));
+      if (show) void load();
+    });
+    void load();
+    return box;
   }
   function createForm(info,note) {
     const label = info.label;
@@ -765,57 +859,13 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
     body.placeholder = '설명 (선택)';
     body.setAttribute('aria-label','설명');
     body.value = info.suggest?.body ?? '';
-    // The changes it would carry against the chosen target: files with lines, each opening its diff.
-    const changes = make('div',null,'console-review-changes');
-    let changesFor = 0;
-    async function drawChanges() {
-      const marker = ++changesFor;
-      const base = target.value;
-      if (!base) { changes.replaceChildren(make('p','대상이 될 원격 브랜치가 없습니다. 브랜치 관리에서 Fetch하세요.','console-stash-intro')); return; }
-      changes.replaceChildren(make('p','변경점을 읽는 중…','console-stash-intro'));
-      let result;
-      try { result = await call('review-changes',{id:session,version,base}); }
-      catch (error) { if (marker === changesFor) changes.replaceChildren(make('p',error.message,'console-stash-intro')); return; }
-      if (marker !== changesFor) return;
-      const head = make('p',null,'console-review-totals');
-      head.append(make('b',`${base}에 없는 변경`),make('span',`Commit ${result.commits}개 · 파일 ${result.total}개`),
-        make('span',`+${result.added}`,'console-change-chip console-change-chip-plus'),make('span',`−${result.removed}`,'console-change-chip console-change-chip-minus'));
-      const list = make('ul',null,'console-review-files');
-      for (const file of result.files) {
-        const row = make('li');
-        const open = make('button',null,'console-review-file');
-        open.type = 'button';
-        open.setAttribute('aria-expanded','false');
-        open.append(make('span',{A:'추가',D:'삭제'}[file.status] ?? '수정','console-change-chip console-change-chip-'+({A:'added',D:'deleted'}[file.status] ?? 'modified')),make('code',file.path),
-          ...(file.binary ? [make('small','바이너리')] : [make('small',`+${file.added} −${file.removed}`)]));
-        const diff = make('div',null,'console-review-diff');
-        diff.hidden = true;
-        open.addEventListener('click',async()=>{
-          const show = diff.hidden;
-          diff.hidden = !show;
-          open.setAttribute('aria-expanded',String(show));
-          if (!show || diff.dataset.loaded) return;
-          diff.replaceChildren(make('p','읽는 중…','console-stash-intro'));
-          try {
-            const answer = await call('review-file',{id:session,version,base,path:file.path});
-            diff.replaceChildren(...answer.diff.split('\n').filter(line=>!/^(?:diff --git|index |--- |\+\+\+ )/u.test(line)).map(line=>
-              make('div',line || ' ',line.startsWith('@@') ? 'console-change-hunk' : line.startsWith('+') ? 'console-change-added' : line.startsWith('-') ? 'console-change-removed' : '')));
-            if (answer.cut) diff.append(make('p','앞부분 256KB만 보여 줍니다.','console-stash-intro'));
-            diff.dataset.loaded = 'true';
-          } catch (error) { diff.replaceChildren(make('p',error.message,'console-stash-intro')); }
-        });
-        row.append(open,diff);
-        list.append(row);
-      }
-      if (!result.total) list.append(make('li',`${base}와 다른 점이 없습니다.`,'console-change-empty'));
-      if (result.total > result.files.length) list.append(make('li',`외 ${result.total - result.files.length}개 파일`,'console-stash-intro'));
-      changes.replaceChildren(head,list);
-    }
-    target.addEventListener('change',()=>void drawChanges());
-    void drawChanges();
-    const submit = make('button',`${label} 만들기`,'console-change-button console-change-primary');
+    // The changes it would carry against the chosen target (opens and closes; each file opens its comparison).
+    let changes = target.value ? changesBox(target.value,null) : make('p','대상이 될 원격 브랜치가 없습니다. 브랜치 관리에서 Fetch하세요.','console-stash-intro');
+    target.addEventListener('change',()=>{ const next = changesBox(target.value,null); changes.replaceWith(next); changes = next; });
+    const submit = make('button',info.via === 'page' ? `${label} 만들기 (사이트에서)` : `${label} 만들기`,'console-change-button console-change-primary');
     submit.type = 'submit';
-    submit.title = '원격에 아직 없는 Commit은 먼저 Push합니다.';
+    submit.title = info.via === 'push' ? 'Push하면서 GitLab이 MR을 만듭니다.'
+      : info.via === 'page' ? 'Push한 뒤 사이트의 PR 만들기 화면을 제목·설명을 채워 엽니다.' : '원격에 아직 없는 Commit은 먼저 Push합니다.';
     submit.disabled = !target.options.length;
     const row = make('div',null,'console-review-submit');
     row.append(submit);
@@ -836,27 +886,21 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
     });
     return form;
   }
-  function tokenForm(info,note) {
+  // A host whose name says neither: only which site it is.
+  function siteKindForm(note) {
     const form = make('form',null,'console-review-token');
     const kind = make('select');
     kind.setAttribute('aria-label','사이트 종류');
-    for (const [value,text] of [['github','GitHub'],['gitlab','GitLab']]) { const option = make('option',text); option.value = value; option.selected = info?.kind === value; kind.append(option); }
-    kind.hidden = Boolean(info?.kind);
-    const secret = make('input');
-    secret.type = 'password';
-    secret.autocomplete = 'off';
-    secret.setAttribute('aria-label','토큰');
-    secret.placeholder = info?.kind === 'gitlab' ? 'GitLab 토큰 (glpat-…)' : info?.kind === 'github' ? 'GitHub 토큰 (github_pat_… 또는 ghp_…)' : '토큰';
-    const save = make('button','토큰 저장','console-change-button console-change-primary');
+    for (const [value,text] of [['gitlab','GitLab'],['github','GitHub']]) { const option = make('option',text); option.value = value; kind.append(option); }
+    const save = make('button','저장','console-change-button console-change-primary');
     save.type = 'submit';
-    form.append(kind,secret,save);
-    const send = async input => {
-      for (const control of form.querySelectorAll('button,input,select')) control.disabled = true;
-      try { const result = await call('review-token',{id:session,version,...input}); await drawReview(result.message); }
-      catch (error) { note.textContent = error.message; for (const control of form.querySelectorAll('button,input,select')) control.disabled = false; }
-    };
-    if (info?.auth === 'saved') form.append(smallButton('토큰 지우기','이 사이트에 저장한 토큰을 지웁니다.',()=>void send({remove:true}),'console-change-danger'));
-    form.addEventListener('submit',event=>{ event.preventDefault(); void send({kind:kind.value,token:secret.value}); });
+    form.append(kind,save);
+    form.addEventListener('submit',async event=>{
+      event.preventDefault();
+      kind.disabled = save.disabled = true;
+      try { const result = await call('review-kind',{id:session,version,kind:kind.value}); await update(); await drawReview(result.message); }
+      catch (error) { note.textContent = error.message; kind.disabled = save.disabled = false; }
+    });
     return form;
   }
   // ── 무시: one box and 등록 (the pattern goes into the repository's .gitignore) ──
