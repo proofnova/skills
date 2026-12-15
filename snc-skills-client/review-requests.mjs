@@ -184,6 +184,44 @@ export function createReviewRequests({store, seal = text => 'local:' + text, uns
     return {message:`${place.remote.host} 토큰을 저장했습니다.`};
   }
 
+  // What a new PR/MR would carry: the files changed on this branch since it left the target (target...HEAD, as the
+  // site shows it), with lines added and removed, and the commits; one file's diff on request.
+  async function targetRef(repository, info, git, base) {
+    const place = await target(repository,info,git);
+    const name = typeof base === 'string' ? base : '';
+    if (!info.remote.some(item=>item.remote === place.remoteName && item.name === name)) throw new Error('대상 브랜치를 원격 브랜치 목록에서 고르세요.');
+    return `refs/remotes/${place.remoteName}/${name}`;
+  }
+  async function changes(repository, info, git, base) {
+    const ref = await targetRef(repository,info,git,base);
+    const [status,counts,log] = await Promise.all([
+      git(repository,['diff','--name-status','--no-renames','-z',`${ref}...HEAD`],8*1024*1024,30000),
+      git(repository,['diff','--numstat','--no-renames','-z',`${ref}...HEAD`],8*1024*1024,30000),
+      git(repository,['log','--no-merges','--format=%s','-n','200',`${ref}..HEAD`],1024*1024,30000),
+    ]);
+    const lines = new Map();
+    for (const row of counts.toString('utf8').split('\0')) {
+      const match = /^(\d+|-)\t(\d+|-)\t([\s\S]+)$/u.exec(row);
+      if (match) lines.set(match[3],match[1] === '-' ? null : {added:Number(match[1]),removed:Number(match[2])});
+    }
+    const parts = status.toString('utf8').split('\0');
+    const files = [];
+    for (let index = 0; index + 1 < parts.length; index += 2) {
+      const path = parts[index + 1];
+      files.push({status:parts[index].slice(0,1),path,...(lines.get(path) ?? {binary:true})});
+    }
+    const commits = log.toString('utf8').split('\n').filter(Boolean);
+    return {base,files:files.slice(0,300),total:files.length,commits:commits.length,
+      added:files.reduce((sum,file)=>sum + (file.added ?? 0),0),removed:files.reduce((sum,file)=>sum + (file.removed ?? 0),0)};
+  }
+  async function fileDiff(repository, info, git, base, name) {
+    const ref = await targetRef(repository,info,git,base);
+    if (typeof name !== 'string' || !name || name.length > 1000) throw new Error('파일을 고르세요.');
+    const output = await git(repository,['diff','--no-renames','--no-color',`${ref}...HEAD`,'--',name],2*1024*1024,30000);
+    const text = output.toString('utf8');
+    return {path:name,diff:text.length > 256 * 1024 ? text.slice(0,256 * 1024) : text,cut:text.length > 256 * 1024};
+  }
+
   // A link may be opened only on the host of this repository.
   async function link(repository, info, git, url) {
     const place = await target(repository,info,git);
@@ -193,7 +231,7 @@ export function createReviewRequests({store, seal = text => 'local:' + text, uns
     return parsed.href;
   }
 
-  return {status,create,saveToken,link,target,checked,hint};
+  return {status,create,saveToken,link,target,checked,hint,changes,fileDiff};
 }
 
 // gh or glab, when installed and signed in to that host (no window, no prompt).

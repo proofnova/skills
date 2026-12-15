@@ -75,7 +75,15 @@ test('GitHub: open pull requests are listed with the token of gh; a new one push
   git('switch','-qc','feature/login');
   await writeFile(path.join(git('rev-parse','--show-toplevel'),'b.txt'),'two\n');
   git('add','b.txt'); git('commit','-qm','login screen');
-  await assert.rejects(act('review-create',{expectedBranch:'feature/login',title:'Login',base:'feature/login'}),/다른 대상 브랜치/u);
+  // What it would carry against the target, as the site shows it (target...HEAD), and one file's diff.
+  await writeFile(path.join(git('rev-parse','--show-toplevel'),'a.txt'),'one\nmore\n');
+  git('add','a.txt'); git('commit','-qm','more lines');
+  const carried = await act('review-changes',{base:'main'});
+  assert.deepEqual(carried.files.map(file=>[file.status,file.path,file.added,file.removed]),[['M','a.txt',1,0],['A','b.txt',1,0]]);
+  assert.deepEqual([carried.commits,carried.total,carried.added,carried.removed],[2,2,2,0]);
+  const shown = await act('review-file',{base:'main',path:'a.txt'});
+  assert.match(shown.diff,/^\+more$/mu);
+  await assert.rejects(act('review-changes',{base:'no-such-branch'}),/원격 브랜치 목록/u);
   await assert.rejects(act('review-create',{expectedBranch:'feature/login',title:'',base:'main'}),/제목/u);
   answers.push([201,{number:8,title:'Login screen',html_url:'https://github.com/acme/app/pull/8',head:{ref:'feature/login'},base:{ref:'main'},user:{login:'me'},draft:true}]);
   const made = await act('review-create',{expectedBranch:'feature/login',title:'Login screen',body:'- login screen',base:'main',draft:true});

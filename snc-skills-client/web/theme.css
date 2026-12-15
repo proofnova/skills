@@ -528,3 +528,7 @@ label { color: var(--muted); }
 .console-tools .console-review-token-change summary { color: var(--muted); }
 .console-tools .console-ignore input { color: var(--white); background: var(--theme-button-surface); border-color: var(--line); }
 .console-tools .console-ignore-note { color: var(--muted); }
+.console-tools .console-review-file:hover,.console-tools .console-review-file[aria-expanded="true"] { background: var(--theme-button-hover); }
+.console-tools .console-review-file small { color: var(--muted); }
+.console-tools .console-review-diff { color: var(--white); background: var(--theme-inset); }
+.console-tools .console-review-diff > .console-change-hunk { color: var(--theme-accent-hover); background: var(--theme-button-surface); }

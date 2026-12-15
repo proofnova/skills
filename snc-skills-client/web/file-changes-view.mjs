@@ -765,23 +765,68 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
     body.placeholder = '설명 (선택)';
     body.setAttribute('aria-label','설명');
     body.value = info.suggest?.body ?? '';
-    const draftLabel = make('label',null,'console-stash-option');
-    const draft = make('input');
-    draft.type = 'checkbox';
-    draftLabel.append(draft,make('span','초안(Draft)으로'));
+    // The changes it would carry against the chosen target: files with lines, each opening its diff.
+    const changes = make('div',null,'console-review-changes');
+    let changesFor = 0;
+    async function drawChanges() {
+      const marker = ++changesFor;
+      const base = target.value;
+      if (!base) { changes.replaceChildren(make('p','대상이 될 원격 브랜치가 없습니다. 브랜치 관리에서 Fetch하세요.','console-stash-intro')); return; }
+      changes.replaceChildren(make('p','변경점을 읽는 중…','console-stash-intro'));
+      let result;
+      try { result = await call('review-changes',{id:session,version,base}); }
+      catch (error) { if (marker === changesFor) changes.replaceChildren(make('p',error.message,'console-stash-intro')); return; }
+      if (marker !== changesFor) return;
+      const head = make('p',null,'console-review-totals');
+      head.append(make('b',`${base}에 없는 변경`),make('span',`Commit ${result.commits}개 · 파일 ${result.total}개`),
+        make('span',`+${result.added}`,'console-change-chip console-change-chip-plus'),make('span',`−${result.removed}`,'console-change-chip console-change-chip-minus'));
+      const list = make('ul',null,'console-review-files');
+      for (const file of result.files) {
+        const row = make('li');
+        const open = make('button',null,'console-review-file');
+        open.type = 'button';
+        open.setAttribute('aria-expanded','false');
+        open.append(make('span',{A:'추가',D:'삭제'}[file.status] ?? '수정','console-change-chip console-change-chip-'+({A:'added',D:'deleted'}[file.status] ?? 'modified')),make('code',file.path),
+          ...(file.binary ? [make('small','바이너리')] : [make('small',`+${file.added} −${file.removed}`)]));
+        const diff = make('div',null,'console-review-diff');
+        diff.hidden = true;
+        open.addEventListener('click',async()=>{
+          const show = diff.hidden;
+          diff.hidden = !show;
+          open.setAttribute('aria-expanded',String(show));
+          if (!show || diff.dataset.loaded) return;
+          diff.replaceChildren(make('p','읽는 중…','console-stash-intro'));
+          try {
+            const answer = await call('review-file',{id:session,version,base,path:file.path});
+            diff.replaceChildren(...answer.diff.split('\n').filter(line=>!/^(?:diff --git|index |--- |\+\+\+ )/u.test(line)).map(line=>
+              make('div',line || ' ',line.startsWith('@@') ? 'console-change-hunk' : line.startsWith('+') ? 'console-change-added' : line.startsWith('-') ? 'console-change-removed' : '')));
+            if (answer.cut) diff.append(make('p','앞부분 256KB만 보여 줍니다.','console-stash-intro'));
+            diff.dataset.loaded = 'true';
+          } catch (error) { diff.replaceChildren(make('p',error.message,'console-stash-intro')); }
+        });
+        row.append(open,diff);
+        list.append(row);
+      }
+      if (!result.total) list.append(make('li',`${base}와 다른 점이 없습니다.`,'console-change-empty'));
+      if (result.total > result.files.length) list.append(make('li',`외 ${result.total - result.files.length}개 파일`,'console-stash-intro'));
+      changes.replaceChildren(head,list);
+    }
+    target.addEventListener('change',()=>void drawChanges());
+    void drawChanges();
     const submit = make('button',`${label} 만들기`,'console-change-button console-change-primary');
     submit.type = 'submit';
+    submit.title = '원격에 아직 없는 Commit은 먼저 Push합니다.';
     submit.disabled = !target.options.length;
     const row = make('div',null,'console-review-submit');
-    row.append(draftLabel,make('span',target.options.length ? '원격에 아직 없는 Commit은 먼저 Push합니다.' : '대상이 될 원격 브랜치가 없습니다. 브랜치 관리에서 Fetch하세요.','console-stash-intro'),submit);
-    form.append(route,titleInput,body,row);
+    row.append(submit);
+    form.append(route,titleInput,body,changes,row);
     form.addEventListener('submit',async event=>{
       event.preventDefault();
       for (const control of form.querySelectorAll('button,input,select,textarea')) control.disabled = true;
       note.textContent = `${label}을 만드는 중…`;
       reviewBusy = true;
       try {
-        const result = await call('review-create',{id:session,version,expectedBranch:summary?.branch ?? null,title:titleInput.value,body:body.value,base:target.value,draft:draft.checked});
+        const result = await call('review-create',{id:session,version,expectedBranch:summary?.branch ?? null,title:titleInput.value,body:body.value,base:target.value});
         await update();
         await drawReview(result.message);
       } catch (error) {

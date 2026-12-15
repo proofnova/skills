@@ -841,3 +841,14 @@ main:has(> .console-full) > .console-analysis-guidance { margin: 0 0 8px; font-s
 .console-ignore input { flex: 1 1 240px; min-width: 0; min-height: 32px; margin: 0; padding: 5px 9px; border: 1px solid #3a5272; border-radius: 8px; background: #0d1929; color: inherit; font: .8rem/1.4 Consolas,'Liberation Mono',monospace; }
 .console-ignore-note { flex-basis: 100%; margin: 0; color: var(--console-muted); font-size: .74rem; }
 .console-ignore-note:empty { display: none; }
+/* PR/MR: the changes a new one would carry (files and lines against the target); a file opens its diff. */
+.console-review-changes { display: grid; gap: 6px; }
+.console-review-totals { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; font-size: .78rem; }
+.console-review-files { display: grid; gap: 3px; max-height: 420px; overflow: auto; margin: 0; padding: 0; list-style: none; }
+.console-review-file { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 28px; padding: 3px 8px; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; font-size: .78rem; text-align: left; cursor: pointer; }
+.console-review-file:hover,.console-review-file[aria-expanded="true"] { background: #1a2c44; }
+.console-review-file code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: Consolas,'Liberation Mono',monospace; }
+.console-review-file small { color: var(--console-muted); white-space: nowrap; }
+.console-review-diff { margin: 2px 0 6px; max-height: 480px; overflow: auto; border-radius: 6px; background: #0d1727; font: .74rem/1.5 Consolas,'Liberation Mono',monospace; white-space: pre; }
+.console-review-diff > div { padding: 0 8px; min-width: max-content; }
+.console-review-diff > .console-change-hunk { color: #b7d5fc; background: #1a2c45; }

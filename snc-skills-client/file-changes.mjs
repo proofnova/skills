@@ -208,7 +208,7 @@ async function branchInfo(repository) {
 }
 
 const gitOperations = ['fetch','pull','push','switch','track','delete-local','delete-remote'];
-const reviewActions = ['reviews','review-create','review-token','review-open'];
+const reviewActions = ['reviews','review-create','review-token','review-open','review-changes','review-file'];
 const ignoreActions = ['ignore-add'];
 const integrationOperations = ['merge','merge-selected','cherry-pick','continue','abort','skip'];
 const stashOperations = ['stash-save','stash-apply','stash-pop','stash-drop'];
@@ -520,14 +520,18 @@ async function gitFiles(directory, repository) {
   const relative = path.relative(repository,directory).split(path.sep).join('/');
   const scope = relative ? [relative] : [];
   const head = await gitHead(repository);
-  const [tracked,index,untracked,autoCrlf] = await Promise.all([
-    head && oidPattern.test(head) ? git(repository,['ls-tree','-rz',head,'--',...scope]) : Buffer.alloc(0),
-    git(repository,['ls-files','-c','--eol','-z','--',...scope]),
+  const committed = head && oidPattern.test(head);
+  const [tracked,index,untracked,autoCrlf,differ] = await Promise.all([
+    committed ? git(repository,['ls-tree','-rz',head,'--',...scope]) : Buffer.alloc(0),
+    git(repository,['ls-files','-c','-z','--',...scope]),
     git(repository,['ls-files','-o','--exclude-standard','-z','--',...scope]),
     git(repository,['config','--get','core.autocrlf']).then(buffer=>buffer.toString().trim()).catch(error=>{
       if (error.code === 1 && !error.stderr?.length) return '';
       throw error;
     }),
+    // The tracked files Git sees as different from HEAD (quick: Git's stat cache). Only these are read and compared;
+    // the others are unchanged. Without it (an error) every tracked file is compared, as before.
+    committed ? git(repository,['diff','--name-only','--no-renames','-z','HEAD','--',...scope],32*1024*1024,60000).catch(()=>null) : null,
   ]);
   const prefix = relative ? relative + '/' : '';
   const baseline = new Map();
@@ -546,17 +550,27 @@ async function gitFiles(directory, repository) {
     const name = add(match[3]);
     if (name) baseline.set(name,match[2]);
   }
-  for (const row of index.toString('utf8').split('\0')) {
-    const separator = row.indexOf('\t');
-    if (separator < 0) continue;
-    const name = add(row.slice(separator+1));
-    const attributes = row.slice(0,separator).trimEnd();
-    if (name && /^i\/lf\s+w\/crlf\s+attr\//u.test(attributes) && !attributes.includes('attr/-text') &&
-        (/attr\/(?:text|eol=)/u.test(attributes) || /^(true|input)$/i.test(autoCrlf))) normalize.add(name);
-  }
+  for (const full of index.toString('utf8').split('\0')) if (full) add(full);
+  const candidates = differ ? new Set(differ.toString('utf8').split('\0').filter(full=>full.startsWith(prefix)).map(full=>full.slice(prefix.length)).filter(Boolean)) : null;
+  // Line endings (CRLF in the folder, LF in Git) of the files compared: git ls-files --eol reads each file, so only
+  // the candidates are asked about (all of them without the candidates).
+  const lineEndings = async paths => {
+    const output = await git(repository,['ls-files','-c','--eol','-z','--',...paths],32*1024*1024,60000);
+    for (const row of output.toString('utf8').split('\0')) {
+      const separator = row.indexOf('\t');
+      if (separator < 0) continue;
+      const full = row.slice(separator+1);
+      if (!full.startsWith(prefix)) continue;
+      const attributes = row.slice(0,separator).trimEnd();
+      if (/^i\/lf\s+w\/crlf\s+attr\//u.test(attributes) && !attributes.includes('attr/-text') &&
+          (/attr\/(?:text|eol=)/u.test(attributes) || /^(true|input)$/i.test(autoCrlf))) normalize.add(full.slice(prefix.length));
+    }
+  };
+  if (!candidates) await lineEndings(scope);
+  else { const list = [...candidates]; for (let start = 0; start < list.length; start += 200) await lineEndings(list.slice(start,start + 200).map(name=>prefix + name)); }
   for (const name of untracked.toString('utf8').split('\0')) add(name);
   for (const name of await ignoredLogs(repository, scope)) add(name);
-  return {names:[...names],baseline,normalize,head};
+  return {names:[...names],baseline,normalize,head,candidates};
 }
 
 async function walk(root) {
@@ -780,9 +794,11 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
     let visited = 0;
     // An incomplete directory walk cannot prove that a missing path is new.
     for (const name of names) {
+      const old = previous.get(name);
+      // A committed file Git sees unchanged against HEAD is not read again (nor counted toward the limit).
+      if (repository && source.candidates && old !== undefined && !source.candidates.has(name)) continue;
       if (++visited > maxEntries) { omitted++; break; }
       if (!safeName(name)) continue;
-      const old = previous.get(name);
       if (isLog(name)) {
         const info = await lstat(path.join(folder,...name.split('/'))).catch(()=>null);
         if (info && !info.isFile()) continue;
@@ -1077,6 +1093,8 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
       if (action === 'branches') return info;
       if (ignoreActions.includes(action)) return ignoreAction(repository,input);
       if (action === 'reviews') return reviews.status(repository,info,git);
+      if (action === 'review-changes') return reviews.changes(repository,info,git,input.base);
+      if (action === 'review-file') return reviews.fileDiff(repository,info,git,input.base,input.path);
       if (action === 'review-token') return reviews.saveToken(repository,info,git,input);
       if (action === 'review-open') {
         const url = await reviews.link(repository,info,git,input.url);

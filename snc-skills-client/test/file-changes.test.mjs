@@ -640,3 +640,21 @@ test('무시: patterns typed in go into .gitignore (CRLF kept, blanks, comments 
   ({version} = await changes('list'));
   await assert.rejects(changes('ignore-add',{version,text:'/'}),/모든 파일/u);
 });
+
+test('a repository with more than 10,000 committed files lists every change: unchanged committed files are not read or counted',async t=>{
+  const {root,file,changes} = await setup(t);
+  const git = initRepository(root);
+  git('config','gc.auto','0'); // no background gc still writing when the folder is removed
+  for (let folder = 0; folder < 101; folder++) {
+    await mkdir(file(`m${folder}`));
+    await Promise.all(Array.from({length:100},(_,index)=>writeFile(file(`m${folder}/f${index}.txt`),`${folder}/${index}\n`)));
+  }
+  git('add','.'); git('commit','-qm','base');
+  await writeFile(file('m7/f7.txt'),'changed\n');
+  await writeFile(file('new.txt'),'new\n');
+  await rm(file('m9/f9.txt'));
+  const {files,omitted,changes:listed} = await changes('choose');
+  assert.deepEqual(files,['m7/f7.txt','m9/f9.txt','new.txt']);
+  assert.equal(omitted,0);
+  assert.deepEqual([listed['m7/f7.txt'].kind,listed['m9/f9.txt'].kind,listed['new.txt'].kind],['modified','deleted','added']);
+});
