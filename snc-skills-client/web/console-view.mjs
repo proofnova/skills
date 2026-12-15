@@ -5,6 +5,7 @@ import {createBrowserView} from './browser-view.mjs';
 import {codeBlocks,fileProposals,isRemoval,mentionedPaths,nameFromLine,relativeInstruction,relativePath,writtenPaths} from './file-proposals.mjs';
 import {targetBrief,workRequest} from './work-command.mjs';
 import {loading} from './loading.mjs';
+import {createPromptHistory,historyKey} from './prompt-history.mjs';
 
 const labels = { project: "프로젝트", employee: "직원", business: "업무" };
 const imageTypes = ['image/png', 'image/jpeg', 'image/webp'];
@@ -2375,7 +2376,9 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   const composeBox = make("div", "", "console-compose-box");
   composeBox.append(completionPanel, queueView, attachmentsLabel, prompt, actions);
   composer.append(goalTray, composeBox, status);
+  const history = createPromptHistory(window.localStorage);
   prompt.addEventListener("input", event => {
+    history.edited();
     updatePrompt();
     if (!event.isComposing) updateCompletion();
   });
@@ -2415,6 +2418,18 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
         return;
       }
     }
+    // ↑ / ↓: the instructions sent before (명령 이력).
+    const direction = historyKey(event, prompt);
+    if (direction) {
+      const text = history.move(direction, prompt.value);
+      if (text === null) return;
+      event.preventDefault();
+      prompt.value = text;
+      prompt.setSelectionRange(text.length, text.length);
+      sizePrompt();
+      updatePrompt();
+      return;
+    }
     if (event.key !== "Enter" || event.shiftKey || event.repeat) return;
     event.preventDefault();
     if (!send.disabled) composer.requestSubmit();
@@ -2425,6 +2440,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   composer.addEventListener("submit", event => {
     event.preventDefault();
     if (send.disabled) return;
+    history.add(prompt.value);
     if ((submitting || liveTurn() || runningWork()) && !draining) {
       // An answer or a work run is still going: the instruction (with what is attached to it) waits and goes when it
       // ends, as Codex queues messages; 바로 보내기 sends it at once.

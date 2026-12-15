@@ -263,6 +263,16 @@ test('stash saves, applies with its index, pops, and drops without applying',asy
   };
   const [first] = await act('stash-save',{label:'before review',untracked:true});
   assert.match(first.message,/before review/u);
+  // Each stash carries its name, branch and time; the list counts them; its files can be read before applying.
+  assert.equal(first.label,'before review');
+  assert.equal(first.branch,'main');
+  assert.ok(Math.abs(first.at - Date.now()) < 120000);
+  let count;
+  ({version,stashes:count} = await changes('list'));
+  assert.equal(count,1);
+  const {files:kept} = await changes('stash-files',{version,ref:first.ref,oid:first.oid});
+  assert.deepEqual(kept.map(item=>[item.status,item.path]).sort(),[['A','extra.txt'],['M','source.txt']]);
+  await assert.rejects(changes('stash-files',{version,ref:first.ref,oid:'0'.repeat(40)}),/변경되었습니다/u);
   assert.equal(git('status','--porcelain'),'');
   await assert.rejects(changes('stash-drop',{version,expectedBranch:'main',ref:first.ref,oid:'0'.repeat(40)}),/변경되었습니다/u);
   assert.equal((await act('stash-apply',{...first,restoreIndex:true})).length,1);
@@ -602,4 +612,31 @@ test('log files show in the changes, also ignored ones; a large log is listed by
   assert.ok(/^\d{5} /u.test(end.tail),'starts at a whole line');
   // A large log is not deleted from here (it has no content hash to check).
   await assert.rejects(changes('discard',{id:'logs',name:'logs/big.log',version:listed.version}),/큰 로그/u);
+});
+
+test('무시: patterns typed in go into .gitignore (CRLF kept, blanks, comments and repeats skipped) and leave the list',async t=>{
+  const {root,file,changes} = await setup(t);
+  const git = initRepository(root);
+  await writeFile(file('.gitignore'),'# build\r\nnode_modules/\r\n');
+  await writeFile(file('app.js'),'one\n');
+  git('add','.gitignore','app.js'); git('commit','-qm','base');
+  await writeFile(file('app.js'),'two\n');
+  await writeFile(file('cache.tmp'),'x\n');
+  await mkdir(file('out'));
+  await writeFile(file('out/bundle.js'),'x\n');
+  let {version,files} = await changes('choose');
+  assert.ok(files.includes('cache.tmp') && files.includes('out/bundle.js'));
+  const result = await changes('ignore-add',{version,text:'cache.tmp\n\n# note\nout/\nnode_modules/\n'});
+  assert.deepEqual(result.added,['cache.tmp','out/']);
+  assert.equal(await readFile(file('.gitignore'),'utf8'),'# build\r\nnode_modules/\r\ncache.tmp\r\nout/\r\n');
+  ({version,files} = await changes('list'));
+  assert.ok(!files.includes('cache.tmp') && !files.includes('out/bundle.js'),'the new files are gone from the list');
+  assert.equal((await changes('ignore-add',{version,text:'out/'})).message,'이미 등록된 패턴입니다.');
+  ({version} = await changes('list'));
+  // A tracked file is not hidden by .gitignore alone: the answer says so.
+  assert.match((await changes('ignore-add',{version,text:'/app.js'})).message,/추적 중인 파일 1개/u);
+  ({version} = await changes('list'));
+  await assert.rejects(changes('ignore-add',{version,text:'  \n# only a comment'}),/패턴을 입력하세요/u);
+  ({version} = await changes('list'));
+  await assert.rejects(changes('ignore-add',{version,text:'/'}),/모든 파일/u);
 });

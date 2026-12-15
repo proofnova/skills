@@ -174,8 +174,35 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
   commitForm.append(commitMessage,authorFields,commitButton);
   commitForm.hidden = true;
   // The work folder is chosen with the command prompt's folder button; this panel has no button of its own for it.
+  // Stash: changes put aside for a while (and back), with the number kept.
+  const stashToggle = make('button',null,'console-change-button console-stash-toggle');
+  stashToggle.type = 'button';
+  stashToggle.hidden = true;
+  stashToggle.setAttribute('aria-expanded','false');
+  const stashPanel = make('section',null,'console-stash');
+  stashPanel.setAttribute('aria-label','Stash');
+  stashPanel.hidden = true;
   const tools = make('div',null,'console-change-tools');
-  tools.append(branch,pullNow,pushNow,commitToggle,refresh);
+  // PR (GitHub) / MR (GitLab): the open ones and a new one for the current branch.
+  const reviewToggle = make('button',null,'console-change-button console-review-toggle');
+  reviewToggle.type = 'button';
+  reviewToggle.hidden = true;
+  reviewToggle.setAttribute('aria-expanded','false');
+  const reviewPanel = make('section',null,'console-stash console-review');
+  reviewPanel.setAttribute('aria-label','PR/MR');
+  reviewPanel.hidden = true;
+  // The label (PR, MR or PR/MR), the number open once read, and which repository and branch the panel shows.
+  let reviewLabel = null, reviewCount = null, reviewFor, reviewShown, reviewBusy = false;
+  // 무시: the .gitignore patterns, typed in directly.
+  const ignoreToggle = make('button','무시','console-change-button console-review-toggle');
+  ignoreToggle.type = 'button';
+  ignoreToggle.hidden = true;
+  ignoreToggle.title = '무시할 파일 패턴을 .gitignore에 등록합니다.';
+  ignoreToggle.setAttribute('aria-expanded','false');
+  const ignorePanel = make('form',null,'console-ignore');
+  ignorePanel.setAttribute('aria-label','무시 (.gitignore)');
+  ignorePanel.hidden = true;
+  tools.append(branch,pullNow,pushNow,stashToggle,reviewToggle,ignoreToggle,commitToggle,refresh);
   heading.append(title,tools);
   const status = make('p',null,'console-file-changes-status');
   status.setAttribute('role','status');
@@ -200,7 +227,7 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
   repositories.setAttribute('role','radiogroup');
   repositories.setAttribute('aria-label','Git 저장소 선택');
   repositories.hidden = true;
-  element.append(heading,repositories,status,commitForm,searchForm,list);
+  element.append(heading,repositories,status,commitForm,stashPanel,reviewPanel,ignorePanel,searchForm,list);
   let session = null;
   let sequence = 0;
   let searchSequence = 0;
@@ -392,12 +419,30 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
     const gap = git ? result.upstream : null;
     branch.textContent = git ? `⎇ ${result.branch ?? '분리된 HEAD'}` : '';
     // ↓ commits on the remote to Pull, ↑ commits here to Push; a click opens the branch manager to do it.
-    pullNow.hidden = !gap?.behind;
-    pushNow.hidden = !gap?.ahead;
-    pullNow.lastChild.textContent = String(gap?.behind ?? '');
-    pushNow.lastChild.textContent = String(gap?.ahead ?? '');
-    pullNow.title = gap?.behind ? `원격의 새 Commit ${gap.behind}개를 Pull합니다.` : '';
-    pushNow.title = gap?.ahead ? `아직 Push하지 않은 Commit ${gap.ahead}개를 Push합니다.` : '';
+    stashToggle.hidden = !git;
+    stashToggle.replaceChildren(make('span','Stash'),...(result?.stashes ? [make('b',String(result.stashes),'console-change-sync-count')] : []));
+    stashToggle.title = result?.stashes ? `보관한 변경 ${result.stashes}개 · 지금 변경을 잠시 치워 둘 수도 있습니다.` : '지금 변경을 잠시 치워 둡니다 (Stash).';
+    if (!git) { stashPanel.hidden = true; stashToggle.setAttribute('aria-expanded','false'); }
+    // Pull and Push are always there for a Git repository; the number (and the color) only when something is due.
+    pullNow.hidden = pushNow.hidden = !git;
+    pullNow.lastChild.textContent = gap?.behind ? String(gap.behind) : '';
+    pushNow.lastChild.textContent = gap?.ahead ? String(gap.ahead) : '';
+    pullNow.toggleAttribute('data-due',Boolean(gap?.behind));
+    pushNow.toggleAttribute('data-due',Boolean(gap?.ahead));
+    pullNow.title = gap?.behind ? `원격의 새 Commit ${gap.behind}개를 Pull합니다.` : gap ? '원격에서 새 Commit을 가져옵니다 (Pull).' : '연결된 원격 브랜치가 없습니다. 브랜치 관리에서 고릅니다.';
+    pushNow.title = gap?.ahead ? `아직 Push하지 않은 Commit ${gap.ahead}개를 Push합니다.` : gap ? '올릴 Commit이 없습니다. 눌러서 원격과 맞춰 볼 수 있습니다 (Push).' : '원격에 이 브랜치를 올리고 연결합니다 (Push).';
+    // The open Stash panel follows the repository shown.
+    if (!stashPanel.hidden && !stashBusy && (result?.shown ?? result?.folder) !== stashShown) void drawStash();
+    // 무시: for a Git repository.
+    ignoreToggle.hidden = !git;
+    if (!git) { ignorePanel.hidden = true; ignoreToggle.setAttribute('aria-expanded','false'); }
+    // PR/MR: only for a repository with a GitHub or GitLab remote; its panel follows the repository and branch too.
+    reviewToggle.hidden = !git || !result?.review;
+    if (reviewToggle.hidden) { reviewPanel.hidden = true; reviewToggle.setAttribute('aria-expanded','false'); }
+    if (reviewLabel !== result?.review || reviewFor !== `${result?.shown ?? result?.folder}|${result?.branch}`) reviewCount = null;
+    reviewLabel = result?.review ?? null;
+    drawReviewToggle();
+    if (!reviewPanel.hidden && !reviewBusy && reviewShown !== `${result?.shown ?? result?.folder}|${result?.branch}`) void drawReview();
     drawRepositories(result);
     branch.title = '로컬·원격 브랜치 관리';
     searchForm.hidden = !result?.files.length;
@@ -519,6 +564,292 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
     }));
   }
 
+  // ── Stash ──
+  const ago = at => {
+    if (!at) return '';
+    const minutes = Math.max(0, Math.round((Date.now() - at) / 60000));
+    return minutes < 1 ? '방금' : minutes < 60 ? `${minutes}분 전` : minutes < 1440 ? `${Math.round(minutes / 60)}시간 전` : `${Math.round(minutes / 1440)}일 전`;
+  };
+  const statusNames = {A:'추가',M:'수정',D:'삭제',R:'이름 변경',C:'복사',T:'형식'};
+  let stashBusy = false, stashShown;
+  async function drawStash(message = '') {
+    stashShown = summary?.shown ?? summary?.folder;
+    const note = make('p',message,'console-stash-note');
+    note.setAttribute('role','status');
+    let entries = [];
+    try { entries = await call('stashes',{id:session,version}); }
+    catch (error) { stashPanel.replaceChildren(note); note.textContent = error.message; return; }
+    // Save: the current changes, new files included unless unticked, under an optional name.
+    const save = make('form',null,'console-stash-save');
+    const name = make('input');
+    name.maxLength = 120;
+    name.placeholder = '이름 (선택) · 예: 로그인 작업 중';
+    name.setAttribute('aria-label','보관 이름');
+    const withNew = make('label',null,'console-stash-option');
+    const withNewBox = make('input'); withNewBox.type = 'checkbox'; withNewBox.checked = true;
+    withNew.append(withNewBox,make('span','새 파일 포함'));
+    // (No count: logs .gitignore leaves out are listed but Git does not stash them.)
+    const keep = make('button','지금 변경 보관','console-change-button console-change-primary');
+    keep.type = 'submit';
+    keep.disabled = !summary?.files.length;
+    save.append(name,withNew,keep);
+    save.addEventListener('submit',event=>{ event.preventDefault(); void stashAct('stash-save',{label:name.value,untracked:withNewBox.checked},'보관했습니다. 작업 폴더는 마지막 Commit 상태입니다.'); });
+    const intro = make('p',summary?.files.length ? '지금 변경을 잠시 치워 두고 마지막 Commit 상태로 돌아갑니다. 나중에 "꺼내기"로 다시 가져옵니다.' : '보관할 변경이 없습니다.','console-stash-intro');
+    const list = make('ol',null,'console-stash-list');
+    for (const entry of entries) list.append(stashCard(entry));
+    if (!entries.length) list.append(make('li','보관한 변경이 없습니다.','console-change-empty'));
+    stashPanel.replaceChildren(intro,save,make('h4',`보관한 변경 · ${entries.length}`),list,note);
+  }
+  function stashCard(entry) {
+    const card = make('li',null,'console-stash-card');
+    const title = make('button',null,'console-stash-title');
+    title.type = 'button';
+    title.setAttribute('aria-expanded','false');
+    title.append(make('b',entry.label || entry.base || '이름 없음'),
+      make('small',[entry.branch ? `⎇ ${entry.branch}` : '',ago(entry.at),entry.label ? '' : '이름 없이 보관'].filter(Boolean).join(' · ')));
+    const files = make('ul',null,'console-stash-files');
+    files.hidden = true;
+    title.addEventListener('click',async()=>{
+      const open = files.hidden;
+      files.hidden = !open;
+      title.setAttribute('aria-expanded',String(open));
+      if (!open || files.dataset.loaded) return;
+      files.replaceChildren(make('li','파일 목록을 읽는 중…'));
+      try {
+        const result = await call('stash-files',{id:session,version,ref:entry.ref,oid:entry.oid});
+        files.replaceChildren(...result.files.map(item=>{
+          const row = make('li');
+          const kind = make('span',statusNames[item.status] ?? item.status,'console-change-chip console-change-chip-'+({A:'added',D:'deleted'}[item.status] ?? 'modified'));
+          row.append(kind,make('code',item.from ? `${item.from} → ${item.path}` : item.path));
+          return row;
+        }));
+        if (!result.files.length) files.append(make('li','파일이 없습니다.'));
+        files.dataset.loaded = 'true';
+      } catch (error) { files.replaceChildren(make('li',error.message)); }
+    });
+    const actions = make('div',null,'console-stash-actions');
+    const button = (label,hint,handler,cls = '') => { const control = make('button',label,'console-change-button '+cls); control.type = 'button'; control.title = hint; control.addEventListener('click',handler); return control; };
+    const input = {ref:entry.ref,oid:entry.oid};
+    const pop = button('꺼내기','작업 폴더에 다시 적용하고 보관 목록에서 지웁니다 (Pop).',()=>void stashAct('stash-pop',input,'꺼냈습니다.'),'console-change-primary');
+    const apply = button('적용','작업 폴더에 적용하고 보관은 그대로 둡니다 (Apply).',()=>void stashAct('stash-apply',input,'적용했습니다. 보관도 남아 있습니다.'));
+    const drop = button('삭제','보관한 변경을 지웁니다 (Drop).',()=>{
+      const yes = button('삭제 확인','되돌릴 수 없습니다.',()=>void stashAct('stash-drop',input,'삭제했습니다.'),'console-change-danger console-change-file-action');
+      const no = button('취소','',()=>actions.replaceChildren(pop,apply,drop));
+      actions.replaceChildren(no,yes); yes.focus();
+    });
+    actions.append(pop,apply,drop);
+    card.append(title,actions,files);
+    return card;
+  }
+  async function stashAct(action,input,done) {
+    stashBusy = true;
+    for (const control of stashPanel.querySelectorAll('button,input')) control.disabled = true;
+    try {
+      const result = await call(action,{id:session,version,expectedBranch:summary?.branch ?? null,...input});
+      await update();
+      await drawStash(result?.message && action !== 'stash-save' ? result.message : done);
+    } catch (error) {
+      await drawStash(error.message).catch(()=>{});
+    } finally { stashBusy = false; }
+  }
+  stashToggle.addEventListener('click',()=>{
+    const open = stashPanel.hidden;
+    stashPanel.hidden = !open;
+    stashToggle.setAttribute('aria-expanded',String(open));
+    if (open) { stashPanel.replaceChildren(make('p','불러오는 중…','console-stash-note')); void drawStash(); }
+  });
+
+  // ── PR (GitHub) / MR (GitLab) ──
+  function drawReviewToggle() {
+    const label = reviewLabel ?? 'PR';
+    reviewToggle.replaceChildren(make('span',label),...(reviewCount ? [make('b',String(reviewCount),'console-change-sync-count')] : []));
+    reviewToggle.title = label === 'MR' ? 'GitLab Merge Request: 열린 MR을 보고, 이 브랜치의 MR을 만듭니다.'
+      : label === 'PR' ? 'GitHub Pull Request: 열린 PR을 보고, 이 브랜치의 PR을 만듭니다.' : 'PR(GitHub)·MR(GitLab)을 보고 만듭니다.';
+  }
+  const reviewSources = {gh:'gh 로그인 사용',glab:'glab 로그인 사용',env:'환경 변수 토큰',saved:'저장한 토큰'};
+  const smallButton = (label,hint,handler,cls = '') => {
+    const control = make('button',label,'console-change-button '+cls);
+    control.type = 'button';
+    if (hint) control.title = hint;
+    control.addEventListener('click',handler);
+    return control;
+  };
+  // Pages of the repository's site open in the system browser.
+  async function openLink(url,note) {
+    try { await call('review-open',{id:session,version,url}); note.textContent = '브라우저에서 열었습니다.'; }
+    catch (error) { note.textContent = error.message; }
+  }
+  async function drawReview(message = '') {
+    reviewShown = `${summary?.shown ?? summary?.folder}|${summary?.branch}`;
+    const note = make('p',message,'console-stash-note');
+    note.setAttribute('role','status');
+    let info;
+    try { info = await call('reviews',{id:session,version}); }
+    catch (error) {
+      note.textContent = error.message;
+      reviewPanel.replaceChildren(note,...(/토큰|권한/u.test(error.message) ? [tokenForm(null,note)] : []));
+      return;
+    }
+    reviewFor = reviewShown;
+    reviewLabel = info.label;
+    reviewCount = info.open.length || null;
+    drawReviewToggle();
+    const label = info.label;
+    const where = make('div',null,'console-review-where');
+    where.append(smallButton(`${info.host}/${info.project}`,'저장소 페이지를 브라우저에서 엽니다.',()=>void openLink(info.web,note),'console-review-site'));
+    if (info.auth) where.append(make('span',reviewSources[info.auth] ?? info.auth,'console-change-chip'));
+    const parts = [where];
+    if (info.current) {
+      parts.push(make('h4',`이 브랜치(${info.head})의 ${label}`));
+      const own = make('ol',null,'console-stash-list');
+      own.append(reviewCard(info.current,note));
+      parts.push(own);
+    } else if (info.branch && info.auth) parts.push(createForm(info,note));
+    if (!info.auth) {
+      const how = info.kind === 'gitlab' ? 'GitLab의 Preferences → Access tokens에서 api 권한으로 만든 토큰'
+        : info.kind === 'github' ? 'GitHub의 Settings → Developer settings → Personal access tokens에서 Pull requests 읽기·쓰기(또는 repo) 권한으로 만든 토큰'
+        : 'GitHub 또는 GitLab에서 만든 토큰';
+      parts.push(make('p',info.message ?? `토큰이 있으면 열린 ${label}을 보고 앱에서 바로 만듭니다. ${how}을 저장하세요. 이 PC에 ${info.kind === 'gitlab' ? 'glab' : 'gh'} 로그인이 되어 있으면 저절로 씁니다.`,'console-stash-intro'));
+      parts.push(tokenForm(info,note));
+      if (info.newPage && info.branch) parts.push(smallButton(`브라우저에서 ${label} 만들기`,'토큰 없이 사이트의 만들기 화면을 엽니다.',()=>void openLink(info.newPage,note)));
+    } else {
+      const others = info.open.filter(item=>item.number !== info.current?.number);
+      parts.push(make('h4',`열린 ${label} · ${info.open.length}`));
+      const list = make('ol',null,'console-stash-list');
+      for (const item of others) list.append(reviewCard(item,note));
+      if (!others.length) list.append(make('li',info.open.length ? `다른 열린 ${label}이 없습니다.` : `열린 ${label}이 없습니다.`,'console-change-empty'));
+      parts.push(list);
+      if (info.auth === 'saved') {
+        const change = make('details',null,'console-review-token-change');
+        change.append(make('summary','토큰 바꾸기·지우기'),tokenForm(info,note));
+        parts.push(change);
+      }
+    }
+    parts.push(note);
+    reviewPanel.replaceChildren(...parts);
+  }
+  function reviewCard(item,note) {
+    const card = make('li',null,'console-stash-card');
+    const title = make('button',null,'console-stash-title console-review-title');
+    title.type = 'button';
+    title.title = '브라우저에서 엽니다.';
+    const name = make('b',`#${item.number} ${item.title}`);
+    title.append(name,make('small',[`${item.source} → ${item.target}`,item.author,ago(Date.parse(item.updated) || null)].filter(Boolean).join(' · ')));
+    if (item.draft) name.prepend(make('span','초안','console-change-chip console-review-draft'));
+    title.addEventListener('click',()=>void openLink(item.url,note));
+    const actions = make('div',null,'console-stash-actions');
+    actions.append(smallButton('열기','브라우저에서 엽니다.',()=>void openLink(item.url,note)));
+    card.append(title,actions);
+    return card;
+  }
+  function createForm(info,note) {
+    const label = info.label;
+    const form = make('form',null,'console-review-form');
+    const target = make('select');
+    target.setAttribute('aria-label','대상 브랜치');
+    for (const name of info.targets.filter(name=>name !== info.head)) {
+      const option = make('option',name);
+      option.value = name;
+      option.selected = name === info.defaultBranch;
+      target.append(option);
+    }
+    const route = make('div',null,'console-review-route');
+    route.append(make('b',`새 ${label}`),make('code',info.head),make('span','→'),target);
+    const titleInput = make('input');
+    titleInput.maxLength = 250;
+    titleInput.placeholder = '제목';
+    titleInput.setAttribute('aria-label','제목');
+    titleInput.value = info.suggest?.title ?? '';
+    const body = make('textarea');
+    body.rows = 4;
+    body.placeholder = '설명 (선택)';
+    body.setAttribute('aria-label','설명');
+    body.value = info.suggest?.body ?? '';
+    const draftLabel = make('label',null,'console-stash-option');
+    const draft = make('input');
+    draft.type = 'checkbox';
+    draftLabel.append(draft,make('span','초안(Draft)으로'));
+    const submit = make('button',`${label} 만들기`,'console-change-button console-change-primary');
+    submit.type = 'submit';
+    submit.disabled = !target.options.length;
+    const row = make('div',null,'console-review-submit');
+    row.append(draftLabel,make('span',target.options.length ? '원격에 아직 없는 Commit은 먼저 Push합니다.' : '대상이 될 원격 브랜치가 없습니다. 브랜치 관리에서 Fetch하세요.','console-stash-intro'),submit);
+    form.append(route,titleInput,body,row);
+    form.addEventListener('submit',async event=>{
+      event.preventDefault();
+      for (const control of form.querySelectorAll('button,input,select,textarea')) control.disabled = true;
+      note.textContent = `${label}을 만드는 중…`;
+      reviewBusy = true;
+      try {
+        const result = await call('review-create',{id:session,version,expectedBranch:summary?.branch ?? null,title:titleInput.value,body:body.value,base:target.value,draft:draft.checked});
+        await update();
+        await drawReview(result.message);
+      } catch (error) {
+        note.textContent = error.message;
+        for (const control of form.querySelectorAll('button,input,select,textarea')) control.disabled = false;
+      } finally { reviewBusy = false; }
+    });
+    return form;
+  }
+  function tokenForm(info,note) {
+    const form = make('form',null,'console-review-token');
+    const kind = make('select');
+    kind.setAttribute('aria-label','사이트 종류');
+    for (const [value,text] of [['github','GitHub'],['gitlab','GitLab']]) { const option = make('option',text); option.value = value; option.selected = info?.kind === value; kind.append(option); }
+    kind.hidden = Boolean(info?.kind);
+    const secret = make('input');
+    secret.type = 'password';
+    secret.autocomplete = 'off';
+    secret.setAttribute('aria-label','토큰');
+    secret.placeholder = info?.kind === 'gitlab' ? 'GitLab 토큰 (glpat-…)' : info?.kind === 'github' ? 'GitHub 토큰 (github_pat_… 또는 ghp_…)' : '토큰';
+    const save = make('button','토큰 저장','console-change-button console-change-primary');
+    save.type = 'submit';
+    form.append(kind,secret,save);
+    const send = async input => {
+      for (const control of form.querySelectorAll('button,input,select')) control.disabled = true;
+      try { const result = await call('review-token',{id:session,version,...input}); await drawReview(result.message); }
+      catch (error) { note.textContent = error.message; for (const control of form.querySelectorAll('button,input,select')) control.disabled = false; }
+    };
+    if (info?.auth === 'saved') form.append(smallButton('토큰 지우기','이 사이트에 저장한 토큰을 지웁니다.',()=>void send({remove:true}),'console-change-danger'));
+    form.addEventListener('submit',event=>{ event.preventDefault(); void send({kind:kind.value,token:secret.value}); });
+    return form;
+  }
+  // ── 무시: one box and 등록 (the pattern goes into the repository's .gitignore) ──
+  const ignoreInput = make('input');
+  ignoreInput.placeholder = '무시할 패턴 · 예: dist/  *.tmp  /config/local.json';
+  ignoreInput.setAttribute('aria-label','무시할 패턴 (.gitignore)');
+  ignoreInput.maxLength = 300;
+  const ignoreSave = make('button','등록','console-change-button console-change-primary');
+  ignoreSave.type = 'submit';
+  const ignoreNote = make('p',null,'console-ignore-note');
+  ignoreNote.setAttribute('role','status');
+  ignorePanel.append(ignoreInput,ignoreSave,ignoreNote);
+  ignorePanel.addEventListener('submit',async event=>{
+    event.preventDefault();
+    ignoreInput.disabled = ignoreSave.disabled = true;
+    try {
+      const result = await call('ignore-add',{id:session,version,text:ignoreInput.value});
+      ignoreInput.value = '';
+      await update();
+      ignoreNote.textContent = result.message;
+    } catch (error) { ignoreNote.textContent = error.message; }
+    finally { ignoreInput.disabled = ignoreSave.disabled = false; ignoreInput.focus(); }
+  });
+  ignoreToggle.addEventListener('click',()=>{
+    const open = ignorePanel.hidden;
+    ignorePanel.hidden = !open;
+    ignoreToggle.setAttribute('aria-expanded',String(open));
+    ignoreNote.textContent = '';
+    if (open) ignoreInput.focus();
+  });
+
+  reviewToggle.addEventListener('click',()=>{
+    const open = reviewPanel.hidden;
+    reviewPanel.hidden = !open;
+    reviewToggle.setAttribute('aria-expanded',String(open));
+    if (open) { reviewPanel.replaceChildren(make('p','불러오는 중…','console-stash-note')); void drawReview(); }
+  });
+
   let lookAgain;
   async function update(action = 'list', extra = {}) {
     const marker = ++sequence;
@@ -597,8 +928,17 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
     try {
       const info = await call('branches',{id:session,version});
       const active = info.local.find(item=>item.name === info.branch);
-      if (!active?.upstream || !active.upstreamBranch) { await manager.open(); return; }
-      const result = await call(action,{id:session,version,remoteName:active.upstream,name:active.upstreamBranch,expectedBranch:info.branch});
+      let target = active?.upstream && active.upstreamBranch ? {remoteName:active.upstream,name:active.upstreamBranch} : null;
+      // A branch not yet on the remote: Push puts it there under the same name and links it (origin, or the only remote).
+      const only = info.remotes.includes('origin') ? 'origin' : info.remotes.length === 1 ? info.remotes[0] : null;
+      if (!target && action === 'push' && active && only) target = {remoteName:only,name:active.name};
+      if (!target) {
+        status.textContent = info.remotes.length ? '연결된 원격 브랜치가 없습니다. 브랜치 관리에서 고르세요.' : '원격 저장소(remote)가 없습니다.';
+        if (info.remotes.length) await manager.open();
+        pullNow.disabled = pushNow.disabled = false;
+        return;
+      }
+      const result = await call(action,{id:session,version,...target,expectedBranch:info.branch});
       await update();
       status.textContent = result.message;
     } catch (error) {
@@ -654,25 +994,22 @@ function createBranchesDialog({make,call,refresh}) {
   const columns = make('div',null,'console-branches-columns');
   const commitsPanel = make('section',null,'console-branch-commits');
   commitsPanel.hidden = true;
-  const stashPanel = make('section',null,'console-branch-commits');
-  stashPanel.hidden = true;
   const confirm = make('div',null,'console-branches-confirm');
   confirm.hidden = true;
   const status = make('p',null,'console-branches-status');
   status.setAttribute('role','status');
-  dialog.append(header,controls,columns,commitsPanel,stashPanel,confirm,status);
+  dialog.append(header,controls,columns,commitsPanel,confirm,status);
   let remotePreference;
   let info;
   let busy = false;
   const clearConfirm = () => { confirm.hidden = true; confirm.replaceChildren(); delete confirm.dataset.kind; };
   const closeCommits = () => { commitsPanel.hidden = true; commitsPanel.replaceChildren(); };
-  const closeStashes = () => { stashPanel.hidden = true; stashPanel.replaceChildren(); };
-  dialog.addEventListener('close',()=>{clearConfirm();closeCommits();closeStashes();});
+  dialog.addEventListener('close',()=>{clearConfirm();closeCommits();});
   dialog.addEventListener('cancel',event=>{if (busy) event.preventDefault();});
 
   function lock(value) {
     busy = value;
-    controls.inert = columns.inert = commitsPanel.inert = stashPanel.inert = close.disabled = value;
+    controls.inert = columns.inert = commitsPanel.inert = close.disabled = value;
   }
 
   async function execute(action,input,progress) {
@@ -689,7 +1026,6 @@ function createBranchesDialog({make,call,refresh}) {
       status.textContent = message;
       closeCommits();
       render();
-      if (!stashPanel.hidden) await drawStashes();
     } catch (error) {
       status.dataset.state = 'error';
       status.textContent = error.message;
@@ -769,7 +1105,7 @@ function createBranchesDialog({make,call,refresh}) {
 
   async function showCommits(item) {
     if (busy) return;
-    clearConfirm(); closeCommits(); closeStashes(); lock(true);
+    clearConfirm(); closeCommits(); lock(true);
     status.dataset.state = 'waiting'; status.textContent = 'Commit을 확인 중입니다.';
     try {
       const plan = await call('commits',{name:item.name,remoteName:item.remote});
@@ -829,49 +1165,6 @@ function createBranchesDialog({make,call,refresh}) {
     }
   }
 
-  async function drawStashes() {
-    const entries = await call('stashes',{});
-    const heading = make('header');
-    heading.append(make('h4','Git Stash'),actionButton('Close Stash',()=>{clearConfirm();closeStashes();}));
-    const label = make('input');
-    label.type = 'text'; label.maxLength = 120; label.placeholder = '보관 이름 (선택)';
-    label.setAttribute('aria-label','Stash 이름');
-    const option = (text,checked) => {
-      const field = make('label');
-      const toggle = make('input'); toggle.type = 'checkbox'; toggle.checked = checked;
-      field.append(toggle,make('span',text));
-      return {field,toggle};
-    };
-    const untracked = option('미추적 파일 포함',false);
-    const restoreIndex = option('스테이징 상태 복원',true);
-    const save = actionButton('Save Stash',()=>void execute('stash-save',{label:label.value,untracked:untracked.toggle.checked},'변경을 Stash에 보관하는 중…'));
-    save.disabled = Boolean(info.integration);
-    const toolbar = make('div',null,'console-stash-toolbar');
-    toolbar.append(label,untracked.field,save);
-    const list = make('div',null,'console-branch-commit-list');
-    for (const entry of entries) {
-      const row = make('div',null,'console-branch-row');
-      const desc = make('span',`${entry.ref} · ${entry.message}`);
-      const run = kind=>void execute(`stash-${kind}`,{ref:entry.ref,oid:entry.oid,restoreIndex:restoreIndex.toggle.checked},`${entry.ref} 처리 중…`);
-      const apply = actionButton('Apply',()=>run('apply'));
-      const pop = actionButton('Pop',()=>run('pop'));
-      const drop = actionButton('Drop',()=>{
-        const yes = actionButton('Confirm Drop',()=>run('drop'));
-        yes.classList.add('console-change-danger');
-        confirm.replaceChildren(make('p',`${entry.ref}에 보관한 변경을 삭제합니다.`),actionButton('Cancel',clearConfirm),yes);
-        confirm.hidden = false; confirm.scrollIntoView({block:'nearest'}); yes.focus();
-      });
-      drop.classList.add('console-change-danger');
-      apply.disabled = pop.disabled = drop.disabled = Boolean(info.integration);
-      const actions = make('div',null,'console-branch-row-actions');
-      actions.append(apply,pop,drop);
-      row.append(desc,actions); list.append(row);
-    }
-    if (!entries.length) list.append(make('p','보관한 변경이 없습니다.','console-change-empty'));
-    stashPanel.replaceChildren(heading,toolbar,restoreIndex.field,list);
-    stashPanel.hidden = false;
-  }
-
   function render() {
     const {branch,local,remote,remotes} = info;
     const active = local.find(item=>item.name === branch);
@@ -897,14 +1190,8 @@ function createBranchesDialog({make,call,refresh}) {
     pullButton.disabled = !active || Boolean(info.integration) || !(tracked || remote.some(item=>item.remote === chosen && item.name === branch));
     controls.replaceChildren();
     const toolbar = make('div',null,'console-branches-toolbar');
-    const stashButton = actionButton('Stash',async()=>{
-      if (busy) return;
-      clearConfirm(); closeCommits(); lock(true);
-      try { await drawStashes(); status.textContent = ''; }
-      catch (error) { status.dataset.state = 'error'; status.textContent = error.message; }
-      finally { lock(false); if (!stashPanel.hidden) stashPanel.scrollIntoView({block:'nearest'}); }
-    });
-    toolbar.append(select,fetchButton,pullButton,pushButton,stashButton);
+    // Stash is in the Git panel itself (its Stash button), not here.
+    toolbar.append(select,fetchButton,pullButton,pushButton);
     controls.append(toolbar);
     const destination = [];
     if (!pullButton.disabled) destination.push(`Pull ${pullRemote}/${pullName}`);

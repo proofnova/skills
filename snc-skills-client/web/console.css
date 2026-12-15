@@ -232,12 +232,12 @@
 .console-change-branch { display: inline-flex; align-items: center; gap: 4px; border-radius: 999px; padding-inline: 12px; font: 600 .76rem/1.2 Consolas, 'Liberation Mono', monospace; }
 .console-change-sync { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 3px 5px 3px 12px; border: 1px solid #3b82f6; border-radius: 8px; background: #17325a; color: #cfe2ff; font-size: .78rem; font-weight: 600; cursor: pointer; }
 .console-change-sync-count { min-width: 20px; padding: 1px 6px; border-radius: 999px; background: #3b82f6; color: #fff; font-size: .72rem; text-align: center; }
-.console-change-sync[data-kind="pull"] { border-color: #e0a43a; background: #3a2c10; color: #ffd98f; animation: console-change-due 2.4s ease-in-out 3; }
-.console-change-sync[data-kind="pull"] .console-change-sync-count { background: #e0a43a; color: #1b1405; }
+.console-change-sync[data-kind="pull"][data-due] { border-color: #e0a43a; background: #3a2c10; color: #ffd98f; animation: console-change-due 2.4s ease-in-out 3; }
+.console-change-sync[data-kind="pull"][data-due] .console-change-sync-count { background: #e0a43a; color: #1b1405; }
 .console-change-sync:hover:not(:disabled) { filter: brightness(1.15); }
 .console-change-sync:disabled { opacity: .55; cursor: default; }
 @keyframes console-change-due { 50% { box-shadow: 0 0 0 4px #e0a43a33; } }
-@media (prefers-reduced-motion: reduce) { .console-change-sync[data-kind="pull"] { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .console-change-sync[data-kind="pull"][data-due] { animation: none; } }
 .console-change-primary { border-color: transparent; background: #2f6fd6; color: #fff; font-weight: 600; padding-inline: 14px; }
 .console-change-primary:hover:not(:disabled) { background: #3b7ff0; border-color: transparent; }
 .console-change-refresh { display: grid; place-items: center; width: 32px; padding: 0; border-radius: 50%; font-size: 1rem; line-height: 1; }
@@ -785,3 +785,59 @@ main:has(> .console-full) > .console-analysis-guidance { margin: 0 0 8px; font-s
 @media (prefers-reduced-motion: reduce) { .console-swarm-agent[data-status="RUNNING"] .console-swarm-state, .console-swarm-agent[data-phase="ACTING"] .console-swarm-cursor i { animation: none; } }
 .console-feed-item[data-kind="swarm"] { padding-left: 0; }
 .console-feed-item[data-kind="swarm"]::before { content: none; }
+/* Stash: the changes put aside for a while. A save row on top, then one card per stash (name, branch, when),
+   its files on a click, and 꺼내기 / 적용 / 삭제. */
+.console-stash { margin: 0 0 10px; padding: 12px; border: 1px solid #355172; border-radius: 12px; background: #13233a; display: grid; gap: 8px; }
+.console-stash h4 { margin: 4px 0 0; font-size: .84rem; }
+.console-stash-intro,.console-stash-note { margin: 0; color: var(--console-muted); font-size: .76rem; }
+.console-stash-note:empty { display: none; }
+.console-stash-save { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.console-stash-save input:not([type]) { flex: 1 1 220px; min-width: 0; min-height: 32px; margin: 0; padding: 5px 9px; border: 1px solid #3a5272; border-radius: 8px; background: #0d1929; color: inherit; font: inherit; font-size: .8rem; }
+.console-stash-option { display: inline-flex; align-items: center; gap: 5px; font-size: .78rem; white-space: nowrap; cursor: pointer; }
+.console-stash-option input { margin: 0; }
+.console-stash-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.console-stash-card { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 4px 10px; padding: 8px 10px; border: 1px solid #314969; border-radius: 10px; background: #101e30; }
+.console-stash-title { display: grid; gap: 2px; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.console-stash-title b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .82rem; }
+.console-stash-title b::before { content: '›'; display: inline-block; width: 1em; color: #a5c7f3; transition: transform .12s; }
+.console-stash-title[aria-expanded="true"] b::before { transform: rotate(90deg); }
+.console-stash-title small { padding-left: 1em; color: var(--console-muted); font-size: .72rem; }
+.console-stash-actions { display: flex; flex-wrap: wrap; gap: 5px; justify-content: flex-end; }
+.console-stash-files { grid-column: 1 / -1; display: grid; gap: 3px; margin: 4px 0 0; padding: 6px 0 0 1em; border-top: 1px dashed #314969; list-style: none; font-size: .76rem; }
+.console-stash-files li { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.console-stash-files code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: Consolas,'Liberation Mono',monospace; }
+.console-stash-toggle[aria-expanded="true"] { border-color: #80b1ef; box-shadow: inset 0 0 0 1px #80b1ef; }
+.console-stash-toggle { display: inline-flex; align-items: center; gap: 6px; }
+@media (max-width: 560px) { .console-stash-card { grid-template-columns: 1fr; } .console-stash-actions { justify-content: flex-start; } }
+/* Pull and Push are always there in a Git repository; the number shows only when something is due. */
+.console-change-sync-count:empty { display: none; }
+.console-change-sync:has(.console-change-sync-count:empty) { padding-right: 12px; }
+.console-change-sync:not([data-due]) { border-color: #3a5272; background: #182b43; color: #e0eeff; font-weight: 500; }
+/* PR (GitHub) / MR (GitLab): the repository's site, this branch's one or a form for a new one, then the open ones. */
+.console-review-where { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.console-review-site { font-family: Consolas,'Liberation Mono',monospace; }
+.console-review-form,.console-review-token { display: grid; gap: 8px; }
+.console-review-token { grid-template-columns: auto minmax(0,1fr) auto auto; align-items: center; }
+.console-review-token select[hidden] { display: none; }
+.console-review-route { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: .82rem; }
+.console-review-route code { padding: 2px 8px; border-radius: 999px; background: #1b375b; font: 600 .76rem/1.4 Consolas,'Liberation Mono',monospace; }
+.console-review-form :is(input,textarea),.console-review-token input,.console-review select { box-sizing: border-box; width: 100%; min-height: 32px; margin: 0; padding: 5px 9px; border: 1px solid #3a5272; border-radius: 8px; background: #0d1929; color: inherit; font: inherit; font-size: .8rem; }
+.console-review-route select { width: auto; max-width: 100%; }
+.console-review-form textarea { min-height: 76px; resize: vertical; }
+.console-review-submit { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.console-review-submit .console-stash-intro { flex: 1 1 200px; }
+.console-review-draft { margin-right: 6px; font-weight: 500; }
+.console-review-token-change summary { cursor: pointer; color: var(--console-muted); font-size: .76rem; margin-bottom: 6px; }
+.console-review-toggle { display: inline-flex; align-items: center; gap: 6px; }
+.console-review-toggle[aria-expanded="true"] { border-color: #80b1ef; box-shadow: inset 0 0 0 1px #80b1ef; }
+@media (max-width: 560px) { .console-review-token { grid-template-columns: 1fr; } }
+.console-review-title b::before { content: none; }
+.console-review-title small { padding-left: 0; }
+.console-stash-option input[type=checkbox] { flex: none; width: 16px; height: 16px; min-height: 0; margin: 0; padding: 0; }
+.console-stash > .console-stash-option { justify-self: start; }
+/* 무시: one box and 등록 under the header; the result in one small line. */
+.console-ignore { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 10px; }
+.console-ignore[hidden] { display: none; }
+.console-ignore input { flex: 1 1 240px; min-width: 0; min-height: 32px; margin: 0; padding: 5px 9px; border: 1px solid #3a5272; border-radius: 8px; background: #0d1929; color: inherit; font: .8rem/1.4 Consolas,'Liberation Mono',monospace; }
+.console-ignore-note { flex-basis: 100%; margin: 0; color: var(--console-muted); font-size: .74rem; }
+.console-ignore-note:empty { display: none; }

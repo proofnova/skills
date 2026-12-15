@@ -15,6 +15,9 @@ export function installLoading(document = globalThis.document, window = globalTh
   sign.setAttribute("role", "status");
   sign.setAttribute("aria-live", "polite");
   sign.hidden = true;
+  // In the top layer (a popover), so it also covers a dialog that is open (the branch manager, a form).
+  const topLayer = typeof sign.showPopover === "function";
+  if (topLayer) sign.setAttribute("popover", "manual");
   const bar = document.createElement("span");
   bar.className = "page-loading-bar";
   const label = document.createElement("span");
@@ -39,6 +42,7 @@ export function installLoading(document = globalThis.document, window = globalTh
   const show = visible => {
     if (sign.hidden === !visible) return;
     sign.hidden = !visible;
+    if (topLayer) { try { if (visible) sign.showPopover(); else sign.hidePopover(); } catch {} }
     document.body.toggleAttribute("aria-busy", visible);
     window.clearTimeout(limit);
     if (visible) limit = window.setTimeout(() => { work = 0; show(false); }, longest);

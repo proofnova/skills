@@ -4,6 +4,7 @@ import {lstat,mkdir,open,readFile,readdir,realpath,rename,stat,unlink,writeFile}
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {changeBlocks,compareLines} from './web/file-changes-view.mjs';
+import {createReviewRequests} from './review-requests.mjs';
 
 const exec = promisify(execFile);
 const maxFile = 512 * 1024;
@@ -74,6 +75,43 @@ async function ignoredLogs(repository, scope) {
     for (const item of items) if (item.isFile() && found.length < maxLogs) found.push(entry + item.name);
   }
   return found;
+}
+
+// 무시: a pattern typed in the Git panel goes into the .gitignore of the repository root. Files Git already tracks are
+// not hidden by it; the answer says how many a pattern matches.
+const maxIgnoreLines = 2000;
+async function readIgnore(repository) {
+  const file = path.join(repository,'.gitignore');
+  const info = await lstat(file).catch(error=>{ if (error.code === 'ENOENT') return null; throw error; });
+  if (info && !info.isFile()) throw new Error('.gitignore가 일반 파일이 아닙니다(링크 등). 직접 확인하세요.');
+  const text = info ? await readFile(file,'utf8') : '';
+  const newline = text.includes('\r\n') ? '\r\n' : '\n';
+  return {file,text,newline,lines:text ? text.replace(/\r?\n$/u,'').split(/\r?\n/u) : []};
+}
+async function writeIgnore(file, lines, newline) {
+  const temporary = `${file}.${process.pid}.${randomUUID()}.tmp`;
+  await writeFile(temporary,lines.length ? lines.join(newline) + newline : '');
+  await rename(temporary,file);
+}
+// One pattern as written (a line of .gitignore); null for a blank line or a comment.
+function checkedPattern(value) {
+  const pattern = String(value ?? '').replace(/(?<!\\)\s+$/u,'').replace(/^\s+/u,'');
+  if (!pattern || pattern.startsWith('#')) return null;
+  if (pattern.length > 300 || /[\0\r\n]/u.test(pattern)) throw new Error(`무시 패턴은 한 줄에 300자까지 씁니다: ${pattern.slice(0,60)}`);
+  if (/^!?\/*$/u.test(pattern)) throw new Error('모든 파일을 무시하는 패턴은 쓸 수 없습니다.');
+  return pattern;
+}
+async function addIgnore(repository, patterns) {
+  const {file,lines,newline} = await readIgnore(repository);
+  const present = new Set(lines.map(line=>line.trim()));
+  const added = [...new Set(patterns)].filter(pattern=>!present.has(pattern));
+  if (lines.length + added.length > maxIgnoreLines) throw new Error(`.gitignore는 ${maxIgnoreLines}줄까지 다룹니다.`);
+  if (added.length) await writeIgnore(file,[...lines,...added],newline);
+  return added;
+}
+async function trackedIgnored(repository) {
+  const output = await git(repository,['ls-files','-c','-i','--exclude-standard','-z']).catch(()=>Buffer.alloc(0));
+  return output.toString('utf8').split('\0').filter(Boolean).slice(0,500);
 }
 
 // Images are shown as pictures in the comparison (이전 · 이후), so they may be larger than text files.
@@ -170,15 +208,36 @@ async function branchInfo(repository) {
 }
 
 const gitOperations = ['fetch','pull','push','switch','track','delete-local','delete-remote'];
+const reviewActions = ['reviews','review-create','review-token','review-open'];
+const ignoreActions = ['ignore-add'];
 const integrationOperations = ['merge','merge-selected','cherry-pick','continue','abort','skip'];
 const stashOperations = ['stash-save','stash-apply','stash-pop','stash-drop'];
 
+// Each stash with what makes it recognisable: the name given (or the commit it was made on), the branch it was made
+// on and when.
 async function stashes(repository) {
-  const entries = (await git(repository,['stash','list','--format=%gd%x00%H%x00%gs'])).toString().trimEnd();
+  const entries = (await git(repository,['stash','list','--format=%gd%x00%H%x00%gs%x00%ct'])).toString().trimEnd();
   return entries.split(/\r?\n/u).filter(Boolean).map(row=>{
-    const [ref,oid,message] = row.split('\0');
-    return {ref,oid,message};
+    const [ref,oid,message,time] = row.split('\0');
+    // "On main: 이름" (named) or "WIP on main: 1a2b3c 마지막 Commit" (not named).
+    const parsed = /^(WIP on|On) ([^:]+): (.*)$/su.exec(message ?? '');
+    return {ref,oid,message,branch:parsed?.[2] ?? null,label:parsed ? (parsed[1] === 'On' ? parsed[3] : '') : message,
+      base:parsed?.[1] === 'WIP on' ? parsed[3].replace(/^[0-9a-f]{7,40} /u,'') : null,at:Number(time) * 1000 || null};
   });
+}
+// The files a stash holds (new files too), as status and path.
+async function stashFiles(repository, oid) {
+  const show = flags => git(repository,['stash','show','--name-status','-z',...flags,oid],1024*1024);
+  const output = await show(['--include-untracked']).catch(()=>show([]));
+  const parts = output.toString('utf8').split('\0').filter(Boolean);
+  const files = [];
+  for (let index = 0; index < parts.length;) {
+    const status = parts[index++];
+    const name = parts[index++];
+    if (/^[RC]/u.test(status)) { files.push({status:status[0],path:parts[index++],from:name}); continue; }
+    files.push({status:status[0],path:name});
+  }
+  return files.slice(0,300);
 }
 
 async function applyStash(repository,action,input,info) {
@@ -636,7 +695,9 @@ async function writeWorkFile(root, name, {content, expected}) {
   return {name, kind:current.exists ? 'replace' : 'create', before:current.hash, after:sha256(Buffer.from(content))};
 }
 
-export function createFileChanges(store, pickFolder, {account = () => ''} = {}) {
+export function createFileChanges(store, pickFolder, {account = () => '', reviews: reviewOptions = {}, openExternal = null} = {}) {
+  // Pull requests (GitHub) and merge requests (GitLab): review-requests.mjs.
+  const reviews = createReviewRequests({store, ...reviewOptions});
   let selectedFolder, selectedRepository, selectedRepo, restored = false;
   let latest;
   let pending = Promise.resolve();
@@ -771,8 +832,27 @@ export function createFileChanges(store, pickFolder, {account = () => ''} = {}) 
     // fetching: the remote is being read in the background; the panel looks again shortly to show a Pull that is due.
     const fetching = repository ? freshenUpstream(repository) : false;
     const upstream = repository ? await upstreamGap(repository) : null;
-    return {folder,basis:repository ? 'git' : 'session',branch,upstream,fetching,version,omitted,files:sorted,
+    // How many stashes the repository keeps (the Stash button shows it).
+    const stashCount = repository ? (await stashes(repository).catch(()=>[])).length : 0;
+    // PR (GitHub), MR (GitLab) or PR/MR, from the remote's address; null without a remote.
+    const review = repository ? await reviews.hint(repository,git).catch(()=>null) : null;
+    return {folder,basis:repository ? 'git' : 'session',branch,upstream,fetching,stashes:stashCount,review,version,omitted,files:sorted,
       changes:Object.fromEntries(sorted.map(name=>{ const {old,now,...change} = files.get(name); return [name,change]; }))};
+  }
+
+  // 무시: patterns typed in (one per line) go into the repository's .gitignore; blank lines, comments and ones already
+  // there are skipped.
+  async function ignoreAction(repository, input) {
+    const rows = String(input.text ?? '').split(/\r?\n/u);
+    if (rows.length > 200) throw new Error('한 번에 200줄까지 등록합니다.');
+    const patterns = rows.map(checkedPattern).filter(Boolean);
+    if (!patterns.length) throw new Error('무시할 패턴을 입력하세요. 예: dist/ · *.tmp · /config/local.json');
+    const added = await addIgnore(repository,patterns);
+    latest = null;
+    if (!added.length) return {added,message:'이미 등록된 패턴입니다.'};
+    const tracked = (await trackedIgnored(repository)).length;
+    return {added,message:`.gitignore에 등록했습니다: ${added.join(' · ').slice(0,200)}`
+      + (tracked ? ` · 이미 Git이 추적 중인 파일 ${tracked}개는 .gitignore만으로는 빠지지 않습니다.` : '')};
   }
 
   // An image's two versions as pictures (base64). Without Git the session keeps no earlier copy of a binary file,
@@ -949,7 +1029,7 @@ export function createFileChanges(store, pickFolder, {account = () => ''} = {}) 
   async function dispatch(action,input = {}) {
     const {id = null,name,version} = input;
     if (id !== null && (typeof id !== 'string' || !sessionId.test(id))) throw new Error('세션을 확인하세요.');
-    if (['file','undo','discard','search','branches','commits','stashes','commit',...gitOperations,...integrationOperations,...stashOperations].includes(action)) {
+    if (['file','undo','discard','search','branches','commits','stashes','stash-files',...reviewActions,...ignoreActions,'commit',...gitOperations,...integrationOperations,...stashOperations].includes(action)) {
       if (!latest || latest.id !== id || latest.account !== account() || latest.version !== version)
         throw new Error('변경 목록을 새로고침하세요.');
       if (action === 'file') {
@@ -973,6 +1053,11 @@ export function createFileChanges(store, pickFolder, {account = () => ''} = {}) 
       const {repository,folder} = latest;
       if (!repository || await gitRoot(folder) !== repository) throw new Error('Git 작업 폴더를 다시 선택하세요.');
       if (action === 'stashes') return stashes(repository);
+      if (action === 'stash-files') {
+        const stash = (await stashes(repository)).find(item=>item.ref === input.ref && item.oid === input.oid);
+        if (!stash) throw new Error('Stash 목록이 변경되었습니다. 다시 열어 확인하세요.');
+        return {files:await stashFiles(repository,stash.oid)};
+      }
       const info = await branchInfo(repository);
       // Commit every change of the work folder (git add -A for the folder, then git commit).
       if (action === 'commit') {
@@ -990,6 +1075,32 @@ export function createFileChanges(store, pickFolder, {account = () => ''} = {}) 
         return {message:`${info.branch ?? 'HEAD'}에 Commit했습니다: ${text.split('\n')[0].slice(0,80)}`};
       }
       if (action === 'branches') return info;
+      if (ignoreActions.includes(action)) return ignoreAction(repository,input);
+      if (action === 'reviews') return reviews.status(repository,info,git);
+      if (action === 'review-token') return reviews.saveToken(repository,info,git,input);
+      if (action === 'review-open') {
+        const url = await reviews.link(repository,info,git,input.url);
+        if (openExternal) await openExternal(url);
+        return {url};
+      }
+      // A PR/MR of the current branch: the branch is pushed first when the remote does not have all of it.
+      if (action === 'review-create') {
+        if (input.expectedBranch !== info.branch) throw new Error('현재 브랜치가 변경되었습니다. 새로고침하세요.');
+        if (!info.branch) throw new Error('브랜치로 전환한 뒤 PR/MR을 만드세요.');
+        if (info.integration) throw new Error('현재 진행 중인 Git 작업을 먼저 마치세요.');
+        const place = await reviews.target(repository,info,git);
+        reviews.checked(input,place.head);
+        const active = info.local.find(item=>item.name === info.branch);
+        const gap = active?.upstream ? await upstreamGap(repository) : null;
+        let pushed = '';
+        if (!active?.upstream || !gap || gap.ahead) {
+          try { pushed = await applyGit(repository,'push',{name:place.head,remoteName:place.remoteName,expectedBranch:info.branch},info); }
+          catch (error) { throw new Error(`Push하지 못해 만들지 않았습니다. ${error.message}`); }
+          latest = null;
+        }
+        const made = await reviews.create(repository,await branchInfo(repository),git,input);
+        return {...made,message:pushed ? `${pushed} ${made.message}` : made.message};
+      }
       if (action === 'commits') {
         latest.plan = await integrationPlan(repository,info,input);
         return latest.plan;
@@ -1103,7 +1214,7 @@ export function createFileChanges(store, pickFolder, {account = () => ''} = {}) 
   }
 
   return (action,input) => {
-    if (!['list','choose','start','select-repository','file','undo','discard','remove','search','read','write','folders','folder','use-paths','overview','commit','branches','commits','stashes',...gitOperations,...integrationOperations,...stashOperations].includes(action)) throw new Error('파일 변경 요청을 확인하세요.');
+    if (!['list','choose','start','select-repository','file','undo','discard','remove','search','read','write','folders','folder','use-paths','overview','commit','branches','commits','stashes','stash-files',...reviewActions,...ignoreActions,...gitOperations,...integrationOperations,...stashOperations].includes(action)) throw new Error('파일 변경 요청을 확인하세요.');
     const owner = account();
     const result = pending.then(async()=>{
       if (owner !== account()) throw new Error('SNC 서버에 다시 연결하세요.');
