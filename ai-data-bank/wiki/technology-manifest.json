@@ -1,0 +1,994 @@
+{
+  "schemaVersion": 1,
+  "reviewedOn": "2026-11-15",
+  "technologies": 18,
+  "documents": [
+    {
+      "id": "snc-version-java",
+      "technology": "java",
+      "family": "catalog",
+      "path": "knowledge/versions/java/index.md",
+      "sha256": "9406f9a761ea442eeb11c79eaf90fc96787e14c741cfc967d36cb7412590294b"
+    },
+    {
+      "id": "snc-version-java-8",
+      "technology": "java",
+      "family": "8 LTS",
+      "path": "knowledge/versions/java/8.md",
+      "sha256": "531914577f7ed17e2689b8fd254f54ea3f02d3fc4f20a3aab640230e27e15c67"
+    },
+    {
+      "id": "snc-version-java-9-10",
+      "technology": "java",
+      "family": "9–10",
+      "path": "knowledge/versions/java/9-10.md",
+      "sha256": "8998923effde9f8961f8434b026601485c938704875de43781302a828a3c55dc"
+    },
+    {
+      "id": "snc-version-java-11",
+      "technology": "java",
+      "family": "11 LTS",
+      "path": "knowledge/versions/java/11.md",
+      "sha256": "13d184af93b628ff8f72d48826edcc0fb0072349ba194353f7a742e6d007fe9e"
+    },
+    {
+      "id": "snc-version-java-12-16",
+      "technology": "java",
+      "family": "12–16",
+      "path": "knowledge/versions/java/12-16.md",
+      "sha256": "208f0c619b0b2a186d3691b795bf0daf427340009b1fc63ad9acd2c765aa6dea"
+    },
+    {
+      "id": "snc-version-java-17",
+      "technology": "java",
+      "family": "17 LTS",
+      "path": "knowledge/versions/java/17.md",
+      "sha256": "07245636a635fdfec333d70aeb9e01ea01da011358687162cd32ae7954b56c88"
+    },
+    {
+      "id": "snc-version-java-18-20",
+      "technology": "java",
+      "family": "18–20",
+      "path": "knowledge/versions/java/18-20.md",
+      "sha256": "64238e8d4d5b3c0a4a3267b73e4d17b905343f9508c90acfbfe2e7742d0c2727"
+    },
+    {
+      "id": "snc-version-java-21",
+      "technology": "java",
+      "family": "21 LTS",
+      "path": "knowledge/versions/java/21.md",
+      "sha256": "dfd506df7f9805ac47384a26f8738309c09b479e73881a84a9e67af1c3fbf2b2"
+    },
+    {
+      "id": "snc-version-java-22-24",
+      "technology": "java",
+      "family": "22–24",
+      "path": "knowledge/versions/java/22-24.md",
+      "sha256": "c68d910578a28775ec27c9d13bcd39880b588203210eddd3e9318c050afc1e56"
+    },
+    {
+      "id": "snc-version-java-25",
+      "technology": "java",
+      "family": "25 LTS",
+      "path": "knowledge/versions/java/25.md",
+      "sha256": "2f81ccc6a1d484f41884711c6606c1d451a2f62c1105e0b5707a8a511f9c812f"
+    },
+    {
+      "id": "snc-version-java-26-27",
+      "technology": "java",
+      "family": "26–27",
+      "path": "knowledge/versions/java/26-27.md",
+      "sha256": "939ec4c0293f82e746389a93b6d9ae95cf3a0a605917ebaf2f5beaffafba2b85"
+    },
+    {
+      "id": "snc-version-spring",
+      "technology": "spring",
+      "family": "catalog",
+      "path": "knowledge/versions/spring/index.md",
+      "sha256": "be6b06fc268ca2ed30f6556973da103556ed4581c2ccffe58b4bf3c62b417aba"
+    },
+    {
+      "id": "snc-version-spring-4-3",
+      "technology": "spring",
+      "family": "4.3",
+      "path": "knowledge/versions/spring/4-3.md",
+      "sha256": "774266b28dd72572f25bba29f9915c42356338365f0541285fae9fa58802391d"
+    },
+    {
+      "id": "snc-version-spring-5-0",
+      "technology": "spring",
+      "family": "5.0",
+      "path": "knowledge/versions/spring/5-0.md",
+      "sha256": "85de350bf69be17e105e539936f32ed0a9c3b10500e8c5df0f384e3d960921f0"
+    },
+    {
+      "id": "snc-version-spring-5-3",
+      "technology": "spring",
+      "family": "5.3",
+      "path": "knowledge/versions/spring/5-3.md",
+      "sha256": "aeedd55c5eb9abe05dd6d50eeb1a4f1b3438dbfed05f755c91f0e03fab547267"
+    },
+    {
+      "id": "snc-version-spring-6-0",
+      "technology": "spring",
+      "family": "6.0",
+      "path": "knowledge/versions/spring/6-0.md",
+      "sha256": "2cbc802d0e31cffefcced56577f5011ffbebb2d848ecc3175ffaaa5b9a1cee8c"
+    },
+    {
+      "id": "snc-version-spring-6-1",
+      "technology": "spring",
+      "family": "6.1",
+      "path": "knowledge/versions/spring/6-1.md",
+      "sha256": "48880b3d0b61f52de1f9448b79df6e9995fd8dfdba08bbb3e6d86b657171377f"
+    },
+    {
+      "id": "snc-version-spring-6-2",
+      "technology": "spring",
+      "family": "6.2",
+      "path": "knowledge/versions/spring/6-2.md",
+      "sha256": "19013087ff45900c1e20792af85b21741782274c02a23c9859526669767e551a"
+    },
+    {
+      "id": "snc-version-spring-7-0",
+      "technology": "spring",
+      "family": "7.0",
+      "path": "knowledge/versions/spring/7-0.md",
+      "sha256": "e425cfc5bfcd9b8242d4c14a58b08afa4fa07544db3ebc09a0eb975d14d71b2f"
+    },
+    {
+      "id": "snc-version-spring-boot",
+      "technology": "spring-boot",
+      "family": "catalog",
+      "path": "knowledge/versions/spring-boot/index.md",
+      "sha256": "e869d77cdd1dcdf13c905c4496a515126e8e4109051871880ea399d3c3135a96"
+    },
+    {
+      "id": "snc-version-spring-boot-1-5",
+      "technology": "spring-boot",
+      "family": "1.5",
+      "path": "knowledge/versions/spring-boot/1-5.md",
+      "sha256": "19c3da921af6039ff8e732b61a86db18312a99c27a2f81a4e28578433ef2b9a6"
+    },
+    {
+      "id": "snc-version-spring-boot-2-0-2-3",
+      "technology": "spring-boot",
+      "family": "2.0–2.3",
+      "path": "knowledge/versions/spring-boot/2-0-2-3.md",
+      "sha256": "2bdee250a7f2adae988fa4fb72289a6e7a908d82cd4c019b85ab1cda3550dd36"
+    },
+    {
+      "id": "snc-version-spring-boot-2-4-2-5",
+      "technology": "spring-boot",
+      "family": "2.4–2.5",
+      "path": "knowledge/versions/spring-boot/2-4-2-5.md",
+      "sha256": "1cc034d52dcab1495fbe87364492c8d6a329ea7b37015caf4a1780a29abdb503"
+    },
+    {
+      "id": "snc-version-spring-boot-2-6",
+      "technology": "spring-boot",
+      "family": "2.6",
+      "path": "knowledge/versions/spring-boot/2-6.md",
+      "sha256": "6bb1ffb5ec90e6fc2af84a708cdc043a1662c8563365aa0cd6caa8f0200f04de"
+    },
+    {
+      "id": "snc-version-spring-boot-2-7",
+      "technology": "spring-boot",
+      "family": "2.7",
+      "path": "knowledge/versions/spring-boot/2-7.md",
+      "sha256": "badc442911f94beac738b5156cf8405b0d7e2c47b33a906af474e0eacd675690"
+    },
+    {
+      "id": "snc-version-spring-boot-3-0",
+      "technology": "spring-boot",
+      "family": "3.0",
+      "path": "knowledge/versions/spring-boot/3-0.md",
+      "sha256": "8da9a52f28b4f16b1661506f0829cc65bd6f0c0ffcd3d800e5d3eaba6cc3b0f3"
+    },
+    {
+      "id": "snc-version-spring-boot-3-1",
+      "technology": "spring-boot",
+      "family": "3.1",
+      "path": "knowledge/versions/spring-boot/3-1.md",
+      "sha256": "e223e57fe84ffd884c8d318451fc0a94ad232d1568fd0c047c6aeeb6840f6a63"
+    },
+    {
+      "id": "snc-version-spring-boot-3-2",
+      "technology": "spring-boot",
+      "family": "3.2",
+      "path": "knowledge/versions/spring-boot/3-2.md",
+      "sha256": "1388dab62249088cda599f63e3b2437252aebb44750ab545766f3d9dbdab730e"
+    },
+    {
+      "id": "snc-version-spring-boot-3-3",
+      "technology": "spring-boot",
+      "family": "3.3",
+      "path": "knowledge/versions/spring-boot/3-3.md",
+      "sha256": "2e0c371942a94ffb77a1dc21049a76b3a58962063b5cadb2e1b42901427249d0"
+    },
+    {
+      "id": "snc-version-spring-boot-3-4",
+      "technology": "spring-boot",
+      "family": "3.4",
+      "path": "knowledge/versions/spring-boot/3-4.md",
+      "sha256": "fdea6d8926850a06972cfe3511404d25eccc3f1122c2c33296195da156f8569b"
+    },
+    {
+      "id": "snc-version-spring-boot-3-5",
+      "technology": "spring-boot",
+      "family": "3.5",
+      "path": "knowledge/versions/spring-boot/3-5.md",
+      "sha256": "5808ce648b4c3f21e553f94ff503a620c370a8e78fe958ca01989b814fb52755"
+    },
+    {
+      "id": "snc-version-spring-boot-4-0",
+      "technology": "spring-boot",
+      "family": "4.0",
+      "path": "knowledge/versions/spring-boot/4-0.md",
+      "sha256": "10b72a7dc2da89cd25bf09745efd3fd91bcc4fdd318737efc6ca133980fe10e3"
+    },
+    {
+      "id": "snc-version-spring-boot-4-1",
+      "technology": "spring-boot",
+      "family": "4.1",
+      "path": "knowledge/versions/spring-boot/4-1.md",
+      "sha256": "5007e38d8f0157ea69883b29931f1f3fe0d9b9ac95dc4297b76483a55c4f2db3"
+    },
+    {
+      "id": "snc-version-python",
+      "technology": "python",
+      "family": "catalog",
+      "path": "knowledge/versions/python/index.md",
+      "sha256": "1dc0f63f6d054b70014b288b5acaa9f22c69c98dc22f606e227c919cd987852d"
+    },
+    {
+      "id": "snc-version-python-2-7",
+      "technology": "python",
+      "family": "2.7",
+      "path": "knowledge/versions/python/2-7.md",
+      "sha256": "041ce81a2d3780252bb41cc521d6845159d5bd810b30e726d2af6feaf9ba138c"
+    },
+    {
+      "id": "snc-version-python-3-5-3-7",
+      "technology": "python",
+      "family": "3.5–3.7",
+      "path": "knowledge/versions/python/3-5-3-7.md",
+      "sha256": "0e9a08a4f614d2dddebd18cc4a09edd3bb36bd67e30a9e21a1855a1271f1b86b"
+    },
+    {
+      "id": "snc-version-python-3-8",
+      "technology": "python",
+      "family": "3.8",
+      "path": "knowledge/versions/python/3-8.md",
+      "sha256": "ce197ab6069da848c209ce4ff8ef6f727fe2ce5a168ff32fe128e7495e002757"
+    },
+    {
+      "id": "snc-version-python-3-9",
+      "technology": "python",
+      "family": "3.9",
+      "path": "knowledge/versions/python/3-9.md",
+      "sha256": "d7b29a601092beb51295b1797469142157725ab3208560b9f694dd6376851591"
+    },
+    {
+      "id": "snc-version-python-3-10",
+      "technology": "python",
+      "family": "3.10",
+      "path": "knowledge/versions/python/3-10.md",
+      "sha256": "7a1d9f6ebfee607b1b1399e3d55b2ddd4284c8f2393852a1a3f66f079a764551"
+    },
+    {
+      "id": "snc-version-python-3-11",
+      "technology": "python",
+      "family": "3.11",
+      "path": "knowledge/versions/python/3-11.md",
+      "sha256": "cac2ede11b160248402aae46dd78c1d20a305bcdb9e885037e8946b99f51a8a7"
+    },
+    {
+      "id": "snc-version-python-3-12",
+      "technology": "python",
+      "family": "3.12",
+      "path": "knowledge/versions/python/3-12.md",
+      "sha256": "813dfa67e71cd30c09a41efc70f23c631b26225bd0f2f8cf58b9affd338e2079"
+    },
+    {
+      "id": "snc-version-python-3-13",
+      "technology": "python",
+      "family": "3.13",
+      "path": "knowledge/versions/python/3-13.md",
+      "sha256": "1a89957e8ce70562319ec1dd0c1a892d26bcdea3da47bbd2bec95a9ed78e7c01"
+    },
+    {
+      "id": "snc-version-python-3-14",
+      "technology": "python",
+      "family": "3.14",
+      "path": "knowledge/versions/python/3-14.md",
+      "sha256": "caa42a4e4252a0bf8f9c34b6fbb64da12bae3338241112381bbcede236fc6eeb"
+    },
+    {
+      "id": "snc-version-python-3-15",
+      "technology": "python",
+      "family": "3.15",
+      "path": "knowledge/versions/python/3-15.md",
+      "sha256": "6f34c6531880d495e5d35b4bbcdb71675349cd79958ebbb306982c0f7204a283"
+    },
+    {
+      "id": "snc-version-node",
+      "technology": "node",
+      "family": "catalog",
+      "path": "knowledge/versions/node/index.md",
+      "sha256": "78ed4721c2ce3484f45ddf65113a0c1b8c400e1996d1121ba0fe34a6bf182a83"
+    },
+    {
+      "id": "snc-version-node-10-12",
+      "technology": "node",
+      "family": "10–12",
+      "path": "knowledge/versions/node/10-12.md",
+      "sha256": "71f02af3b83f96f1c9bf96dccdc149ac395a7eedc786825b666bc351cb8336c5"
+    },
+    {
+      "id": "snc-version-node-14-16",
+      "technology": "node",
+      "family": "14–16",
+      "path": "knowledge/versions/node/14-16.md",
+      "sha256": "290a8addfadcbac3d5618cf0bc451207ccdda4595b284369e0bab10b7f0d4026"
+    },
+    {
+      "id": "snc-version-node-18",
+      "technology": "node",
+      "family": "18",
+      "path": "knowledge/versions/node/18.md",
+      "sha256": "96baa4a4c6dc638c964a5e453c633d4b87434093a0ee14eb36eecdc3832bc547"
+    },
+    {
+      "id": "snc-version-node-20",
+      "technology": "node",
+      "family": "20",
+      "path": "knowledge/versions/node/20.md",
+      "sha256": "96a909311baa0849176f46b071814e99b04cbe3465ca21a17f26c99fe5e23194"
+    },
+    {
+      "id": "snc-version-node-22",
+      "technology": "node",
+      "family": "22",
+      "path": "knowledge/versions/node/22.md",
+      "sha256": "d194d73cdea294d01d379ee4df1eb280c90c7df582a81307f0285476cfe122c0"
+    },
+    {
+      "id": "snc-version-node-24",
+      "technology": "node",
+      "family": "24",
+      "path": "knowledge/versions/node/24.md",
+      "sha256": "e970553faf5eb188c111e81065d9d13ad384dd8ac6b9bdf0160645e303e89b9a"
+    },
+    {
+      "id": "snc-version-node-26",
+      "technology": "node",
+      "family": "26",
+      "path": "knowledge/versions/node/26.md",
+      "sha256": "572f003e923de539b124233ae18afe7ce9024062a0b29a2c1dfae28234379665"
+    },
+    {
+      "id": "snc-version-node-27",
+      "technology": "node",
+      "family": "27 Alpha",
+      "path": "knowledge/versions/node/27.md",
+      "sha256": "6466966fa6d581bfb36d0b93f4bdec21f84017878c8fdae39944d1ca72e1743f"
+    },
+    {
+      "id": "snc-version-react",
+      "technology": "react",
+      "family": "catalog",
+      "path": "knowledge/versions/react/index.md",
+      "sha256": "baa0644574750fcbafabc039642b572e2720b591fdb1654c6a9a32922cd9b1d3"
+    },
+    {
+      "id": "snc-version-react-15",
+      "technology": "react",
+      "family": "15",
+      "path": "knowledge/versions/react/15.md",
+      "sha256": "4b4550877301ea26aaf9f1b219537c790c7b71f121a0e7fdf56e5a2f077a2545"
+    },
+    {
+      "id": "snc-version-react-16",
+      "technology": "react",
+      "family": "16",
+      "path": "knowledge/versions/react/16.md",
+      "sha256": "a7d52d8678fadff818f03915195e208592d63f9e974aea8a3ebd02b1bc614ad5"
+    },
+    {
+      "id": "snc-version-react-16-8",
+      "technology": "react",
+      "family": "16.8 Hooks",
+      "path": "knowledge/versions/react/16-8.md",
+      "sha256": "eca7b380b2c6030a5dd993a9d6b4534a7769ba96d67e4551904a00904bbd917f"
+    },
+    {
+      "id": "snc-version-react-17",
+      "technology": "react",
+      "family": "17",
+      "path": "knowledge/versions/react/17.md",
+      "sha256": "8e9609a71203095908a221a895ce58e238442d831de7f61224b36167d36b1b23"
+    },
+    {
+      "id": "snc-version-react-18",
+      "technology": "react",
+      "family": "18.0–18.2",
+      "path": "knowledge/versions/react/18.md",
+      "sha256": "0564c23805ca1ba53503b175da05183709845730f1d899a7137ca1d22d5ca470"
+    },
+    {
+      "id": "snc-version-react-18-3",
+      "technology": "react",
+      "family": "18.3",
+      "path": "knowledge/versions/react/18-3.md",
+      "sha256": "522bec9fad2fc49b54e1a24b7ee8cdfdf0de3a61f7861f22dc651cc91203b104"
+    },
+    {
+      "id": "snc-version-react-19-0",
+      "technology": "react",
+      "family": "19.0",
+      "path": "knowledge/versions/react/19-0.md",
+      "sha256": "360298c6ff96bc6423620aa6f9b8f7d1ede2a80a9352394c8d20777e0c4e9c99"
+    },
+    {
+      "id": "snc-version-react-19-1-19-3",
+      "technology": "react",
+      "family": "19.1–19.3",
+      "path": "knowledge/versions/react/19-1-19-3.md",
+      "sha256": "47e2f3acc8846c84ffe9c6877d719e40e4c4ad577e0fe633033d8da57b0b8c88"
+    },
+    {
+      "id": "snc-version-fastapi",
+      "technology": "fastapi",
+      "family": "catalog",
+      "path": "knowledge/versions/fastapi/index.md",
+      "sha256": "b8f9503ca100ce629cce1a8008b3ffc7d3893ee46d970e5beab97cc2d7959081"
+    },
+    {
+      "id": "snc-version-fastapi-pre-0-100",
+      "technology": "fastapi",
+      "family": "0.95–0.99",
+      "path": "knowledge/versions/fastapi/pre-0-100.md",
+      "sha256": "d9a12a555a153bf1fa4a81968b65b2084c08c64e4d08353e59f9d51859761337"
+    },
+    {
+      "id": "snc-version-fastapi-0-100",
+      "technology": "fastapi",
+      "family": "0.100",
+      "path": "knowledge/versions/fastapi/0-100.md",
+      "sha256": "12a2a9cf5fe6b086070f27f229eb44cc25491bb14b51c433ed1e5bab8976b7d8"
+    },
+    {
+      "id": "snc-version-fastapi-0-106-0-110",
+      "technology": "fastapi",
+      "family": "0.106–0.110",
+      "path": "knowledge/versions/fastapi/0-106-0-110.md",
+      "sha256": "a43932826167d5503aa4784c7825444ccfc07728af8067c23caf01d27413b727"
+    },
+    {
+      "id": "snc-version-fastapi-0-115",
+      "technology": "fastapi",
+      "family": "0.115 계열",
+      "path": "knowledge/versions/fastapi/0-115.md",
+      "sha256": "34bbf0b8c9ac140496ee955ed7095c03174885195e4c80e8f9c3bf4a01cdcb6d"
+    },
+    {
+      "id": "snc-version-fastapi-0-118-0-119",
+      "technology": "fastapi",
+      "family": "0.118–0.119",
+      "path": "knowledge/versions/fastapi/0-118-0-119.md",
+      "sha256": "e85803bc64e62119d18512ffab94cf5561a71a72252555b8da041a13325ed249"
+    },
+    {
+      "id": "snc-version-fastapi-0-120-0-163",
+      "technology": "fastapi",
+      "family": "0.120–0.163",
+      "path": "knowledge/versions/fastapi/0-120-0-163.md",
+      "sha256": "4f8bf71288596624c74a918fe359a6a03793c2cbf664406f97f597a75b1f27f2"
+    },
+    {
+      "id": "snc-version-sap",
+      "technology": "sap",
+      "family": "catalog",
+      "path": "knowledge/versions/sap/index.md",
+      "sha256": "7cd200aa4e852a8e197769cb7996043135d2b401c172eaa1975fc647c10ce9f1"
+    },
+    {
+      "id": "snc-version-sap-ecc-6",
+      "technology": "sap",
+      "family": "ECC 6.0·EHP0–8",
+      "path": "knowledge/versions/sap/ecc-6.md",
+      "sha256": "0610646067c8b826c61769b53fe22ef987874cb703297ffebf0296b42ada30de"
+    },
+    {
+      "id": "snc-version-sap-s4-1511-1709",
+      "technology": "sap",
+      "family": "S/4HANA 1511·1610·1709",
+      "path": "knowledge/versions/sap/s4-1511-1709.md",
+      "sha256": "673b5ff2bd89588c26ba0b0e5bc0717fa482efc7f58459336de9140d3dd1b054"
+    },
+    {
+      "id": "snc-version-sap-s4-1809-1909",
+      "technology": "sap",
+      "family": "S/4HANA 1809·1909",
+      "path": "knowledge/versions/sap/s4-1809-1909.md",
+      "sha256": "382b0b15939b11dc35140927e3dc14c23a18e3394a689c1ec79cf975dddc31cf"
+    },
+    {
+      "id": "snc-version-sap-s4-2020-2022",
+      "technology": "sap",
+      "family": "S/4HANA 2020·2021·2022",
+      "path": "knowledge/versions/sap/s4-2020-2022.md",
+      "sha256": "fa00be51e3d3cf6c3270160525ef7cf3337a35257e89c7989d82b900351ae5a5"
+    },
+    {
+      "id": "snc-version-sap-s4-2023",
+      "technology": "sap",
+      "family": "S/4HANA 2023",
+      "path": "knowledge/versions/sap/s4-2023.md",
+      "sha256": "7c167f9f4c43651a5011312cfc4ebc54f2be3594172ebb8785eae16df6395c0b"
+    },
+    {
+      "id": "snc-version-sap-s4-2025",
+      "technology": "sap",
+      "family": "S/4HANA 2025",
+      "path": "knowledge/versions/sap/s4-2025.md",
+      "sha256": "6712a56689872b3b823ec7029de531ed6dec3ee811191a0ba8f98ecb05b79356"
+    },
+    {
+      "id": "snc-version-sap-public-edition",
+      "technology": "sap",
+      "family": "S/4HANA Cloud Public Edition",
+      "path": "knowledge/versions/sap/public-edition.md",
+      "sha256": "b0ce44ddc3c21b1a5ae387a75a87072a0f8e0e29036189988534a719cc114cad"
+    },
+    {
+      "id": "snc-version-sap-abap-platform",
+      "technology": "sap",
+      "family": "ABAP Platform·ABAP Cloud",
+      "path": "knowledge/versions/sap/abap-platform.md",
+      "sha256": "d14db2bd831ab3582d99dc73831b59e775a64e15b67a4dfe6afd439a6d40f374"
+    },
+    {
+      "id": "snc-version-cncf",
+      "technology": "cncf",
+      "family": "catalog",
+      "path": "knowledge/versions/cncf/index.md",
+      "sha256": "6f0631d6e4d4f1e31b0c8051175798f52d3230f2f9c20f86bb47f21ced7b7214"
+    },
+    {
+      "id": "snc-version-cncf-sandbox",
+      "technology": "cncf",
+      "family": "Sandbox",
+      "path": "knowledge/versions/cncf/sandbox.md",
+      "sha256": "26e77644686ddf8ce16a4fe6e10c7a66918c829911e6c5626b2ae814a8247abf"
+    },
+    {
+      "id": "snc-version-cncf-incubating",
+      "technology": "cncf",
+      "family": "Incubating",
+      "path": "knowledge/versions/cncf/incubating.md",
+      "sha256": "c8620fb90f604e124800bfb8428df58ce5a15706fa396c8c3be3e38eeb897df6"
+    },
+    {
+      "id": "snc-version-cncf-graduated",
+      "technology": "cncf",
+      "family": "Graduated",
+      "path": "knowledge/versions/cncf/graduated.md",
+      "sha256": "f5ccb89ff3a86bf56b5cffb61488ecabd1173df9fca97c24f6c9f30e65892b5d"
+    },
+    {
+      "id": "snc-version-cncf-supply-chain",
+      "technology": "cncf",
+      "family": "공급망·프로젝트 선정",
+      "path": "knowledge/versions/cncf/supply-chain.md",
+      "sha256": "df6499901146922fca4ec0b99cd8e1f15beabf50a1a791874fe1bfe168f4408f"
+    },
+    {
+      "id": "snc-version-kubernetes",
+      "technology": "kubernetes",
+      "family": "catalog",
+      "path": "knowledge/versions/kubernetes/index.md",
+      "sha256": "4d632106c5e5d996e89f28774e3ca74d49224b593f613a6df67863ce0817f4cf"
+    },
+    {
+      "id": "snc-version-kubernetes-1-21-1-23",
+      "technology": "kubernetes",
+      "family": "1.21–1.23",
+      "path": "knowledge/versions/kubernetes/1-21-1-23.md",
+      "sha256": "882085c94f4a44f837efbad0c6ce262e342058f08049abe02b536612b52aa624"
+    },
+    {
+      "id": "snc-version-kubernetes-1-24",
+      "technology": "kubernetes",
+      "family": "1.24",
+      "path": "knowledge/versions/kubernetes/1-24.md",
+      "sha256": "754ec13b4f4ade862267f1dc81c58d6dcaeaf716b283e2f88773023914c389c1"
+    },
+    {
+      "id": "snc-version-kubernetes-1-25",
+      "technology": "kubernetes",
+      "family": "1.25",
+      "path": "knowledge/versions/kubernetes/1-25.md",
+      "sha256": "5501e7853929eeb875cec14711c288fcf12eb84c70050e25a512d920b79dd9cc"
+    },
+    {
+      "id": "snc-version-kubernetes-1-26-1-28",
+      "technology": "kubernetes",
+      "family": "1.26–1.28",
+      "path": "knowledge/versions/kubernetes/1-26-1-28.md",
+      "sha256": "f8a67855120248f438e195dffe7f692d68aa6a5ff6bef8e2aae94dd1046afb4e"
+    },
+    {
+      "id": "snc-version-kubernetes-1-29-1-31",
+      "technology": "kubernetes",
+      "family": "1.29–1.31",
+      "path": "knowledge/versions/kubernetes/1-29-1-31.md",
+      "sha256": "59e0bdf509a43b88e99f4db1eaf5a7a34412aac44a2b5d7f9fc912ba2d4b196a"
+    },
+    {
+      "id": "snc-version-kubernetes-1-32-1-34",
+      "technology": "kubernetes",
+      "family": "1.32–1.34",
+      "path": "knowledge/versions/kubernetes/1-32-1-34.md",
+      "sha256": "7ac099d6b557240eec8e978aad89380d900a63f928af9460c1f42431522e4a35"
+    },
+    {
+      "id": "snc-version-kubernetes-1-35-1-36",
+      "technology": "kubernetes",
+      "family": "1.35–1.36",
+      "path": "knowledge/versions/kubernetes/1-35-1-36.md",
+      "sha256": "0af42ab3fbbaab5a362a3339e7f8bd47ffc6dff53c95e1248553572200277271"
+    },
+    {
+      "id": "snc-version-kubernetes-1-37",
+      "technology": "kubernetes",
+      "family": "1.37",
+      "path": "knowledge/versions/kubernetes/1-37.md",
+      "sha256": "7625617f169ed3f9b5ae3103b430d6f83802952ddbb4e5f769dd03372e4e763a"
+    },
+    {
+      "id": "snc-version-loki",
+      "technology": "loki",
+      "family": "catalog",
+      "path": "knowledge/versions/loki/index.md",
+      "sha256": "a9424ec20208ca256a378aa409159439d56f19b9e32b9749d92035d7e9a5f2a1"
+    },
+    {
+      "id": "snc-version-loki-2-7-2-8",
+      "technology": "loki",
+      "family": "2.7–2.8",
+      "path": "knowledge/versions/loki/2-7-2-8.md",
+      "sha256": "e5a0c68b588a502607e86aadaf9ea4eac26a5c16e926858eff774436191a16c9"
+    },
+    {
+      "id": "snc-version-loki-2-9",
+      "technology": "loki",
+      "family": "2.9",
+      "path": "knowledge/versions/loki/2-9.md",
+      "sha256": "be52605e49b4d754fc73721919e99258cd5ce37f355fa575149e6d83d931b855"
+    },
+    {
+      "id": "snc-version-loki-3-0",
+      "technology": "loki",
+      "family": "3.0",
+      "path": "knowledge/versions/loki/3-0.md",
+      "sha256": "409f82e8de115651e831da99be3cc54c8dd997507f743e973f44a64904c954b0"
+    },
+    {
+      "id": "snc-version-loki-3-x",
+      "technology": "loki",
+      "family": "3.1 이후 3.x",
+      "path": "knowledge/versions/loki/3-x.md",
+      "sha256": "dea9ce8bb0ba91789b21c6f6b0771c2ec64aa2efb67821e89944ba44bcc7cdcf"
+    },
+    {
+      "id": "snc-version-loki-collectors",
+      "technology": "loki",
+      "family": "Collector 전환",
+      "path": "knowledge/versions/loki/collectors.md",
+      "sha256": "12c241ef9e735e5ca2d09158df215137d4c227666b19658fad312cfdf2a47cdd"
+    },
+    {
+      "id": "snc-version-prometheus",
+      "technology": "prometheus",
+      "family": "catalog",
+      "path": "knowledge/versions/prometheus/index.md",
+      "sha256": "fbfb13942c1452f5ffa2ce5d39aea80427d26398bd3ce9cdd144e163a3781553"
+    },
+    {
+      "id": "snc-version-prometheus-2-x",
+      "technology": "prometheus",
+      "family": "2.x",
+      "path": "knowledge/versions/prometheus/2-x.md",
+      "sha256": "da48eeb96327bbe70cf972ebb0be7a03b23bf70d067acd1701f004858d32cc25"
+    },
+    {
+      "id": "snc-version-prometheus-3-0",
+      "technology": "prometheus",
+      "family": "3.0",
+      "path": "knowledge/versions/prometheus/3-0.md",
+      "sha256": "ce11c673b0df3538faa4aeab599e4aa59f7cec4b212892de3c6be4d9369596f8"
+    },
+    {
+      "id": "snc-version-prometheus-3-x",
+      "technology": "prometheus",
+      "family": "3.x minor",
+      "path": "knowledge/versions/prometheus/3-x.md",
+      "sha256": "292e686505d13e7064ec963411807a70faa72027626f3d7d90ab031433d893e7"
+    },
+    {
+      "id": "snc-version-prometheus-operator",
+      "technology": "prometheus",
+      "family": "Operator·exporter",
+      "path": "knowledge/versions/prometheus/operator.md",
+      "sha256": "e2c9d921b545c0db60b0cfd58ce62fa30fbb067cacc21dbe8144c0f7c527ad74"
+    },
+    {
+      "id": "snc-version-elasticsearch",
+      "technology": "elasticsearch",
+      "family": "catalog",
+      "path": "knowledge/versions/elasticsearch/index.md",
+      "sha256": "e007113cc0604ddee2e1b71d6bc24cfdcbd0c5b6f5759090fbcd88246dc3e7d4"
+    },
+    {
+      "id": "snc-version-elasticsearch-6-x",
+      "technology": "elasticsearch",
+      "family": "6.x",
+      "path": "knowledge/versions/elasticsearch/6-x.md",
+      "sha256": "a0e4eb85a9881584f79a66c744ea94413ed7f4c2011c0d7670837887c02ee22a"
+    },
+    {
+      "id": "snc-version-elasticsearch-7-17",
+      "technology": "elasticsearch",
+      "family": "7.17",
+      "path": "knowledge/versions/elasticsearch/7-17.md",
+      "sha256": "bf4898c63f4d460a253cd56127cfbd2748e475ba98df76905988ef9efdf699ab"
+    },
+    {
+      "id": "snc-version-elasticsearch-8-0-8-17",
+      "technology": "elasticsearch",
+      "family": "8.0–8.17",
+      "path": "knowledge/versions/elasticsearch/8-0-8-17.md",
+      "sha256": "3641e2337d6ee6bd5105e8060a0665fcb087091e26f1181a655c20ff68c25e1b"
+    },
+    {
+      "id": "snc-version-elasticsearch-8-18-8-19",
+      "technology": "elasticsearch",
+      "family": "8.18·8.19",
+      "path": "knowledge/versions/elasticsearch/8-18-8-19.md",
+      "sha256": "c90387e2afdb3c903860d381bc7ec0b9751f8d51a45cf1cc0fa24cd47138890c"
+    },
+    {
+      "id": "snc-version-elasticsearch-9-x",
+      "technology": "elasticsearch",
+      "family": "9.x",
+      "path": "knowledge/versions/elasticsearch/9-x.md",
+      "sha256": "66c7771567f9bf7e86c4e7fc7bb7f2c3587d0096811845fa95bf747bdbb9a9d3"
+    },
+    {
+      "id": "snc-version-redis",
+      "technology": "redis",
+      "family": "catalog",
+      "path": "knowledge/versions/redis/index.md",
+      "sha256": "32a52b36dcdc54e4ccf16440d3ec4ffa0645ea68f41ed5cc1ff30fb81c54297d"
+    },
+    {
+      "id": "snc-version-redis-5-x",
+      "technology": "redis",
+      "family": "5.x",
+      "path": "knowledge/versions/redis/5-x.md",
+      "sha256": "c2ae7e9035a86d6f784c4404eb74e86d4859f55281d9983cb62fdc987ccb7dd9"
+    },
+    {
+      "id": "snc-version-redis-6-x",
+      "technology": "redis",
+      "family": "6.x",
+      "path": "knowledge/versions/redis/6-x.md",
+      "sha256": "c4277efe82bafdb2cf6d003bab03f0ef334fd3a5b030132cbc1bd18a68dc97fe"
+    },
+    {
+      "id": "snc-version-redis-7-0",
+      "technology": "redis",
+      "family": "7.0",
+      "path": "knowledge/versions/redis/7-0.md",
+      "sha256": "fd66f7a7558ed9d67d25596ab5472b9334f6dccb1ad886a029582b8b6d9329ad"
+    },
+    {
+      "id": "snc-version-redis-7-2-7-4",
+      "technology": "redis",
+      "family": "7.2·7.4/Stack",
+      "path": "knowledge/versions/redis/7-2-7-4.md",
+      "sha256": "b01d76403e31f1d7706feded6d351e360f70bd454b40c27fe3574edee1af7fee"
+    },
+    {
+      "id": "snc-version-redis-8-x",
+      "technology": "redis",
+      "family": "8.x",
+      "path": "knowledge/versions/redis/8-x.md",
+      "sha256": "b972e92eab61d081d5b6e9bc6d08a3048f2e9897dd89851efeaf1529c90352b6"
+    },
+    {
+      "id": "snc-version-opensearch",
+      "technology": "opensearch",
+      "family": "catalog",
+      "path": "knowledge/versions/opensearch/index.md",
+      "sha256": "400075ecf0355a86c195f2c1d2f09aa082e9d87328b9763e3ec56e6bca78fd39"
+    },
+    {
+      "id": "snc-version-opensearch-1-x",
+      "technology": "opensearch",
+      "family": "1.x",
+      "path": "knowledge/versions/opensearch/1-x.md",
+      "sha256": "8b1a6b4ebcf9030a435746cfb79432481a9cb8a1d6efb6bb7db699f6ec17f49a"
+    },
+    {
+      "id": "snc-version-opensearch-2-x",
+      "technology": "opensearch",
+      "family": "2.x",
+      "path": "knowledge/versions/opensearch/2-x.md",
+      "sha256": "619f136500d43ea379c097f7fdf979a6302ca6d534af769f81aee6c0cc5657b1"
+    },
+    {
+      "id": "snc-version-opensearch-3-x",
+      "technology": "opensearch",
+      "family": "3.x",
+      "path": "knowledge/versions/opensearch/3-x.md",
+      "sha256": "16442e0923252f4fe8049539f90ccdfac9089772a17ffbe9f631e5831fbde056"
+    },
+    {
+      "id": "snc-version-opensearch-migration",
+      "technology": "opensearch",
+      "family": "이전 방식별 호환성",
+      "path": "knowledge/versions/opensearch/migration.md",
+      "sha256": "a75d7d33242571e725f92d3646c50ae74832f4fb32f440c8a383059221bcf5b3"
+    },
+    {
+      "id": "snc-version-jenkins",
+      "technology": "jenkins",
+      "family": "catalog",
+      "path": "knowledge/versions/jenkins/index.md",
+      "sha256": "f16a4ada6aa7ebbeaace9bfdb3e04f289dfc0144e7e7dc136924e15bf0b3f22c"
+    },
+    {
+      "id": "snc-version-jenkins-lts-pre-2-361",
+      "technology": "jenkins",
+      "family": "2.361 이전 LTS",
+      "path": "knowledge/versions/jenkins/lts-pre-2-361.md",
+      "sha256": "2974eb0acb0a2a6589f3e191b26e8bdf89540abb7693bdea465aec63ed0e06a7"
+    },
+    {
+      "id": "snc-version-jenkins-lts-2-361",
+      "technology": "jenkins",
+      "family": "2.361.1 LTS",
+      "path": "knowledge/versions/jenkins/lts-2-361.md",
+      "sha256": "00284cc0e872712bab907946eb0b138a5e8bf7d678708dc08b589456082fa991"
+    },
+    {
+      "id": "snc-version-jenkins-lts-2-426",
+      "technology": "jenkins",
+      "family": "2.426.1 LTS",
+      "path": "knowledge/versions/jenkins/lts-2-426.md",
+      "sha256": "514a15f082d759d960998c3eae36af1bb089c809762d8fdb1510ae4d7e78553c"
+    },
+    {
+      "id": "snc-version-jenkins-lts-2-479",
+      "technology": "jenkins",
+      "family": "2.479.1 LTS",
+      "path": "knowledge/versions/jenkins/lts-2-479.md",
+      "sha256": "a4b2cbb6caed1c4f6db3ae8293ac99f99444559a46ff4af781d78911ec3051b9"
+    },
+    {
+      "id": "snc-version-jenkins-current-lts",
+      "technology": "jenkins",
+      "family": "후속 LTS·weekly",
+      "path": "knowledge/versions/jenkins/current-lts.md",
+      "sha256": "a903f3cd21d9c7121acf842b5c8bbac1db856476fdb9c67150729ce80c362d17"
+    },
+    {
+      "id": "snc-version-jenkins-lts-2-541",
+      "technology": "jenkins",
+      "family": "2.541.1 LTS·Java 25",
+      "path": "knowledge/versions/jenkins/lts-2-541.md",
+      "sha256": "4211b245ab92de127f7ab78c36ef117d0c117b97f418e5752b75cc91304f28e3"
+    },
+    {
+      "id": "snc-version-harbor",
+      "technology": "harbor",
+      "family": "catalog",
+      "path": "knowledge/versions/harbor/index.md",
+      "sha256": "55527cd06db20aa91f833295d0c4b7ed1148c7f36b1ffcaebed1081529913fc0"
+    },
+    {
+      "id": "snc-version-harbor-1-10",
+      "technology": "harbor",
+      "family": "1.10 이전/계열",
+      "path": "knowledge/versions/harbor/1-10.md",
+      "sha256": "0233cbb4eeedd9928af797f80de111b0fd78c774d1b4c4355274c1157da2a758"
+    },
+    {
+      "id": "snc-version-harbor-2-0-2-5",
+      "technology": "harbor",
+      "family": "2.0–2.5",
+      "path": "knowledge/versions/harbor/2-0-2-5.md",
+      "sha256": "44e6b2170cf45a50d2b4b6ac120b3d137ff8b436112170b30ced6ad25e050ab8"
+    },
+    {
+      "id": "snc-version-harbor-2-6-2-8",
+      "technology": "harbor",
+      "family": "2.6–2.8",
+      "path": "knowledge/versions/harbor/2-6-2-8.md",
+      "sha256": "556f9b8d7e77837976c6552692546e5fe06cdc683b915eba4115d054d1d659c9"
+    },
+    {
+      "id": "snc-version-harbor-2-9-2-10",
+      "technology": "harbor",
+      "family": "2.9–2.10",
+      "path": "knowledge/versions/harbor/2-9-2-10.md",
+      "sha256": "6aceaa134150fba5778a4a1d53384c438861813d14ade25dd752d3a076e0c126"
+    },
+    {
+      "id": "snc-version-harbor-2-11-2-14",
+      "technology": "harbor",
+      "family": "2.11–2.14",
+      "path": "knowledge/versions/harbor/2-11-2-14.md",
+      "sha256": "896ce797322b289529704af641b764aaa2690cb5f6c99df86d96b0391cd50f79"
+    },
+    {
+      "id": "snc-version-argo",
+      "technology": "argo",
+      "family": "catalog",
+      "path": "knowledge/versions/argo/index.md",
+      "sha256": "1c95db69cafce31825b9722e833cbdc5dab9678f920b41ff591b3f3a59e280e8"
+    },
+    {
+      "id": "snc-version-argo-cd-1-8-2-0",
+      "technology": "argo",
+      "family": "CD 1.8→2.0",
+      "path": "knowledge/versions/argo/cd-1-8-2-0.md",
+      "sha256": "c812302b06604c06ecc4619681d75bbfdc422297283c4fbed615c7c0514a71bd"
+    },
+    {
+      "id": "snc-version-argo-cd-2-x",
+      "technology": "argo",
+      "family": "CD 2.x",
+      "path": "knowledge/versions/argo/cd-2-x.md",
+      "sha256": "bcde3180163d4765e0d0d1e7fc92ac4458e4ff943a488da4156fc038c431b51a"
+    },
+    {
+      "id": "snc-version-argo-cd-2-14-3-0",
+      "technology": "argo",
+      "family": "CD 2.14→3.0",
+      "path": "knowledge/versions/argo/cd-2-14-3-0.md",
+      "sha256": "dfb267f500fa8b0e7bd81263023076a7dbe18011adc79ebc723ba09c86dcc6ac"
+    },
+    {
+      "id": "snc-version-argo-cd-3-x",
+      "technology": "argo",
+      "family": "CD 3.x minor",
+      "path": "knowledge/versions/argo/cd-3-x.md",
+      "sha256": "b0348ae081448f52e4525b9edf389508c6e5f131a18e65218b687fbd56b1dd76"
+    },
+    {
+      "id": "snc-version-argo-workflows-3-x",
+      "technology": "argo",
+      "family": "Workflows 3.x",
+      "path": "knowledge/versions/argo/workflows-3-x.md",
+      "sha256": "c699318cc10496d881d25268048a37dbd6982c2379ca777523c8b99f5e69e9b2"
+    },
+    {
+      "id": "snc-version-argo-rollouts-1-x",
+      "technology": "argo",
+      "family": "Rollouts 1.x",
+      "path": "knowledge/versions/argo/rollouts-1-x.md",
+      "sha256": "ae927f0b6a6a892564eea7a80c5160db2a66d96e0856ba9346ecb6e7f442d9de"
+    },
+    {
+      "id": "snc-version-argo-events-1-x",
+      "technology": "argo",
+      "family": "Events 1.x",
+      "path": "knowledge/versions/argo/events-1-x.md",
+      "sha256": "2e4417f17feade364877d2c0c933fca5112490439c215cc9e9ef7d31a921c230"
+    }
+  ]
+}

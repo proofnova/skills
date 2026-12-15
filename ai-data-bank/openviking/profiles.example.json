@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "profiles": {
+    "personal": {
+      "url": "http://127.0.0.1:1933",
+      "account": "default",
+      "user": "your-name",
+      "namespace": "viking://resources/snc/personal",
+      "apiKeyEnv": "SNC_OV_PERSONAL_API_KEY"
+    }
+  }
+}

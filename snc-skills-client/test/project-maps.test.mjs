@@ -1,0 +1,87 @@
+import assert from 'node:assert/strict';
+import {mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile} from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import {createProjectMaps} from '../project-maps.mjs';
+
+test('registered projects keep local file maps, resource maps and actual projection caches', async t => {
+  const temp = await mkdtemp(path.join(os.tmpdir(), 'snc-project-maps-'));
+  t.after(() => rm(temp, {recursive: true, force: true}));
+  const folder = await realpath(temp);
+  const bank = path.join(folder, 'ai-data-bank');
+  await writeFile(path.join(folder, 'app.js'),
+    "import './worker.js';\napp.get('/status?secret=URL_TOKEN', ()=>{});\nprocess.env.SNC_FLAG;\nthrow Error('Test code must not execute');");
+  await writeFile(path.join(folder, 'worker.js'), 'export function run() {}');
+  await writeFile(path.join(folder, '.env'), 'SECRET=NEVER_COPY');
+  await mkdir(bank);
+  await writeFile(path.join(bank, 'local.js'), 'export function localPrivate() {}');
+  let owner = 'first', time = Date.now();
+  const maps = createProjectMaps({directory: bank, account: () => owner, pickFolder: () => folder,
+    lookupProject: id => id === 'one' || id === 'two' ? {name: id} : null, now: () => time});
+  const call = (action, section, extra = {}) => maps(action, {projectId: 'one', section, ...extra});
+  assert.equal((await call('view', 'files')).folder, null);
+  await assert.rejects(maps('choose', {projectId: 'missing', section: 'files'}), /등록한 프로젝트/u);
+  assert.equal((await call('choose', 'files')).folder, folder);
+  await assert.rejects(call('analyze', 'files', {folder: 'stale'}), /변경/u);
+  const files = await call('analyze', 'files', {folder});
+  assert(files.graph.nodes.some(item => item.label === 'worker.js'));
+  assert(files.graph.edges.some(edge => edge.relation === 'imports'));
+  const resources = await call('view', 'resources');
+  assert(resources.graph.nodes.some(item => item.label === 'GET /status'));
+  assert(resources.graph.nodes.some(item => item.label === 'SNC_FLAG'));
+  assert(!/\.env|NEVER_COPY|localPrivate|URL_TOKEN/u.test(JSON.stringify([files, resources])));
+  const cache = (await call('view', 'cache')).cache;
+  assert.deepEqual(cache.map(entry => entry.kind), ['files', 'resources']);
+  assert(cache[0].nodes.some(item => item.label === 'worker.js'));
+  await call('view', 'files');
+  assert.equal((await call('view', 'cache')).cache[0].hits, 1);
+  assert.equal((await maps('view', {projectId: 'two', section: 'cache'})).folder, null);
+  owner = 'second';
+  assert.equal((await call('view', 'files')).folder, null);
+  owner = 'first';
+  time += 7 * 24 * 60 * 60 * 1000;
+  assert.deepEqual((await call('view', 'cache')).cache, []);
+  assert.equal((await call('view', 'files')).revision, 1);
+});
+
+test('log filename collisions, explicit key removal and expiry preserve original logs', async t => {
+  const temp = await mkdtemp(path.join(os.tmpdir(), 'snc-log-caches-'));
+  t.after(() => rm(temp, {recursive: true, force: true}));
+  const folder = await realpath(temp);
+  const bank = path.join(folder, 'ai-data-bank');
+  const log = path.join(folder, 'service.log'), nested = path.join(folder, 'api', 'service.log');
+  await mkdir(path.dirname(nested));
+  await writeFile(log, 'first-source-event');
+  await writeFile(nested, 'second-source-event');
+  const outside = await mkdtemp(path.join(os.tmpdir(), 'snc-outside-log-'));
+  t.after(() => rm(outside, {recursive: true, force: true}));
+  const blocked = path.join(outside, 'service.log');
+  await writeFile(blocked, 'outside');
+  let picked = log, clock = Date.now();
+  const maps = createProjectMaps({directory: bank, account: () => 'owner', lookupProject: () => ({name: 'test'}),
+    pickFolder: () => folder, pickLog: () => picked, now: () => clock});
+  const call = (action, extra = {}) => maps(action, {projectId: 'one', section: 'cache', ...extra});
+  await call('choose');
+  const first = await call('cache-log', {folder});
+  picked = nested;
+  const second = await call('cache-log', {folder});
+  assert.deepEqual(second.logs.map(item => item.name), ['service.log', 'service.log']);
+  assert.notEqual(second.logs[0].id, second.logs[1].id);
+  assert(!JSON.stringify(second).includes('source-event'));
+  const id = first.logs[0].id;
+  assert.equal((await call('read-log', {logId: id})).log.text, 'first-source-event');
+  const directory = path.join(bank, 'runtime', 'cache', 'project-logs');
+  const stored = async () => (await readdir(directory, {recursive: true})).filter(file => file.endsWith('.json'));
+  assert.equal((await stored()).length, 2);
+  await call('delete-log', {logId: id});
+  assert.equal((await stored()).length, 1);
+  picked = blocked;
+  await assert.rejects(call('cache-log', {folder}), /프로젝트 폴더 안/u);
+  clock += 3 * 24 * 60 * 60 * 1000;
+  await maps.sweepLogs();
+  assert.deepEqual(await stored(), []);
+  assert.deepEqual((await call('view')).logs, []);
+  assert.equal(await readFile(log, 'utf8'), 'first-source-event');
+  assert.equal(await readFile(nested, 'utf8'), 'second-source-event');
+});

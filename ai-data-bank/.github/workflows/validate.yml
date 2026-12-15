@@ -1,0 +1,23 @@
+name: Validate knowledge bank
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: ai-data-bank
+      - uses: actions/checkout@v4
+        with:
+          repository: snclabs/snc-skills-client
+          token: ${{ secrets.SNC_REPO_TOKEN || github.token }}
+          path: snc-skills-client
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - run: python scripts/bank.py check
+        working-directory: ai-data-bank
+      - run: python -m unittest discover -s tests -v
+        working-directory: ai-data-bank

@@ -1,0 +1,32 @@
+{
+  "server": {
+    "host": "127.0.0.1",
+    "port": 1933,
+    "auth_mode": "dev"
+  },
+  "storage": {
+    "workspace": "./.local/openviking-data",
+    "vectordb": {
+      "name": "snc-context",
+      "backend": "local"
+    },
+    "agfs": {
+      "backend": "local"
+    }
+  },
+  "embedding": {
+    "dense": {
+      "provider": "openai",
+      "api_base": "https://api.openai.com/v1",
+      "api_key": "${VIKING_MODEL_API_KEY}",
+      "model": "text-embedding-3-small",
+      "dimension": 1536
+    }
+  },
+  "vlm": {
+    "provider": "openai",
+    "api_base": "https://api.openai.com/v1",
+    "api_key": "${VIKING_MODEL_API_KEY}",
+    "model": "${VIKING_VLM_MODEL}"
+  }
+}
