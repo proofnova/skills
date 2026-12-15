@@ -1,4 +1,4 @@
-import '/loading.mjs';
+import {loading} from '/loading.mjs';
 import { createGraph3D, createWorkflowMap, initials, workflowFocus, subgraph, knowledgeScope, taskSnapshotGraph } from '/graph3d.js';
 import {createOrganizationUI} from '/organization.js';
 import {historyGraph,historyPanel,historySources,historyTargets,historyFilters,historyBases,historyLabels,historyRevisionControl,
@@ -801,5 +801,6 @@ $('#refresh').onclick = () => reload().then(() => toast('최신 로컬 데이터
 window.addEventListener('hashchange', () => { query = ''; domain = 'all'; knowledgeScopeId='all'; if(currentView()!=='workflows')pendingHandoff=undefined; render(); if(currentView()==='tasks')void refreshCommandHistory();else clearTimeout(commandHistoryTimer); window.scrollTo({ top: 0, behavior: 'instant' }); });
 setInterval(refreshViking,3000);
 document.addEventListener('keydown', event => { if (event.key === '/' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName) && !modal.open && $('#search')) { event.preventDefault(); $('#search').focus(); } });
-reload().catch(error=>{connectionError=error.message;render();});
+// The first start is covered by the loading icon until the first screen is drawn with its data.
+loading?.hold(reload().catch(error=>{connectionError=error.message;render();}));
 

@@ -116,6 +116,8 @@ function lineIcon(document, name) {
   return svg;
 }
 
+const byteSize = bytes => bytes >= 1048576 ? (bytes / 1048576).toFixed(1) + ' MB' : bytes >= 1024 ? Math.round(bytes / 1024) + ' KB' : bytes + ' B';
+
 // onFolder(folder) reports the work folder of the shown session whenever it is listed or chosen.
 const kindNames = {added:'추가',modified:'수정',deleted:'삭제'};
 
@@ -233,9 +235,20 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
       if (version !== stamp || session !== id || !body.isConnected) return;
       body.replaceChildren();
       if (change.unavailable) { note('바이너리 또는 읽기 범위를 초과한 파일입니다.'); return; }
+      // A large log: its last lines (from 256 KB before its end), newest at the bottom.
+      if (change.log) {
+        note(`로그 파일 · ${byteSize(change.size)}${change.partial ? ' · 마지막 부분만 표시' : ''}`);
+        const tail = make('pre',null,'console-change-log-tail');
+        highlight(tail,change.tail,term);
+        tail.tabIndex = 0;
+        tail.setAttribute('aria-label',`${name} 마지막 부분`);
+        body.append(tail);
+        body.dataset.loaded = 'true';
+        requestAnimationFrame(()=>{ tail.scrollTop = tail.scrollHeight; });
+        return;
+      }
       // An image: its earlier and current pictures side by side (an SVG is shown as a picture, never run).
       if (change.image) {
-        const size = bytes => bytes >= 1048576 ? (bytes / 1048576).toFixed(1) + ' MB' : bytes >= 1024 ? Math.round(bytes / 1024) + ' KB' : bytes + ' B';
         const pictures = make('div',null,'console-change-images');
         const figure = (title,data,bytes,kind)=>{
           const item = make('figure',null,'console-change-image');
@@ -247,7 +260,7 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
             picture.addEventListener('error',()=>picture.replaceWith(make('p','이미지를 표시할 수 없습니다.','console-change-empty')),{once:true});
             item.append(picture);
           } else item.append(make('p',kind === 'before' && !change.beforeKept ? '세션 기준 비교라 이전 이미지를 보관하지 않습니다.' : '없음','console-change-empty'));
-          item.append(make('figcaption',`${title}${bytes ? ' · ' + size(bytes) : ''}`));
+          item.append(make('figcaption',`${title}${bytes ? ' · ' + byteSize(bytes) : ''}`));
           return item;
         };
         if (!change.added) pictures.append(figure('이전',change.before,change.beforeSize,'before'));
@@ -421,13 +434,15 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
         file.append(kind);
       }
       file.append(filename);
-      if (change && (change.added || change.removed)) {
+      // A log file: marked, with its size (a large one shows its end when opened).
+      if (change?.log) file.append(make('span',`로그 · ${byteSize(change.size ?? 0)}`,'console-change-log'));
+      if (change && !change.log && (change.added || change.removed)) {
         const lines = make('span',null,'console-change-lines');
         lines.append(make('ins',`+${change.added ?? 0}`),make('del',`−${change.removed ?? 0}`));
         file.append(lines);
       }
       // At the right end: 삭제 for a new file, 폐기 for a changed one (back to the last Commit), asked once more first.
-      if (change?.kind === 'added' || change?.kind === 'modified') file.append(fileAction(name,change.kind,stamp));
+      if ((change?.kind === 'added' || change?.kind === 'modified') && !change.log) file.append(fileAction(name,change.kind,stamp));
       details.append(file,body);
       details.addEventListener('toggle',() => {
         if (details.open && !body.dataset.loaded && !body.dataset.loading) void showFile(body,id,name,stamp,filter?.mode !== 'name' ? filter?.query : null);
@@ -621,6 +636,8 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
 function createBranchesDialog({make,call,refresh}) {
   const dialog = make('dialog',null,'console-branches');
   dialog.setAttribute('aria-label','Git 브랜치 관리');
+  // The branch searches (로컬·원격), kept while the dialog redraws (after a Fetch, a Checkout …).
+  const queries = {로컬:'',원격:''};
   const actionButton = (label,handler) => {
     const button = make('button',label,'console-change-button');
     button.type = 'button';
@@ -939,8 +956,34 @@ function createBranchesDialog({make,call,refresh}) {
       }
       return line;
     }
-    for (const item of local) localPane.append(row(item,false));
-    for (const item of seen) remotePane.append(row(item,true));
+    // 브랜치 검색 (로컬·원격 각각): the rows whose name holds every word typed (case and order aside), with the count
+    // found; the words stay while the dialog redraws, and Esc clears them.
+    function searchable(pane,items,remoteBranch) {
+      const kind = remoteBranch ? '원격' : '로컬';
+      const search = make('input',null,'console-branch-search');
+      search.type = 'search';
+      search.placeholder = `${kind} 브랜치 검색 (예: feature login)`;
+      search.setAttribute('aria-label',`${kind} 브랜치 검색`);
+      search.value = queries[kind];
+      const none = make('p','검색 결과가 없습니다.','console-change-empty');
+      const rows = items.map(item=>{ const line = row(item,remoteBranch); line.dataset.branch = item.name.toLowerCase(); return line; });
+      const heading = pane.querySelector('h4');
+      const apply = ()=>{
+        queries[kind] = search.value;
+        const words = search.value.toLowerCase().split(/\s+/u).filter(Boolean);
+        let shown = 0;
+        for (const line of rows) { line.hidden = !words.every(word=>line.dataset.branch.includes(word)); if (!line.hidden) shown++; }
+        none.hidden = !rows.length || shown > 0;
+        heading.textContent = words.length ? `${kind} 브랜치 · ${shown} / ${rows.length}` : `${kind} 브랜치 · ${rows.length}`;
+      };
+      search.addEventListener('input',apply);
+      search.addEventListener('keydown',event=>{ if (event.key === 'Escape' && search.value) { event.preventDefault(); event.stopPropagation(); search.value = ''; apply(); } });
+      if (items.length) pane.append(search);
+      pane.append(...rows,none);
+      apply();
+    }
+    searchable(localPane,local,false);
+    searchable(remotePane,seen,true);
     if (!local.length) localPane.append(make('p','첫 Commit을 만들면 브랜치가 표시됩니다.','console-change-empty'));
     if (!seen.length) remotePane.append(make('p',chosen ? 'Fetch를 눌러 원격 브랜치를 가져오세요.' : 'Git에 등록한 원격 저장소가 여기에 표시됩니다.','console-change-empty'));
     columns.replaceChildren(localPane,remotePane);

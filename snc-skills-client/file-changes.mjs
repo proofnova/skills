@@ -56,6 +56,26 @@ function safeName(name) {
     (process.platform !== 'win32' || !/[. ]$/u.test(part)));
 }
 
+// Log files are listed too, also when .gitignore leaves them out (*.log, *.log.1, and what is in a log or logs folder).
+// One too large to compare by content is compared by its size (and, without Git, its time), and shown by its end.
+export const isLog = name => /(?:^|\/)(?:[^/]+\.log(?:\.\d+)?|logs?\/[^/]+)$/iu.test(String(name));
+const logTail = 256 * 1024;
+const maxLogs = 200;
+// Logs .gitignore leaves out, without reading every ignored file (node_modules …): ignored folders come as one entry,
+// and only a log or logs folder among them is looked into.
+async function ignoredLogs(repository, scope) {
+  const output = await git(repository,['ls-files','-o','-i','--exclude-standard','--directory','-z','--',...scope]).catch(()=>Buffer.alloc(0));
+  const found = [];
+  for (const entry of output.toString('utf8').split('\0').filter(Boolean)) {
+    if (found.length >= maxLogs) break;
+    if (!entry.endsWith('/')) { if (isLog(entry)) found.push(entry); continue; }
+    if (!/(?:^|\/)logs?\/$/iu.test(entry)) continue;
+    const items = await readdir(path.join(repository, ...entry.split('/').filter(Boolean)),{withFileTypes:true}).catch(()=>[]);
+    for (const item of items) if (item.isFile() && found.length < maxLogs) found.push(entry + item.name);
+  }
+  return found;
+}
+
 // Images are shown as pictures in the comparison (이전 · 이후), so they may be larger than text files.
 const imageTypes = {'.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.gif':'image/gif','.webp':'image/webp',
   '.svg':'image/svg+xml','.bmp':'image/bmp','.ico':'image/x-icon','.avif':'image/avif'};
@@ -476,6 +496,7 @@ async function gitFiles(directory, repository) {
         (/attr\/(?:text|eol=)/u.test(attributes) || /^(true|input)$/i.test(autoCrlf))) normalize.add(name);
   }
   for (const name of untracked.toString('utf8').split('\0')) add(name);
+  for (const name of await ignoredLogs(repository, scope)) add(name);
   return {names:[...names],baseline,normalize,head};
 }
 
@@ -630,7 +651,7 @@ export function createFileChanges(store, pickFolder, {account = () => ''} = {}) 
 
   async function save(id, folder) {
     const repository = await gitRoot(folder);
-    return writeState(id,{folder,repository,baseline:repository ? null : await snapshot(folder)});
+    return writeState(id,{folder,repository,baseline:repository ? null : await snapshot(folder),started:Date.now()});
   }
   async function writeState(id, state) {
     await mkdir(store,{recursive:true,mode:0o700});
@@ -701,6 +722,17 @@ export function createFileChanges(store, pickFolder, {account = () => ''} = {}) 
       if (++visited > maxEntries) { omitted++; break; }
       if (!safeName(name)) continue;
       const old = previous.get(name);
+      if (isLog(name)) {
+        const info = await lstat(path.join(folder,...name.split('/'))).catch(()=>null);
+        if (info && !info.isFile()) continue;
+        if (info?.size > maxFile) {
+          let changed = old === undefined;
+          if (!changed && repository) changed = Number((await git(repository,['cat-file','-s',old],1024).catch(()=>'')).toString()) !== info.size;
+          else if (!changed) changed = !state.started || info.mtimeMs > state.started || (old && old.hash !== undefined);
+          if (changed) files.set(name,{old,kind:old === undefined ? 'added' : 'modified',log:true,size:info.size,now:null});
+          continue;
+        }
+      }
       if (old === null || (baseline?.limited && old === undefined)) continue;
       if (!repository && old === undefined && source.limited) continue;
       const current = await localFile(folder,name);
@@ -717,7 +749,7 @@ export function createFileChanges(store, pickFolder, {account = () => ''} = {}) 
       // What happened to the file and, for a new text file, how many lines it has.
       const kind = old === undefined ? 'added' : current ? 'modified' : 'deleted';
       const decoded = kind === 'added' && current.length <= maxFile ? text(current) : null;
-      files.set(name,{old,kind,now:current ? createHash('sha256').update(current).digest('hex') : null,
+      files.set(name,{old,kind,now:current ? createHash('sha256').update(current).digest('hex') : null,...(isLog(name) ? {log:true,size:current?.length ?? 0} : {}),
         ...(decoded !== null ? {added:decoded ? decoded.replace(/\n$/u,'').split('\n').length : 0,removed:0} : {})});
     }
     // Lines added and removed in tracked files (git diff --numstat against HEAD).
@@ -761,6 +793,25 @@ export function createFileChanges(store, pickFolder, {account = () => ''} = {}) 
       beforeSize:before?.length ?? null,afterSize:current?.length ?? null,beforeKept,deleted:!current,added:old === undefined};
   }
 
+  // The end of a large log (its last 256 KB, from a line start), with its size and how many lines are left out.
+  async function readLogEnd(name) {
+    const file = path.join(latest.folder,...name.split('/'));
+    let handle;
+    try {
+      handle = await open(file,'r');
+      const {size} = await handle.stat();
+      const length = Math.min(size,logTail);
+      const buffer = Buffer.alloc(length);
+      await handle.read(buffer,0,length,size - length);
+      let content = buffer.toString('utf8');
+      if (length < size) content = content.slice(content.indexOf('\n') + 1);
+      return {log:true,tail:content,size,partial:length < size};
+    } catch (error) {
+      if (error.code === 'ENOENT') return {unavailable:true};
+      throw error;
+    } finally { await handle?.close(); }
+  }
+
   async function readChange(name) {
     const {old} = latest.files.get(name);
     const current = await localFile(latest.folder,name);
@@ -782,6 +833,7 @@ export function createFileChanges(store, pickFolder, {account = () => ''} = {}) 
   async function discardFile(name) {
     const entry = latest.files.get(name);
     if (!['added','modified'].includes(entry.kind)) throw new Error('추가되거나 변경된 파일만 삭제·폐기할 수 있습니다.');
+    if (entry.log && entry.now === null) throw new Error('큰 로그 파일은 여기서 삭제·폐기하지 않습니다.');
     const {repository,folder,head} = latest;
     const file = path.join(folder,...name.split('/'));
     const parent = path.dirname(file);
@@ -904,6 +956,8 @@ export function createFileChanges(store, pickFolder, {account = () => ''} = {}) 
         if (!latest.files.has(name)) throw new Error('변경 목록에서 파일을 선택하세요.');
         const mime = imageType(name);
         if (mime) return readImage(name, mime);
+        const entry = latest.files.get(name);
+        if (entry.log && entry.size > maxFile) return readLogEnd(name);
         const change = await readChange(name);
         if (change.unavailable) return change;
         return {...change,fingerprint:fingerprint(change)};

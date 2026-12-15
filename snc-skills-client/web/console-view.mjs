@@ -4,6 +4,7 @@ import {createFileChangesView} from './file-changes-view.mjs';
 import {createBrowserView} from './browser-view.mjs';
 import {codeBlocks,fileProposals,isRemoval,mentionedPaths,nameFromLine,relativeInstruction,relativePath,writtenPaths} from './file-proposals.mjs';
 import {targetBrief,workRequest} from './work-command.mjs';
+import {loading} from './loading.mjs';
 
 const labels = { project: "프로젝트", employee: "직원", business: "업무" };
 const imageTypes = ['image/png', 'image/jpeg', 'image/webp'];
@@ -2474,7 +2475,9 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     msg(status, monitoring ? "모니터링 조회 중" : work.mode === "goal" ? "목표 작업을 시작하는 중" : "Codex에 보내는 중");
     void run(async () => {
       if (monitoring) {
-        const output = await runMonitoringCommand(requested, {get,post});
+        const looking = runMonitoringCommand(requested, {get,post});
+        loading?.hold(looking);
+        const output = await looking;
         if (disposed || marker !== sequence) return;
         monitoringTurns = [...monitoringTurns, {sessionId:current?.id ?? null, request:requested, output,
           attachments:[], status:"COMPLETED", monitoring:true, started:Date.now()}].slice(-8);
@@ -2498,7 +2501,10 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
         }
       }
       attachments = []; images = []; skillIds = [];
-      await runWorkAgent(requested, work, marker, along);
+      // Covered until Codex has started (session, 업무 판별, start); its progress then shows in the conversation.
+      const starting = runWorkAgent(requested, work, marker, along);
+      loading?.hold(starting);
+      await starting;
     }).finally(() => {
       status.classList.remove("console-waiting");
       submitting = false;

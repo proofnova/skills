@@ -315,6 +315,12 @@
 .console-change-file-actions { display: inline-flex; gap: 4px; margin-inline-start: auto; align-self: center; }
 .console-change-file-action { min-height: 24px; padding: 1px 9px; font-size: .72rem; }
 .console-change-file-action.console-change-danger { border-color: #b4414f; background: #4a1820; }
+/* 원격 브랜치 검색 at the top of the remote branch list. */
+.console-branch-search { width: 100%; min-height: 30px; margin: 4px 0 6px; padding: 4px 10px; border: 1px solid #314969; border-radius: 8px; background: #0d1727; color: inherit; font-size: .78rem; }
+.console-branch-search:focus { outline: 2px solid #5c95e6; outline-offset: 0; }
+/* Log files in the changes: a mark with the size, and the end of a large log, newest lines at the bottom. */
+.console-change-log { padding: 1px 8px; border-radius: 999px; border: 1px solid #5a4b8a; background: #241d3d; color: #cbbcff; font-size: .7rem; white-space: nowrap; }
+.console-change-log-tail { max-height: 520px; overflow: auto; margin: 4px 0 0; padding: 8px 10px; border-radius: 6px; background: #0b1420; color: #cfe0f5; font: .74rem/1.5 Consolas, 'Liberation Mono', monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .console-branches-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 12px; padding: 9px; border: 1px solid #a76672; border-radius: 8px; background: #432633; }
 .console-branches-confirm p { flex: 1 1 240px; margin: 0; color: #ffdbe0; font-size: .82rem; overflow-wrap: anywhere; }
 .console-branches-confirm[data-kind=checkout] { border-color: #3a5272; background: #14263d; }

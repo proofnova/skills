@@ -314,6 +314,9 @@ dialog::backdrop { background: #142f4da6; }
 .console-tools .console-change-image figcaption { color: var(--muted); }
 .console-tools .console-change-image img { background-image: repeating-conic-gradient(#0000000f 0% 25%, transparent 0% 50%); }
 .console-tools .console-file-changes > header { border-color: var(--line); }
+.console-branch-search { color: var(--white); background: var(--theme-raised); border-color: var(--line); }
+.console-tools .console-change-log { color: #5b3fb0; background: #f1ecff; border-color: #d4c7ff; }
+.console-tools .console-change-log-tail { color: var(--white); background: var(--theme-inset); }
 .console-tools .console-change-branch { color: var(--theme-accent-hover); background: var(--theme-raised); border-color: var(--theme-accent); }
 .console-tools .console-change-sync { color: var(--theme-accent-hover); background: var(--theme-button-surface); border-color: var(--theme-accent); }
 .console-tools .console-change-sync-count { color: var(--theme-on-accent); background: var(--theme-accent); }

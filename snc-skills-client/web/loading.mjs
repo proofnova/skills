@@ -1,14 +1,12 @@
-// 화면을 불러오는 동안: while what the reader asked for is on its way, a loading icon covers the window and the screen
-// cannot be used until it arrives.
-// - A button (save, Commit, Pull, 새로고침, a connection check …): every request it starts shows the icon.
-// - Moving between menus and tabs: only the first time a screen's data is read. A screen seen before shows what it
-//   had at once and is refreshed quietly behind it.
-// Background polling (status checks, a running answer's progress) and sending a message never show it.
-const quiet = /\/api\/(?:local-search\/status|console\/(?:send|turn-progress|cancel|route|create-session|sessions)|work-agent\/(?:start|status|stop|approve|note|revert|list)|local-model\/(?:save|test|select))/u;
-const posted = /\/api\/(?:console\/session|local-model\/models)(?:$|[?#])/u;
-// Clicks that move to another menu, tab or session (a screen), rather than doing something.
-const screens = "nav a,[data-nav],[role=tab],.console-session";
-// Longest the screen stays blocked for one load, so a request that hangs never locks the app.
+// 화면을 불러오는 동안: while the app works on what the reader asked for, a loading icon covers the window and the
+// screen cannot be used until it is done — the requests it makes and the screen drawn with their answers.
+// - The first start: until the first screen is drawn with its data.
+// - A button, a menu, a tab or a session: every request started right after it (screens seen before too).
+// - Sending to Codex (명령 프롬프트): until Codex has started (hold(), from console-view.mjs); its progress then shows
+//   in the conversation.
+// The cover blocks at once and shows itself after 150 ms, so quick work does not flash it. Polling (status checks, a
+// running answer's progress) never shows it, and one load blocks the screen for at most 60 seconds.
+const quiet = /\/api\/(?:local-search\/status|console\/(?:send|turn-progress|cancel)|work-agent\/(?:status|stop|approve|note|list|revert)|browser-view\/(?:frame|status)|local-model\/(?:save|test|select))/u;
 const longest = 60000;
 
 export function installLoading(document = globalThis.document, window = globalThis) {
@@ -27,11 +25,9 @@ export function installLoading(document = globalThis.document, window = globalTh
   sign.append(bar, label);
   document.body.append(sign);
 
-  let until = 0, mode = "screen", pending = 0, timer, limit;
-  // Screen data already read once in this run of the app (method and address).
-  const seen = new Set();
-  // While the sign shows, the screen cannot be used: the sign covers it (clicks), keys are held back and the page
-  // is marked busy. Focus leaves the page so typing does not reach a field behind the sign.
+  // Work in progress: tracked requests plus explicit holds. The cover stays until both are zero and the screen has
+  // been drawn once more (two animation frames), so content drawn from an answer is not shown half done.
+  let until = 0, work = 0, limit, settle = 0;
   const block = event => {
     if (sign.hidden) return;
     event.preventDefault();
@@ -39,47 +35,50 @@ export function installLoading(document = globalThis.document, window = globalTh
   };
   for (const type of ["keydown", "keypress", "keyup", "wheel", "paste", "drop"]) window.addEventListener(type, block, { capture: true, passive: false });
   let held = null;
+  const frame = callback => (window.requestAnimationFrame ?? (next => window.setTimeout(next, 16)))(callback);
   const show = visible => {
     if (sign.hidden === !visible) return;
     sign.hidden = !visible;
     document.body.toggleAttribute("aria-busy", visible);
     window.clearTimeout(limit);
-    if (visible) limit = window.setTimeout(() => show(false), longest);
+    if (visible) limit = window.setTimeout(() => { work = 0; show(false); }, longest);
     if (visible && document.activeElement && document.activeElement !== document.body) { held = document.activeElement; held.blur?.(); }
     // The field that had focus gets it back once the screen is ready.
     if (!visible && held) { if (held.isConnected && document.activeElement === document.body) held.focus?.({ preventScroll: true }); held = null; }
   };
+  const begin = () => { work++; settle++; show(true); };
+  const end = () => {
+    work = Math.max(0, work - 1);
+    const marker = ++settle;
+    // After the answer's own handlers have drawn the screen.
+    window.setTimeout(() => frame(() => frame(() => { if (marker === settle && work === 0) show(false); })), 0);
+  };
   const original = window.fetch.bind(window);
   window.fetch = (input, init = {}) => {
     const url = String(input?.url ?? input);
-    const method = String(init?.method ?? input?.method ?? "GET").toUpperCase();
-    const api = url.includes("/api/") && !quiet.test(url);
-    const listing = method === "GET" || posted.test(url);
-    const key = method + " " + url.replace(/^[a-z-]+:\/\/[^/]+/iu, "").replace(/[?#].*$/u, "");
-    // A button's own work always shows; reading a screen shows only the first time.
-    const load = api && Date.now() < until && (!listing || !seen.has(key)) && (mode === "action" || listing);
+    const tracked = url.includes("/api/") && !quiet.test(url) && Date.now() < until;
     const answer = original(input, init);
-    if (listing && api) answer.then(response => { if (response.ok) seen.add(key); }, () => {});
-    if (!load) return answer;
-    pending++;
-    window.clearTimeout(timer);
-    // A quick answer (under 150 ms) shows nothing.
-    timer = window.setTimeout(() => show(pending > 0), 150);
-    return answer.finally(() => {
-      if (--pending) return;
-      window.clearTimeout(timer);
-      show(false);
-    });
+    if (!tracked) return answer;
+    begin();
+    return answer.finally(end);
   };
-  const open = (ms = 1500, kind = "screen") => { until = Math.max(until, Date.now() + ms); mode = kind; };
-  // The first screen, then every screen the reader opens and every button pressed.
-  open(30000);
-  window.addEventListener("hashchange", () => open(1500, mode === "action" && Date.now() < until ? "action" : "screen"));
+  // Requests started in the next ms milliseconds belong to what the reader just did.
+  const open = (ms = 1500) => { until = Math.max(until, Date.now() + ms); };
+  // Covers the screen until the promise settles (and the screen is drawn); returns the promise.
+  const hold = promise => {
+    begin();
+    Promise.resolve(promise).then(end, end);
+    return promise;
+  };
+  // A screen change: covered from the click until it is drawn and its requests are answered.
+  const screen = () => { open(); hold(new Promise(resolve => window.setTimeout(resolve, 0))); };
+  open(3000);
+  window.addEventListener("hashchange", screen);
   document.addEventListener("click", event => {
     const target = event.target?.closest?.("a,button,summary,[role=option],[role=tab],[data-task],[data-nav]");
-    if (target) open(1500, target.closest(screens) ? "screen" : "action");
+    if (target) screen();
   }, true);
-  return { open, get pending() { return pending; } };
+  return { open, hold, get pending() { return work; } };
 }
 
 export const loading = typeof document === "undefined" ? null : installLoading();

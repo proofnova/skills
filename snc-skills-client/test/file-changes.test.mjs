@@ -51,7 +51,7 @@ test('Git baseline handles staged and untracked files, ignores generated files a
   const project = file('하위 폴더');
   await mkdir(project);
   const child = name=>path.join(project,name);
-  await writeFile(file('.gitignore'),'ignored.log\n');
+  await writeFile(file('.gitignore'),'ignored.tmp\n');
   await writeFile(file('outside.txt'),'outside\n');
   await writeFile(child('edit.txt'),'before\r\n');
   await writeFile(child('same.txt'),'unchanged\r\n');
@@ -64,7 +64,7 @@ test('Git baseline handles staged and untracked files, ignores generated files a
   git('add','.');
   await writeFile(child('edit.txt'),'current\r\n');
   await writeFile(child('new.txt'),'new\n');
-  await writeFile(child('ignored.log'),'ignored\n');
+  await writeFile(child('ignored.tmp'),'ignored\n');
   await writeFile(file('outside.txt'),'changed outside\n');
   await rm(child('deleted.txt'));
   const result = await changes('list',{id:'git-a'});
@@ -569,4 +569,37 @@ test('삭제 removes a new file, 폐기 puts a changed file back to its last Com
   // A deleted file is not restored from here.
   listed = await changes('list',{id:'discard'});
   await assert.rejects(changes('discard',{id:'discard',name:'gone.txt',version:listed.version}),/추가되거나 변경된 파일만/u);
+});
+
+test('log files show in the changes, also ignored ones; a large log is listed by size and opened at its end',async t=>{
+  const {root,changes} = await setup(t);
+  const run = (...args) => execFileSync('git',['-C',root,...args]).toString();
+  run('init','-q','-b','main'); run('config','user.email','t@example.test'); run('config','user.name','T');
+  await writeFile(path.join(root,'.gitignore'),'*.log\nlogs/\nnode_modules/\n');
+  await writeFile(path.join(root,'app.js'),'1\n');
+  run('add','-A'); run('commit','-qm','init');
+  await writeFile(path.join(root,'app.log'),'시작\n끝\n');
+  await mkdir(path.join(root,'logs'));
+  await writeFile(path.join(root,'logs','server.out'),'server up\n');
+  // Over 512 KB: listed by size, opened at its end.
+  const lines = Array.from({length:30000},(_,index)=>`${String(index).padStart(5,'0')} 요청 처리`).join('\n')+'\n';
+  await writeFile(path.join(root,'logs','big.log'),lines);
+  // Ignored dependencies are not read for logs (a log inside is not listed).
+  await mkdir(path.join(root,'node_modules','dep'),{recursive:true});
+  await writeFile(path.join(root,'node_modules','dep','install.log'),'x\n');
+  const listed = await changes('choose',{id:'logs'});
+  assert.deepEqual(listed.files,['app.log','logs/big.log','logs/server.out']);
+  assert.deepEqual([listed.changes['app.log'].kind,listed.changes['app.log'].log],['added',true]);
+  const big = listed.changes['logs/big.log'];
+  assert.deepEqual([big.kind,big.log,big.size],['added',true,Buffer.byteLength(lines)]);
+  const small = await changes('file',{id:'logs',name:'app.log',version:listed.version});
+  assert.equal(small.after,'시작\n끝\n');
+  const end = await changes('file',{id:'logs',name:'logs/big.log',version:listed.version});
+  assert.equal(end.log,true);
+  assert.equal(end.partial,true);
+  assert.ok(end.tail.endsWith('29999 요청 처리\n'));
+  assert.ok(!end.tail.startsWith('00000'),'only the end');
+  assert.ok(/^\d{5} /u.test(end.tail),'starts at a whole line');
+  // A large log is not deleted from here (it has no content hash to check).
+  await assert.rejects(changes('discard',{id:'logs',name:'logs/big.log',version:listed.version}),/큰 로그/u);
 });
