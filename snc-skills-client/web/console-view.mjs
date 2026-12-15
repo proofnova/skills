@@ -1447,12 +1447,22 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       const card = make("figure", "", "console-swarm-agent");
       card.style.setProperty("--agent", agent.color || "#398cff");
       card.dataset.status = agent.status;
-      let shot;
+      if (agent.status === "RUNNING" && agent.phase) card.dataset.phase = agent.phase;
+      const shot = make("div", "", "console-swarm-screen");
+      if (agent.screen?.width > 0 && agent.screen?.height > 0) shot.style.aspectRatio = agent.screen.width + " / " + agent.screen.height;
       if (agent.thumb) {
-        shot = document.createElement("img");
-        shot.src = agent.thumb;
-        shot.alt = agent.name + " 화면";
-      } else shot = make("div", "화면을 여는 중…", "console-swarm-wait");
+        const picture = document.createElement("img");
+        picture.src = agent.thumb;
+        picture.alt = agent.name + " 화면";
+        shot.append(picture);
+        // The agent's cursor where it last acted (top left until it does), named and in its color.
+        const cursor = make("span", "", "console-swarm-cursor");
+        const at = agent.cursor ?? { x: 0.03, y: 0.05 };
+        cursor.style.left = Math.min(96, Math.max(0, at.x * 100)).toFixed(2) + "%";
+        cursor.style.top = Math.min(94, Math.max(0, at.y * 100)).toFixed(2) + "%";
+        cursor.append(make("i"), make("span", agent.name));
+        shot.append(cursor);
+      } else shot.append(make("div", "화면을 여는 중…", "console-swarm-wait"));
       const state = agent.status === "RUNNING" ? (agent.phase === "THINKING" ? "생각 중" : agent.phase === "ACTING" ? "조작 중" : "화면 읽는 중")
         : agent.status === "FAILED" ? "실패" : agent.status === "STOPPED" ? "중지" : agent.status === "STARTING" ? "시작 중"
         : (outcome[agent.result] ?? "완료") + (agent.result === "pass" ? (agent.verified ? " · 근거 확인" : " · 근거 미확인") : "");

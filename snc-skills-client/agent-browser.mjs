@@ -90,14 +90,27 @@ async function openTab(port) {
     });
     if (typeof id === 'string' && targetId.test(id)) return id;
   }
-  const response = await fetch(`${getAddress(port)}/json/new?about:blank`,{method:'PUT',redirect:'error',signal:AbortSignal.timeout(4000)});
-  const tab = response.ok ? await response.json().catch(()=>null) : null;
-  if (!tab || typeof tab.id !== 'string' || !targetId.test(tab.id)) throw new Error('작업 브라우저에 새 탭을 열지 못했습니다.');
-  return tab.id;
+  const response = await fetch(`${getAddress(port)}/json/new?about:blank`,{method:'PUT',redirect:'error',signal:AbortSignal.timeout(4000)}).catch(()=>null);
+  const tab = response?.ok ? await response.json().catch(()=>null) : null;
+  if (tab && typeof tab.id === 'string' && targetId.test(tab.id)) return tab.id;
+  // The app's own browser (work-browser/, Electron) has neither: a page opens the window, and the app's browser
+  // makes it another hidden page of its own, so the swarm stays inside the app there too.
+  const before = await tabsAt(port);
+  const opener = before.find(item=>item.url === 'about:blank') ?? before[0];
+  if (opener) {
+    await withPage(port,opener.id,send=>send('Runtime.evaluate',{expression:"void window.open('about:blank','_blank')",userGesture:true})).catch(()=>{});
+    for (const started = Date.now(); Date.now()-started < 4000; await delay(100)) {
+      const added = (await tabsAt(port).catch(()=>[])).find(item=>!before.some(old=>old.id === item.id));
+      if (added) return added.id;
+    }
+  }
+  throw new Error('작업 브라우저에 새 탭을 열지 못했습니다.');
 }
 async function closeTab(port,tab) {
   if (typeof tab !== 'string' || !targetId.test(tab)) return;
-  await fetch(`${getAddress(port)}/json/close/${tab}`,{redirect:'error',signal:AbortSignal.timeout(4000)}).catch(()=>{});
+  const response = await fetch(`${getAddress(port)}/json/close/${tab}`,{redirect:'error',signal:AbortSignal.timeout(4000)}).catch(()=>null);
+  // The app's own browser closes a page that asks to close itself.
+  if (!response?.ok) await withPage(port,tab,send=>send('Runtime.evaluate',{expression:'window.close()'})).catch(()=>{});
 }
 
 // A small picture of one tab (an agent's own tab in a swarm), whichever tab the preview follows.
@@ -108,7 +121,10 @@ async function captureThumb(port,tab) {
     const clip = view?.clientWidth > 0 ? {x:view.pageX,y:view.pageY,width:view.clientWidth,height:view.clientHeight,scale} : undefined;
     const {data} = await send('Page.captureScreenshot',{format:'jpeg',quality:55,fromSurface:true,captureBeyondViewport:false,clip});
     if (typeof data !== 'string' || data.length > maxFrame || !/^[a-z0-9+/]+={0,2}$/iu.test(data)) throw new Error('탭 화면을 캡처할 수 없습니다.');
-    return {thumb:data};
+    // Where the agent's cursor is on this tab, so the app can draw it over the picture at a size that can be seen.
+    let cursor = null;
+    for (const [key,point] of cursorAt) if (key.startsWith(tab+'\n')) cursor = point;
+    return {thumb:data,width:view?.clientWidth ?? null,height:view?.clientHeight ?? null,cursor};
   });
 }
 

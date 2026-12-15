@@ -42,6 +42,7 @@ export function createMouseSwarm({browser, browserAgent, thumbEvery = 1500}) {
       thought: last?.thought ?? '', url: last?.url ?? '', result: state.result ?? null, summary: state.summary ?? '',
       verified: state.verified ?? null, evidence: state.evidence ?? '', recoveries: state.recoveries ?? 0,
       error: agent.error ?? state.error ?? null, thumb: agent.thumb ?? null, stamp: agent.stamp ?? 0,
+      screen: agent.screen ?? null, cursor: agent.cursor ?? null,
       history: steps.map(step => `${step.step}. ${step.label}${step.outcome ? ' → ' + step.outcome : ''}`)};
   }
 
@@ -55,7 +56,13 @@ export function createMouseSwarm({browser, browserAgent, thumbEvery = 1500}) {
         if (finished(view.status)) agent.final = true;
         try {
           const shot = await browser('thumb', {browserId: swarm.browserId, tab: agent.tab});
-          if (shot?.thumb) { agent.thumb = 'data:image/jpeg;base64,' + shot.thumb; agent.stamp = Date.now(); }
+          if (shot?.thumb) {
+            agent.thumb = 'data:image/jpeg;base64,' + shot.thumb;
+            agent.stamp = Date.now();
+            agent.screen = shot.width > 0 && shot.height > 0 ? {width: shot.width, height: shot.height} : null;
+            agent.cursor = agent.screen && shot.cursor ? {x: Math.min(1, Math.max(0, shot.cursor.x / shot.width)),
+              y: Math.min(1, Math.max(0, shot.cursor.y / shot.height))} : null;
+          }
         } catch {}
       }));
       if (views.every(view => finished(view.status)) && swarm.agents.every(agent => agent.final || !agent.tab)) break;

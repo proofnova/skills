@@ -21,6 +21,7 @@
     "codex-instructions.md",
     "patch-text.mjs",
     "background.mjs",
+    "mouse-swarm.mjs",
     "e2e-modules/",
     "agent-browser-pointer.mjs",
     "playwright-fixture.mjs",

@@ -135,6 +135,7 @@ ${engineeringRules.depth}
 ${engineeringRules.conventions}
 ${engineeringRules.reuse}
 ${engineeringRules.verify}
+- Browser work runs only in the SNC work browser inside the app: use browser (one sequence), swarm (independent parts at once), e2e (tests) and serve (static pages). Never open the system browser (start, xdg-open, open, explorer, Start-Process) or start a browser of your own (chrome --headless, a headed run, Selenium); a project's own Playwright connects to the work browser by itself.
 - E2E tests: run them with the e2e action (not npx, which may download another Playwright). Write Playwright tests that import {test, expect} from 'snc-e2e' (Playwright Test connected to the SNC work browser), for example e2e/login.spec.js, and run them with the e2e action. A project with its own Playwright setup keeps it. A static page is served with serve; tests then open it by relative path (page.goto('/index.html')), because baseURL is set to the served address (never hard-code its port); an app with a dev server is started with run background:true first. Background servers stop when your work ends.
 - The network may be unavailable: prefer what is installed (node, npm scripts, the bundled Playwright) over downloading packages.
 ${engineeringRules.tests}
@@ -1021,8 +1022,30 @@ export function commandEnvironment(extra = {}) {
   return {...env, CI: '1', FORCE_COLOR: '0', PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8', NODE_PATH: [path.join(here, 'e2e-modules'), path.join(here, 'node_modules')].join(path.delimiter),
     // ES module projects resolve 'snc-e2e' (and the bundled Playwright) through a resolution hook.
     NODE_OPTIONS: '--import=' + registerHooks,
+    // Python Playwright connects to the work browser too (e2e-modules/python/sitecustomize.py).
+    PYTHONPATH: [path.join(here, 'e2e-modules', 'python'), env.PYTHONPATH ?? ''].filter(Boolean).join(path.delimiter),
     PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1', ...extra};
 }
+
+// Browser work happens only in the app's work browser: a command that would open the system browser (start,
+// xdg-open, open, explorer, Start-Process, python -m webbrowser, chrome/msedge/firefox …) is not run.
+const browserOpeners = /^(?:cmd(?:\.exe)?\s+\/[ck]\s+)?(?:start(?:\s+""|\s+\/(?:b|min|max|wait))*(?:\s+(?:chrome|msedge|firefox|iexplore)(?:\.exe)?)?|explorer(?:\.exe)?|xdg-open|gio\s+open|sensible-browser|x-www-browser|www-browser|open(?:\s+-a\s+(?:"[^"]+"|\S+))?|rundll32(?:\.exe)?\s+url\.dll,\s*FileProtocolHandler|(?:powershell(?:\.exe)?|pwsh)(?:\s+-\w+)*\s+(?:-c(?:ommand)?\s+)?["']?start-process|start-process|py(?:thon3?)?\s+-m\s+webbrowser(?:\s+-[nt])?|(?:"[^"]*(?:chrome|msedge|firefox|chromium)[^"]*"|\S*(?:google-chrome(?:-stable)?|chromium(?:-browser)?|chrome|msedge|microsoft-edge|firefox)(?:\.exe)?))(?=\s|$)/iu;
+export function systemBrowserCommand(command) {
+  const parts = String(command ?? '').split(/&&|\|\||;|\n|(?<![>&])&(?![>&])|\|/u).map(part => part.trim()).filter(Boolean);
+  for (const part of parts) {
+    const opener = browserOpeners.exec(part);
+    if (!opener) continue;
+    // "open" and "start" are browsers only for an address or a web page (open file.txt, start npm … stay commands).
+    const rest = part.slice(opener[0].length).trim();
+    const url = /(?:^|\s)["']?(https?:\/\/[^\s"']+)/iu.exec(rest)?.[1] ?? null;
+    if (/^(?:open|start(?:\s+[^c]\S*)*)$/iu.test(opener[0].trim()) && !url && !/\.html?(?:["'\s]|$)/iu.test(rest)) continue;
+    return {part, url, only: parts.length === 1};
+  }
+  // Playwright's own windows: codegen, open, the UI mode and the inspector (--ui, --debug, PWDEBUG).
+  const own = parts.find(part => /^(?:npx\s+(?:--no-install\s+|-y\s+)?)?playwright\s+(?:open|codegen|cr|ff|wk|show-trace)\b|\bplaywright\s+test\b.*\s--(?:ui|debug)\b|\bPWDEBUG=/iu.test(part));
+  return own ? {part: own, url: null, only: false} : null;
+}
+const browserCommand = /playwright|puppeteer|selenium|webdriver|cypress|snc-e2e|\be2e\b|chrom|browser|headless/iu;
 
 const mimeTypes = {'.html':'text/html; charset=utf-8','.htm':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8',
   '.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.svg':'image/svg+xml',
@@ -1216,6 +1239,20 @@ export function createWorkAgent({directory, account = () => '', browser, browser
     return entry;
   }
 
+  // The work browser when one is open, without starting it.
+  async function openBrowser() {
+    try { return (await browser('status', {})).browsers?.find(item => item.endpoint) ?? null; } catch { return null; }
+  }
+  // A test or script run of a project that uses a browser library (Playwright, Puppeteer, Selenium).
+  async function drivesBrowser(root, command) {
+    if (!/^(?:npm|npx|pnpm|yarn|bun|node|deno|pytest|python3?|py|uv|poetry)\b/iu.test(command.trim())) return false;
+    for (const name of ['package.json', 'requirements.txt', 'requirements-dev.txt', 'pyproject.toml']) {
+      const text = await readFile(path.join(root, name), 'utf8').catch(() => '');
+      if (/playwright|puppeteer|selenium/iu.test(text)) return true;
+    }
+    return false;
+  }
+
   async function e2e(run, root, input) {
     const entry = await ensureBrowser();
     const own = path.join(root, 'node_modules', '@playwright', 'test', 'cli.js');
@@ -1382,7 +1419,19 @@ export function createWorkAgent({directory, account = () => '', browser, browser
           noteCheck(run, action.command, result.code, result.output);
           return `(앱에 포함된 Playwright로 작업 브라우저에서 실행) 종료 코드 ${result.code ?? '없음'}${result.timedOut ? ' (시간 초과)' : ''} · ${result.seconds}초\n${result.output || '(출력 없음)'}`;
         }
-        const entry = /playwright|snc-e2e|e2e/iu.test(action.command) ? await ensureBrowser().catch(() => null) : null;
+        const opener = systemBrowserCommand(action.command);
+        if (opener) {
+          if (!opener.only || !opener.url)
+            throw new Error(`앱 밖의 브라우저는 열지 않습니다(${opener.part.slice(0, 80)}). 브라우저 확인은 앱의 작업 브라우저에서 합니다: 페이지는 browser 작업, 테스트는 e2e, 정적 폴더는 serve로 띄운 뒤 그 주소를 쓰세요.`);
+          const target = await ensureBrowser();
+          await browser('act', {browserId: target.id, kind: 'navigate', url: opener.url});
+          return `시스템 브라우저 대신 앱의 작업 브라우저에서 ${opener.url} 을(를) 열었습니다. 화면 확인·조작은 browser 작업으로 하세요.`;
+        }
+        // Commands that may drive a browser get the work browser's address (their Playwright connects to it, see
+        // e2e-modules/work-browser-only.cjs); others get it when the work browser is already open.
+        const install = /^\S+\s+(?:install|i|ci|add|uninstall|remove)\b|^pip3?\s|-m\s+pip\b/iu.test(action.command.trim());
+        const entry = !install && (browserCommand.test(action.command) || await drivesBrowser(root, action.command))
+          ? await ensureBrowser().catch(() => null) : await openBrowser();
         if (action.background) return startService(run, action.command, cwd, commandEnvironment(entry ? {SNC_BROWSER_CDP: entry.endpoint, ...baseAddress(run)} : {}));
         const result = await runProcess(action.command, [], {cwd, shell: true, signal: run.controller.signal,
           timeout: Math.min(900, Math.max(5, Number(action.timeout) || 180)) * 1000,
@@ -2168,6 +2217,7 @@ export function createWorkAgent({directory, account = () => '', browser, browser
   function codexRules(run, work) {
     const notes = (work?.guides ?? []).filter(guide => guide.name !== 'AGENTS.md').map(guide => guide.text);
     return ['You are running inside the SNC Workspace app. Your sandbox has no network and cannot write .git. The SNC tools (MCP server snc) do what it cannot: run_command (network, package installs, Git writes, dev servers in the background, with the user\'s approval where needed), serve_folder, e2e_test (Playwright in the SNC work browser, import from \'snc-e2e\'), browser_task, browser_swarm (several browser agents at once, each with its own tab and cursor, for independent parts), the team\'s knowledge bank (search_knowledge, read_knowledge: skills, 업무, 직원, 프로젝트, wiki, past work records) and the user\'s API/MCP connections (list_connections, call_connection).',
+      'Browser work and browser tests run only in the SNC work browser, which the app shows: use browser_task, browser_swarm, e2e_test, or run_command for a project\'s own Playwright (its launch connects to the work browser by itself). Never open the system browser (start, xdg-open, open, explorer, Start-Process, python -m webbrowser), never start a browser of your own (chrome/msedge --headless, a headed run, Selenium, Puppeteer launch) and do not run browser tests inside your sandbox.',
       run.context ? `Work target of this request (SNC 업무·직원·프로젝트${run.route?.name ? `: ${run.route.name}, identified from the request` : ', chosen by the user for the session'}). Apply it as far as the request covers it, and name it when asked:\n` + clip(run.context, 4000) : '',
       notes.length ? 'Project instructions:\n' + notes.join('\n\n') : '',
       work?.map ? 'Project map (the analysed file and resource maps of this project; use it to find where things are, then read the files):\n' + work.map.brief : '',

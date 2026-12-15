@@ -1,8 +1,0 @@
-dist/
-node_modules/
-.local/
-.env
-.env.*
-!.env.example
-*.snc-license
-__pycache__/

@@ -11,9 +11,10 @@ const page = {show: false, width: 1280, height: 800, webPreferences: {sandbox: t
 function open(url) {
   const window = new BrowserWindow(page);
   window.webContents.setFrameRate(15);
-  // A link that opens a new window becomes another hidden page, so the app sees it as a new tab.
+  // A link that opens a new window becomes another hidden page, so the app sees it as a new tab (also the blank
+  // page the app opens for each agent of a swarm).
   window.webContents.setWindowOpenHandler(({url: next}) => {
-    if (/^https?:/iu.test(next)) open(next);
+    if (/^https?:/iu.test(next) || next === 'about:blank') open(next);
     return {action: 'deny'};
   });
   void window.loadURL(url).catch(() => {});

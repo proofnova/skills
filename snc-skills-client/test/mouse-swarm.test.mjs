@@ -73,6 +73,9 @@ test('mouse swarm: three agents work at once, each in its own window with its ow
     assert.equal(agent.result, 'pass', swarmReport(state));
     assert.equal(agent.verified, true);
     assert.match(agent.thumb, /^data:image\/jpeg;base64,/u);
+    // Where its cursor is on the picture (the app draws it there at full size).
+    assert(agent.screen?.width > 0 && agent.screen?.height > 0, 'picture size');
+    assert(agent.cursor && agent.cursor.x > 0 && agent.cursor.x < 1 && agent.cursor.y > 0 && agent.cursor.y < 1, JSON.stringify(agent.cursor));
   }
   assert.deepEqual(state.agents.map(agent => agent.evidence), ['가격 12,000원', '가격 34,000원', '가격 56,000원']);
   assert(state.agents[1].recoveries >= 1, 'agent B recovered after two failed clicks');

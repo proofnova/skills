@@ -1,5 +1,7 @@
 // Module resolution hooks for E2E runs started by the SNC app (see register.mjs).
 import {fileURLToPath} from 'node:url';
+import {readFileSync} from 'node:fs';
+import path from 'node:path';
 
 const entry = new URL('./snc-e2e/index.mjs', import.meta.url).href;
 const own = fileURLToPath(new URL('.', import.meta.url));
@@ -38,4 +40,21 @@ export function resolveSync(specifier, context, next) {
   if (specifier === 'snc-e2e' || workBrowserTest(specifier, context.parentURL))
     return {url: new URL('./snc-e2e/index.js', import.meta.url).href, format: 'commonjs', shortCircuit: true};
   return next(specifier, context);
+}
+
+const workBrowserOnly = path.join(own, 'work-browser-only.cjs');
+const playwrightEntry = /[\\/]playwright-core[\\/]index\.js$/u;
+/** playwright-core's entry (every copy: the project's, the app's) ends by handing its exports to work-browser-only. */
+const isEntry = url => url.startsWith('file:') && playwrightEntry.test(fileURLToPath(url));
+const patched = source => String(source) + `\n;require(${JSON.stringify(workBrowserOnly)})(module.exports);\n`;
+export function loadSync(url, context, next) {
+  const result = next(url, context);
+  if (!isEntry(url)) return result;
+  return {...result, format: result.format ?? 'commonjs', source: patched(result.source ?? readFileSync(fileURLToPath(url)))};
+}
+/** The same for modules loaded through the asynchronous hooks (import of a CommonJS package, and what it requires). */
+export async function load(url, context, next) {
+  const result = await next(url, context);
+  if (!isEntry(url)) return result;
+  return {...result, format: result.format ?? 'commonjs', source: patched(result.source ?? readFileSync(fileURLToPath(url)))};
 }
