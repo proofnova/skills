@@ -410,3 +410,44 @@ test('a run reuses: an unchanged file\'s copy for undo is linked from the last r
   // Undo still has every file's content from before the run (the edited file as it was then).
   assert.equal((await readdir(path.join(base, shared))).length, 3);
 });
+
+test('공개 테스트: with viewers\' browsers connected, an E2E test runs in each of them at once, at a person\'s pace with the cursor shown', {timeout: 120000}, async t => {
+  const root = await folder(t);
+  const site = createServer((request, response) => {
+    response.setHeader('Content-Type', 'text/html; charset=utf-8');
+    response.end('<title>Login</title><h1>로그인</h1><button onclick="document.querySelector(\'h1\').textContent=\'환영합니다\'">들어가기</button>');
+  });
+  await new Promise(resolve => site.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => { site.close(resolve); site.closeAllConnections(); }));
+  const origin = `http://127.0.0.1:${site.address().port}`;
+  await mkdir(path.join(root, 'e2e'));
+  await writeFile(path.join(root, 'package.json'), '{"type":"module"}\n');
+  await writeFile(path.join(root, 'playwright.config.js'), "import {defineConfig} from '@playwright/test';\nexport default defineConfig({testDir: './e2e', workers: 1});\n");
+  await writeFile(path.join(root, 'e2e', 'login.spec.js'), `import {test, expect} from 'snc-e2e';
+test('login', async ({page}) => {
+  expect(process.env.SNC_E2E_SLOW_MO).toBe('450');
+  await page.goto('${origin}');
+  await expect(page.locator('[data-snc-cursor]')).toHaveCount(1);
+  await page.getByRole('button', {name: '들어가기'}).click();
+  await expect(page.getByRole('heading')).toHaveText('환영합니다');
+});\n`);
+  // Two viewers' browsers (two browsers of this PC stand in for them), connected for 공개 테스트.
+  const viewers = createAgentBrowser();
+  t.after(() => viewers.close());
+  await viewers.request('start', {});
+  const opened = await viewers.request('start', {});
+  const endpoints = opened.browsers.map(item => item.endpoint);
+  assert.equal(endpoints.length, 2);
+  const preview = createAgentBrowser();
+  t.after(() => preview.close());
+  for (const endpoint of endpoints) await preview.request('connect', {endpoint, presentation: true, remote: true});
+  assert.deepEqual((await preview.request('status', {})).browsers.map(item => item.presentation), [true, true]);
+  const store = await withCodex(t, [{tool: 'e2e_test'}]);
+  const agent = createWorkAgent({directory: store, folderOf: async () => root, browser: (action, input) => preview.request(action, input)});
+  const {id} = agent.start({sessionId: 's-public', goal: '로그인 테스트 공개해줘', connection: async () => codexModel});
+  const state = await finish(agent, id);
+  assert.equal(state.status, 'COMPLETED', state.error);
+  const [e2e] = outputsOf(state);
+  for (const [index, endpoint] of endpoints.entries())
+    assert.match(e2e.text, new RegExp(`공개 테스트 ${index + 1}/2 · ${endpoint.replace(/[.]/gu, '\\.')} · 통과[\\s\\S]*?1 passed`, 'u'), e2e.text);
+});

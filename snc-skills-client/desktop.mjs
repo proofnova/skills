@@ -86,11 +86,43 @@ const projectMaps=createProjectMaps({
     return result.canceled ? null : result.filePaths[0];
   },
 });
+// 브라우저 원격 디버깅 and 공개 테스트 connections (MCP & API): each enabled browser that answers joins the work browsers; one turned off
+// or deleted leaves them (the browser itself keeps running). Returns the work browsers after.
+const joinedBrowsers=new Set();
+async function connectBrowsers(){
+  const settings=connection&&await loadSettings();
+  if(!settings)return null;
+  const {account}=await records.prepare(settings);
+  const listed=await integrations().browserEndpoints(account);
+  const wanted=new Set(listed.map(item=>item.endpoint.replace(/\/$/u,'')));
+  let overview=await agentBrowser.request('status',{});
+  // 공개 테스트 browsers (another PC allowed) go at a person's pace with the cursor shown.
+  for(const {endpoint,presentation,remote} of listed){
+    const address=endpoint.replace(/\/$/u,'');
+    if(overview.browsers.some(item=>item.endpoint===address))continue;
+    try{overview=await agentBrowser.request('connect',{endpoint:address,presentation,remote});joinedBrowsers.add(address);}catch{}
+  }
+  for(const address of [...joinedBrowsers]){
+    if(wanted.has(address))continue;
+    const entry=overview.browsers.find(item=>item.endpoint===address);
+    if(entry)overview=await agentBrowser.request('disconnect',{browserId:entry.id}).catch(()=>overview);
+    joinedBrowsers.delete(address);
+  }
+  return overview;
+}
+
 // The work agent (Codex and its tools), created on first use: the work folders, the browser, the project maps and
 // the 지식 뱅크 (search_knowledge / read_knowledge) for the signed-in account.
 function agent(){
   workAgent??=createWorkAgent({directory:path.join(app.getPath('userData'),'work-agent'),account:connectionIdentity,
-    browser:(name,value)=>agentBrowser.request(name,value),
+    // Before Codex opens a work browser of its own: a registered 브라우저 원격 디버깅 browser that is running now.
+    browser:async(name,value)=>{
+      if(name==='start'){
+        const joined=await connectBrowsers().catch(()=>null);
+        if(joined?.browsers?.length)return joined;
+      }
+      return agentBrowser.request(name,value);
+    },
     // Codex's PDF reports come out in the template chosen in 설정 › PDF 양식.
     renderPdf:input=>reports().render(input),
     folderOf:async id=>(await changes()('folder',{id})).folder,
@@ -297,8 +329,8 @@ async function serve(request){
         let payload;
         try{payload=JSON.parse(raw);}catch{return json({error:'올바른 JSON 요청이 필요합니다.'},400);}
         if(!payload||typeof payload!=='object'||Array.isArray(payload))return json({error:'연결 설정을 확인하세요.'},400);
-        if(tool==='save')return json(await integrations().save(account,payload));
-        if(tool==='delete')return json(await integrations().delete(account,payload.id));
+        if(tool==='save'){const saved=await integrations().save(account,payload);void connectBrowsers().catch(()=>{});return json(saved);}
+        if(tool==='delete'){const deleted=await integrations().delete(account,payload.id);void connectBrowsers().catch(()=>{});return json(deleted);}
         if(tool==='trial')return json(await integrations().trial(account,payload,request.signal));
         return json({},404);
       }
@@ -409,6 +441,8 @@ else{
   app.whenReady().then(async()=>{
     void search.start();
     connection=await loadSettings();
+    // Registered 브라우저 원격 디버깅 browsers that are running join the work browsers shortly after the start.
+    if(connection)setTimeout(()=>void connectBrowsers().catch(()=>{}),2000);
     const isolated=session.fromPartition(partition);
     isolated.setPermissionRequestHandler((_contents,permission,callback)=>callback(permission==='clipboard-sanitized-write'));
     isolated.setPermissionCheckHandler((_contents,permission)=>permission==='clipboard-sanitized-write');

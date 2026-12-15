@@ -677,8 +677,21 @@ export function createWorkAgent({directory, account = () => '', browser, renderP
     return false;
   }
 
+  // 공개 테스트: with viewers' browsers connected (MCP & API › 공개 테스트), the tests run in each of them at once, as
+  // many as were given, at a pace a person can follow and with the cursor shown; otherwise in the work browser.
+  const presentationPace = '450';
   async function e2e(run, root, input) {
-    const entry = await ensureBrowser();
+    const audience = await browser('status', {}).then(overview => (overview.browsers ?? []).filter(item => item.presentation && item.endpoint), () => []);
+    if (audience.length) {
+      const results = await Promise.all(audience.map((entry, index) => e2eIn(run, root, input, entry, {presentation: true, output: index})));
+      if (results.length === 1) return results[0];
+      const failed = results.filter(result => result.code !== 0);
+      return {code: failed.length ? 1 : 0, timedOut: results.some(result => result.timedOut), seconds: Math.max(...results.map(result => result.seconds ?? 0)),
+        output: results.map((result, index) => `── 공개 테스트 ${index + 1}/${results.length} · ${audience[index].endpoint} · ${result.code === 0 ? '통과' : '실패'}\n${result.output}`).join('\n\n')};
+    }
+    return e2eIn(run, root, input, await ensureBrowser(), {});
+  }
+  async function e2eIn(run, root, input, entry, {presentation = false, output = null}) {
     const own = path.join(root, 'node_modules', '@playwright', 'test', 'cli.js');
     let cli = own;
     if (!existsSync(own)) {
@@ -695,15 +708,22 @@ export function createWorkAgent({directory, account = () => '', browser, renderP
         testIgnore: ['**/node_modules/**', '**/.git/**'], ...(input.baseURL || run.servers.length ? {use: {baseURL: String(input.baseURL || run.servers.at(-1).url)}} : {})}, null, 1)};\n`);
     }
     const args = ['--import', registerHooks, cli, 'test', '--config', config, '--reporter=line', '--workers=1'];
+    // Runs at the same time (one per viewer) each keep their own results folder.
+    let results;
+    if (output !== null) { results = await mkdtemp(path.join(os.tmpdir(), 'snc-e2e-results-')); args.push('--output', results); }
     if (input.spec) args.push((await workPath(root, String(input.spec))).name);
     if (input.grep) args.push('--grep', String(input.grep));
     if (Array.isArray(input.extra)) args.push(...input.extra);
     try {
       const result = await runProcess(process.execPath, args, {cwd: root, timeout: Math.min(600, Math.max(30, Number(input.timeout) || 300)) * 1000,
-        signal: run.controller.signal, env: commandEnvironment({ELECTRON_RUN_AS_NODE: '1', SNC_BROWSER_CDP: entry.endpoint, SNC_E2E_SLOW_MO: '0', ...baseAddress(run)}),
+        signal: run.controller.signal, env: commandEnvironment({ELECTRON_RUN_AS_NODE: '1', SNC_BROWSER_CDP: entry.endpoint,
+          SNC_E2E_SLOW_MO: presentation ? presentationPace : '0', ...(presentation ? {SNC_E2E_CURSOR: '1'} : {}), ...baseAddress(run)}),
         onOutput: text => { run.live = text; }});
       return result;
-    } finally { if (scratch) await rm(scratch, {recursive: true, force: true}).catch(() => {}); }
+    } finally {
+      if (scratch) await rm(scratch, {recursive: true, force: true}).catch(() => {});
+      if (results) await rm(results, {recursive: true, force: true}).catch(() => {});
+    }
   }
 
   // The work browser for Codex: it opens, reads and acts on the tab the app shows, with its own named cursor. Each

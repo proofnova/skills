@@ -134,6 +134,9 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   let disposed = false;
 
   const panel = make("div", "", "console-panel");
+  // What is done in the command prompt window (sending, its sessions) covers only this window while it loads: the rest
+  // of the app stays usable.
+  panel.dataset.loadingScope = "";
   const sidebar = make("aside", "", "console-sessions");
   const main = make("section", "", "console-main");
   const sessionTitle = input();
@@ -2494,7 +2497,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     void run(async () => {
       if (monitoring) {
         const looking = runMonitoringCommand(requested, {get,post});
-        loading?.hold(looking);
+        loading?.hold(looking, panel);
         const output = await looking;
         if (disposed || marker !== sequence) return;
         monitoringTurns = [...monitoringTurns, {sessionId:current?.id ?? null, request:requested, output,
@@ -2521,7 +2524,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       attachments = []; images = []; skillIds = [];
       // Covered until Codex has started (session, 업무 판별, start); its progress then shows in the conversation.
       const starting = runWorkAgent(requested, work, marker, along);
-      loading?.hold(starting);
+      loading?.hold(starting, panel);
       await starting;
     }).finally(() => {
       status.classList.remove("console-waiting");

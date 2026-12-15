@@ -1,5 +1,6 @@
 import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
+import {readFileSync} from 'node:fs';
 import {access,copyFile,mkdir,mkdtemp,readFile,readdir,rm,stat,utimes,writeFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,7 +8,10 @@ import {fileURLToPath} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
 import {pointerExpression} from './agent-browser-pointer.mjs';
 
-const getAddress = port => `http://127.0.0.1:${port}`;
+// Where a browser's debugging port answers: a port of this PC (a number), or http://host:port of another PC's browser
+// (공개 테스트: a viewer's browser that the tests run in).
+const getAddress = where => typeof where === 'string' ? where : `http://127.0.0.1:${where}`;
+const socketBase = where => getAddress(where).replace(/^http/u,'ws');
 const targetId = /^[a-z0-9_-]{1,128}$/iu;
 const maxFrame = 4 * 1024 * 1024;
 const launchWait = 20_000;
@@ -20,6 +24,19 @@ function localPort(value) {
   const port = Number(parsed?.[1]);
   if (!port || port > 65535) throw new Error('로컬 Chromium의 디버깅 포트 또는 http://127.0.0.1:포트 형식의 주소를 입력하세요.');
   return port;
+}
+// A debugging address to connect to: this PC's port, or — only when remote is allowed — another PC's http://IP:port
+// (Chromium answers remote debugging only to an IP address or localhost in the Host header).
+export function debuggingAddress(value, {remote = false} = {}) {
+  const text = String(value ?? '').trim();
+  try { return localPort(text); } catch (error) { if (!remote) throw error; }
+  let url;
+  try { url = new URL(text); } catch { throw new Error('다른 PC 브라우저의 원격 디버깅 주소를 http://IP:포트 형식으로 입력하세요.'); }
+  const port = Number(url.port);
+  if (url.protocol !== 'http:' || !port || url.username || url.password || url.search || url.hash || !['/',''].includes(url.pathname) ||
+      !/^(?:\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-f:]+\])$/iu.test(url.hostname))
+    throw new Error('다른 PC 브라우저의 원격 디버깅 주소를 http://IP:포트 형식으로 입력하세요. 예: http://192.168.0.20:9222');
+  return `http://${url.hostname}:${port}`;
 }
 
 // The work browser is the one this computer uses: Microsoft Edge first, then Google Chrome; only without either,
@@ -188,9 +205,9 @@ async function tabsAt(port) {
 async function openTab(port) {
   const version = await fetch(`${getAddress(port)}/json/version`,{redirect:'error',signal:AbortSignal.timeout(4000)}).then(response=>response.json()).catch(()=>null);
   const socketUrl = typeof version?.webSocketDebuggerUrl === 'string' ? new URL(version.webSocketDebuggerUrl) : null;
-  if (socketUrl && ['127.0.0.1','localhost'].includes(socketUrl.hostname)) {
+  if (socketUrl) {
     const id = await new Promise(resolve=>{
-      const socket = new WebSocket(`ws://127.0.0.1:${port}${socketUrl.pathname}`);
+      const socket = new WebSocket(`${socketBase(port)}${socketUrl.pathname}`);
       const done = value=>{ clearTimeout(timer); try { socket.close(); } catch {} resolve(value); };
       const timer = setTimeout(()=>done(null),4000);
       socket.addEventListener('error',()=>done(null),{once:true});
@@ -255,7 +272,7 @@ function agentCursor(agent,point,pressed,tab) {
 const lastCursor = (agent,tab) => typeof agent?.name === 'string' ? cursorAt.get(tab+'\n'+agent.name) ?? {x:24,y:24} : null;
 
 async function withPage(port, tab, use) {
-  const socket = new WebSocket(`ws://127.0.0.1:${port}/devtools/page/${tab}`);
+  const socket = new WebSocket(`${socketBase(port)}/devtools/page/${tab}`);
   const pending = new Map();
   let number = 0;
   let stopped;
@@ -402,12 +419,38 @@ async function settle(send) {
   }
 }
 
+// 공개 테스트 (a browser connected with presentation): actions go at a pace a person can follow — the cursor (drawn on
+// the page, e2e-modules/snc-cursor.js) glides to what is clicked, text is typed key by key, and each action pauses
+// a moment after.
+const cursorScript = readFileSync(new URL('./e2e-modules/snc-cursor.js',import.meta.url),'utf8');
+const human = {steps:16,stepMs:22,before:180,press:90,after:700,key:75,load:900};
+const pointerAt = new Map();
+async function glide(send,tab,to) {
+  const from = pointerAt.get(tab) ?? {x:40,y:40};
+  for (let step = 1; step <= human.steps; step++) {
+    const t = step / human.steps, eased = t < .5 ? 2*t*t : 1 - (-2*t + 2) ** 2 / 2;
+    await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:from.x + (to.x - from.x) * eased,y:from.y + (to.y - from.y) * eased});
+    await delay(human.stepMs);
+  }
+  pointerAt.set(tab,to);
+  if (pointerAt.size > 64) pointerAt.delete(pointerAt.keys().next().value);
+}
+async function humanClick(send,tab,point) {
+  await glide(send,tab,point);
+  await delay(human.before);
+  await send('Input.dispatchMouseEvent',{type:'mousePressed',x:point.x,y:point.y,button:'left',clickCount:1});
+  await delay(human.press);
+  await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:point.x,y:point.y,button:'left',clickCount:1});
+}
+
 async function agentAction(port,tab,input) {
+  const pace = input.pace === true;
   const target = () => {
     if (!isInteger(input.id,1,500)) throw new Error('동작할 요소 번호를 확인하세요.');
     return `document.querySelector('[data-snc-agent="${input.id}"]')`;
   };
   return withPage(port,tab,async send=>{
+    if (pace) await evaluate(send,cursorScript).catch(()=>{});
     if (input.kind === 'navigate') {
       const result = await send('Page.navigate',{url:browserUrl(input.url)});
       if (result.errorText) throw new Error('웹 주소를 열 수 없습니다.');
@@ -415,10 +458,13 @@ async function agentAction(port,tab,input) {
       const point = await evaluate(send,`(() => { const el = ${target()}; if (!el) return null; el.scrollIntoView({block:'center',inline:'center'});
         const r = el.getBoundingClientRect(); return {x: r.left + r.width / 2, y: r.top + r.height / 2}; })()`);
       if (!point) throw new Error('요소를 찾지 못했습니다. 페이지가 바뀌었을 수 있습니다.');
-      const cursor = agentCursor(input.agent,point,true,tab);
-      if (cursor) await evaluate(send,cursor).catch(()=>{});
-      for (const type of ['mouseMoved','mousePressed','mouseReleased'])
-        await send('Input.dispatchMouseEvent',{type,x:point.x,y:point.y,button:'left',clickCount:1});
+      if (pace) await humanClick(send,tab,point);
+      else {
+        const cursor = agentCursor(input.agent,point,true,tab);
+        if (cursor) await evaluate(send,cursor).catch(()=>{});
+        for (const type of ['mouseMoved','mousePressed','mouseReleased'])
+          await send('Input.dispatchMouseEvent',{type,x:point.x,y:point.y,button:'left',clickCount:1});
+      }
     } else if (input.kind === 'type') {
       if (typeof input.text !== 'string' || input.text.length > 2000) throw new Error('입력할 내용을 확인하세요.');
       const found = await evaluate(send,`(() => { const el = ${target()}; if (!el) return false; el.scrollIntoView({block:'center'}); el.focus();
@@ -426,9 +472,15 @@ async function agentAction(port,tab,input) {
         else if (el.isContentEditable) el.textContent = ''; const r = el.getBoundingClientRect();
         return {x: r.left + Math.min(24, r.width / 2), y: r.top + r.height / 2}; })()`);
       if (!found) throw new Error('입력할 요소를 찾지 못했습니다. 페이지가 바뀌었을 수 있습니다.');
-      const cursor = agentCursor(input.agent,found,false,tab);
-      if (cursor) await evaluate(send,cursor).catch(()=>{});
-      await send('Input.insertText',{text:input.text});
+      if (pace) {
+        // The field is clicked, then the text typed key by key.
+        await humanClick(send,tab,found);
+        for (const character of input.text) { await send('Input.insertText',{text:character}); await delay(human.key); }
+      } else {
+        const cursor = agentCursor(input.agent,found,false,tab);
+        if (cursor) await evaluate(send,cursor).catch(()=>{});
+        await send('Input.insertText',{text:input.text});
+      }
       if (input.submit) for (const type of ['keyDown','keyUp'])
         await send('Input.dispatchKeyEvent',{type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13,...(type==='keyDown'?{text:'\r'}:{})});
     } else if (input.kind === 'press') {
@@ -438,13 +490,21 @@ async function agentAction(port,tab,input) {
         await send('Input.dispatchKeyEvent',{type,key:input.key === 'Space' ? ' ' : input.key,code:input.key,windowsVirtualKeyCode:code,
           ...(type==='keyDown'&&input.key==='Enter'?{text:'\r'}:{})});
     } else if (input.kind === 'scroll') {
-      await evaluate(send,`window.scrollBy(0, ${input.direction === 'up' ? -1 : 1} * Math.round(innerHeight * 0.8))`);
+      await evaluate(send,`window.scrollBy({top: ${input.direction === 'up' ? -1 : 1} * Math.round(innerHeight * 0.8)${pace ? ", behavior: 'smooth'" : ''}})`);
     } else if (input.kind === 'back') {
       const {currentIndex,entries} = await send('Page.getNavigationHistory');
       const entry = entries[currentIndex-1];
       if (entry) await send('Page.navigateToHistoryEntry',{entryId:entry.id});
     } else if (input.kind !== 'wait') throw new Error('지원하지 않는 브라우저 동작입니다.');
     await settle(send);
+    if (pace) {
+      // A page the action opened gets the cursor too, where it was; then a moment for the viewer.
+      await evaluate(send,cursorScript).catch(()=>{});
+      const at = pointerAt.get(tab);
+      if (at) await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:at.x,y:at.y}).catch(()=>{});
+      await delay(input.kind === 'navigate' ? human.load : human.after);
+      return {accepted:true};
+    }
     const point = lastCursor(input.agent,tab);
     if (point) await evaluate(send,agentCursor(input.agent,point,false,tab)).catch(()=>{});
     return {accepted:true};
@@ -618,15 +678,19 @@ function createBrowserConnection(browserPath, browserSettings = computerBrowserS
       browser.tabs = entries;
       browser.listed = now;
     }
-    return {connected:true,managed:browser.managed,endpoint:getAddress(browser.port),tabs:browser.tabs,...(browser.notice ? {notice:browser.notice} : {})};
+    return {connected:true,managed:browser.managed,endpoint:getAddress(browser.port),tabs:browser.tabs,...(browser.notice ? {notice:browser.notice} : {}),
+      ...(browser.presentation ? {presentation:true} : {})};
   }
 
   async function dispatch(action,input) {
     if (action === 'start') await start();
     if (action === 'connect') {
       const {port} = input;
-      const tabs = await tabsAt(port).catch(()=>{throw new Error('로컬 Chromium CDP에 연결하지 못했습니다. 브라우저와 포트를 확인하세요.');});
-      browser = {port,managed:false,tabs,listed:Date.now(),follow:(tabs.find(tab=>tab.url !== 'about:blank') ?? tabs[0])?.id};
+      const tabs = await tabsAt(port).catch(()=>{throw new Error(typeof port === 'string'
+        ? '다른 PC 브라우저의 원격 디버깅에 연결하지 못했습니다. 그 PC에서 브라우저와 포트가 열려 있는지 확인하세요.'
+        : '로컬 Chromium CDP에 연결하지 못했습니다. 브라우저와 포트를 확인하세요.');});
+      // 공개 테스트: everything done in this browser goes at a pace a person can follow, with the cursor shown.
+      browser = {port,managed:false,presentation:input.presentation === true,tabs,listed:Date.now(),follow:(tabs.find(tab=>tab.url !== 'about:blank') ?? tabs[0])?.id};
     }
     if (action === 'open-tab') {
       if (!browser) throw new Error('작업 브라우저가 열려 있지 않습니다.');
@@ -650,7 +714,7 @@ function createBrowserConnection(browserPath, browserSettings = computerBrowserS
       const tab = agent ? snapshot.tabs.find(item=>item.id === browser.follow) ?? snapshot.tabs[0] : snapshot.tabs.find(item=>item.id === input.tab);
       if (!tab || (action === 'input' && browser.view?.tab !== tab.id))
         throw new Error('화면이 바뀌었습니다. 브라우저 화면을 확인한 뒤 다시 조작하세요.');
-      const outcome = await controlPage(browser.port,tab.id,action,input,browser.view);
+      const outcome = await controlPage(browser.port,tab.id,action,browser.presentation ? {...input,pace:true} : input,browser.view);
       if (action !== 'input') browser.listed = 0;
       return action === 'inspect' ? outcome : {accepted:true};
     }
@@ -750,14 +814,14 @@ export function createAgentBrowser({account = ()=>'local', browserPath = chromiu
           publish();
           return overview();
         }
-        const port = action === 'connect' ? localPort(input.endpoint) : null;
+        const port = action === 'connect' ? debuggingAddress(input.endpoint,{remote:input.remote === true}) : null;
         const existing = port && [...entries.values()].find(entry=>entry.state?.endpoint === getAddress(port));
         if (existing) return {...overview(),selected:existing.id};
         const id = randomUUID();
         const entry = {id,number:++number,connection:createBrowserConnection(browserPath,browserSettings,{profileStore,profileSource})};
         entries.set(id,entry);
         try {
-          const snapshot = await entry.connection.request(action,{port});
+          const snapshot = await entry.connection.request(action,{port,presentation:input.presentation === true});
           check();
           entry.state = {id,number:entry.number,...snapshot};
           publish();
