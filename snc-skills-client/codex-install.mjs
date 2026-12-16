@@ -103,22 +103,37 @@ export async function installCodex({dest, platform = process.platform, arch = pr
   }
 }
 
+// Whether files can be made in a folder (made if missing).
+async function writable(folder) {
+  try {
+    await mkdir(folder, {recursive: true});
+    const probe = path.join(folder, `.write-${process.pid}-${Date.now()}`);
+    await writeFile(probe, '');
+    await rm(probe, {force: true});
+    return true;
+  } catch { return false; }
+}
+
 // At start: the pinned Codex when it is already there, otherwise installed into the data folder once (one download
 // at a time). The answer is kept for this run; a failure gives null and the app uses any other Codex it finds.
 let preparing = null;
 export const codexSetup = {state: 'idle', error: '', binary: null};
-export function prepareCodex({dataDir, fetch: get, env = process.env, ...rest} = {}) {
+// Always, also with SNC_CODEX_BIN set: one that points nowhere is passed over and this one is used.
+export function prepareCodex({dataDir, fetch: get, ...rest} = {}) {
   if (preparing) return preparing;
-  if (env.SNC_CODEX_BIN) return (preparing = Promise.resolve(null));
   preparing = (async () => {
     const found = await installedCodex({dataDir, ...rest});
     if (found) return Object.assign(codexSetup, {state: 'ready', binary: found}).binary;
-    if (!dataDir) return null;
     codexSetup.state = 'installing';
     const {platform = process.platform, arch = process.arch} = rest;
     // An offline clone's package first (no network needed), else the npm registry.
     const files = await offlineCodex(rest);
-    const binary = await installCodex({dest: pinnedLocations({dataDir, ...rest})[1].folder, platform, arch, files, ...(get ? {fetch: get} : {})});
+    // Into the app folder (codex/<platform>, beside the app's own files: one place to find, run and replace it),
+    // or the data folder when the app folder cannot be written (an installed app under Program Files or /opt).
+    const [own, data] = pinnedLocations({dataDir, ...rest});
+    const dest = await writable(path.dirname(own.folder)) ? own.folder : data?.folder;
+    if (!dest) return null;
+    const binary = await installCodex({dest, platform, arch, files, ...(get ? {fetch: get} : {})});
     return Object.assign(codexSetup, {state: 'ready', binary, error: ''}).binary;
   })().catch(error => { Object.assign(codexSetup, {state: 'failed', error: error.message}); return null; });
   return preparing;

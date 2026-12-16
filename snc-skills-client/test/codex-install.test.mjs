@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {test} from 'node:test';
-import {codexCandidates, findCodex} from '../codex-engine.mjs';
+import {codexCandidates, findCodex, quietCodexNotice} from '../codex-engine.mjs';
 import {codexPin, installCodex, installedCodex, offlineCodex, pinnedLocations} from '../codex-install.mjs';
 
 const run = promisify(execFile);
@@ -105,6 +105,19 @@ test('오프라인 클론의 Codex 묶음(나뉜 조각 그대로도)을 네트�
   // A damaged part is refused.
   await writeFile(path.join(offline, 'codex-9.9.9-linux-x64.tgz'), bytes.subarray(1));
   await assert.rejects(installCodex({dest: path.join(root, 'data', 'y'), platform: 'linux', arch: 'x64', pin, files: await offlineCodex({appDir, platform: 'linux', arch: 'x64', pin}), fetch}), /오프라인 Codex 9\.9\.9의 SHA-512/u);
+});
+
+test('작업과 상관없는 Codex 알림(예전 기능 키 이름 등)은 화면에 띄우지 않고 다른 경고는 그대로 둔다', () => {
+  assert.equal(quietCodexNotice('Using legacy `features` requirement `web_search_request` from cloud requirements; prefer canonical feature key `web_search`'), true);
+  assert.equal(quietCodexNotice('Ignoring removed `features` requirement `x` from /etc/codex/requirements.toml; availability no longer depends on this feature flag.'), true);
+  assert.equal(quietCodexNotice('Model metadata for `qwen3.6` not found'), true);
+  assert.equal(quietCodexNotice('stream disconnected before completion'), false);
+  assert.equal(quietCodexNotice(undefined), false);
+});
+
+test('SNC_CODEX_BIN은 상대 경로면 앱 폴더 기준으로 읽는다', () => {
+  const [first] = codexCandidates({env: {SNC_CODEX_BIN: 'codex/linux-x64/bin/codex', PATH: ''}, platform: 'linux', arch: 'x64'});
+  assert.equal(first, path.resolve(import.meta.dirname, '..', 'codex/linux-x64/bin/codex'));
 });
 
 test('고정 버전과 체크섬은 앱이 빌드하는 플랫폼마다 있다', () => {

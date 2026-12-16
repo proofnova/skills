@@ -1,56 +1,76 @@
 # skills — 이번 반영
 
-이번 반영 내용은 두 가지입니다.
-- 앱 전용 Codex(고정 버전 0.178.0): Windows는 Windows용, Ubuntu는 Ubuntu용을 자동으로 설치해 씁니다. 오프라인 묶음에 들어 있어 네트워크가 없어도 됩니다.
-- 스킬·업무 목록 검색칸에서 글자가 거꾸로 들어가던 문제 수정
+이번 반영 내용은 네 가지입니다.
+- **Codex 자동 구성:** 원클릭 실행(`start-with-client.cmd`/`.sh`)만으로 Codex가 앱 폴더의 `snc-skills-client/codex/<OS>`에 자동으로 구성됩니다. `SNC_CODEX_BIN` 설정이 필요 없습니다.
+- **Git 이력:** Git 패널 맨 아래에 Commit 목록이 보입니다.
+  - 스크롤하면 이전 Commit을 이어서 읽습니다.
+  - Commit을 열면 작업자와 바뀐 파일이 보입니다.
+  - 여기로 돌아가기, 되돌리기, 강제 Push를 할 수 있습니다.
+- **전환 속도:** 프로젝트·직원·업무·명령 프롬프트와 세션을 오갈 때 로딩 화면 없이 바로 보입니다.
+- **알림 정리:** Codex가 매번 내던 "Using legacy …" 알림을 화면에서 뺐습니다.
 
-원본: snc-skills-client be2c96c 이후 작업본(아직 원본 저장소에 커밋 전) · snc-skills-server 9d53188 이후 작업본(offline 포함, 커밋 전) · ai-data-bank 변경 없음(f1fd628)
+원본 커밋: snc-skills-client c6d7513..dd71c44 · snc-skills-server 1a49d60..f54deaa(offline 포함) · ai-data-bank 변경 없음(f1fd628)
 
 이 저장소에는 이번에 바뀐 파일과 `snc-skills-server/offline/` 전체만 있습니다. 직전 반영까지 적용한 폴더 위에 같은 경로로 덮어쓰세요. 이번에 지워진 파일은 없습니다.
 
 새로 생긴 파일:
-- `snc-skills-client/codex-install.mjs`
-- `snc-skills-client/codex-version.json`
-- `snc-skills-client/scripts/install-codex.mjs`
-- `snc-skills-client/test/codex-install.test.mjs`
-- `snc-skills-server/packaging/build-offline-codex.sh`
-- `snc-skills-server/offline/codex-0.178.0-linux-x64.tgz.001`~`.004`
-- `snc-skills-server/offline/codex-0.178.0-win32-x64.tgz.001`~`.004`
+- `snc-skills-client/codex.cmd` (Windows)
+- `snc-skills-client/codex.sh` (Ubuntu)
 
 ## 바뀐 것
 
-### 앱 전용 Codex, OS별 자동 설치 (`codex-install.mjs`, `codex-version.json`, `codex-engine.mjs`, `work-agent.mjs`, `desktop.mjs`)
+### Codex 자동 구성 (`snc-skills-server/start-local.mjs`, `codex-install.mjs`, `codex-engine.mjs`, `work-agent.mjs`)
 
-전에는 Codex 실행 파일을 못 찾아 작업이 시작되지 않는 경우가 있었습니다. 최근 Codex npm 패키지는 실행 파일 위치가 바뀌었는데, 앱은 예전 위치만 보고 있었기 때문입니다.
+- **원클릭 실행:** `start-with-client.cmd`(`.sh`)가 앱을 열기 전에 Codex를 준비합니다.
+  - 처음 한 번, 클론의 오프라인 묶음(`snc-skills-server/offline/codex-0.178.0-*.tgz.00N`)에서 설치합니다. 네트워크 없이 약 2초 걸립니다.
+  - 설치 위치는 `snc-skills-client/codex/<OS>`입니다(앱 폴더 기준 상대 경로).
+  - 실패하면 알리고, 앱이 시작할 때 다시 시도합니다.
+- **앱 시작 때:** 앱도 같은 자리를 확인하고, 없으면 설치합니다. 앱 데이터 폴더는 앱 폴더에 쓸 수 없을 때만 씁니다(Program Files 등).
+- **설정 없이:** `SNC_CODEX_BIN`을 설정할 필요가 없습니다. 예전에 넣어 둔 값이 없는 파일을 가리키면 무시하고 앱의 Codex를 씁니다.
+- **직접 실행:** 앱 폴더의 `codex.cmd`(Windows)·`codex.sh`(Ubuntu)로 그 PC의 Codex를 바로 실행합니다. 없으면 먼저 설치합니다.
+  - 로그인: `codex.cmd login`. 앱은 그 계정과 설정으로 Codex를 실행합니다.
+- **알림 정리:** Codex가 실행할 때마다 내던 "Using legacy `features` requirement …" 알림은 화면과 오류 메시지에 띄우지 않습니다. 이 PC의 Codex 계정이나 관리 정책에 예전 기능 키 이름이 있을 때 나오는 알림이라 작업과는 상관없습니다.
 
-- **고정 버전:** `codex-version.json`에 적힌 Codex 0.178.0만 씁니다. 플랫폼마다 SHA-512도 함께 적혀 있습니다.
-- **OS별 자동 선택:** 앱은 실행 중인 OS 것만 고릅니다(Windows는 `win32-x64`, Ubuntu는 `linux-x64`).
-- **오프라인 설치:** 앱이 시작할 때 `snc-skills-server/offline/codex-0.178.0-<OS>.tgz`를 찾아, SHA-512를 확인한 뒤 앱 데이터 폴더에 설치합니다. 네트워크가 없어도 되며, 처음 한 번만 합니다.
-  - 파일은 45MB 조각(`.001`~`.004`)으로 나뉘어 있습니다. GitHub가 100MB가 넘는 파일을 받지 않기 때문입니다.
-  - bootstrap이 조각을 합쳐 둡니다. 합치기 전이라도 앱이 조각을 그대로 읽습니다.
-- **같은 앱 폴더를 두 OS에서:** 앱 폴더의 `codex/win32-x64`와 `codex/linux-x64`를 함께 둘 수 있습니다. `npm run codex:install`이 둘 다 넣습니다(git에는 올리지 않음).
-- **설치 파일:** Windows 설치 파일에는 Windows용만, Ubuntu 패키지에는 Ubuntu용만 들어갑니다(`packaging/build.sh`, `packaging/deb_from_zip.py`).
-- **고르는 순서:** `SNC_CODEX_BIN` → 앱의 고정 버전 → 이 PC에 이미 있는 Codex
-  - 이 PC의 Codex는 새 npm 구조, nvm·fnm, 사용자 셸에서 찾은 경로까지 보고, 찾은 경로를 기억합니다.
-  - 고정 버전을 설치하는 동안에는 이 PC의 다른 Codex로 먼저 진행합니다.
+### Git 이력 (`file-changes.mjs`, `web/file-changes-view.mjs`, `web/console.css`, `web/theme.css`)
 
-### 목록 검색칸 (`web/app.js`)
+Git 패널 맨 아래에 현재 브랜치의 Commit이 최신 것부터 보입니다.
 
-- **원인:** 한 글자마다 화면을 다시 그리면서 검색칸도 새로 만들었고, 새 칸은 커서가 맨 앞에 있었습니다. 그래서 "abc"가 "cba"로 들어갔고, 한글은 조합 중간에 칸이 바뀌어 깨졌습니다.
-- **수정:** 입력 중인 칸은 그대로 두고, 한글은 글자가 완성된 뒤에 목록을 거릅니다.
+- **목록:** 메시지, 짧은 ID, 작성자, 시간이 보입니다. 맨 위 Commit에는 "현재", 아직 원격에 없는 Commit에는 "Push 전"이 붙습니다.
+- **이어 읽기:** 40개씩 보여 주고, 목록을 끝까지 내리면 이전 Commit 40개를 이어서 읽습니다.
+- **열기·닫기:** Commit 제목을 누르면 아래 내용이 펼쳐집니다.
+  - 작성자(이름·이메일·시간). Commit한 사람이 다르면 그 사람도 보입니다.
+  - 메시지 본문
+  - 바뀐 파일: 추가·수정·삭제·이름 변경 표시, 파일마다 +/− 줄 수
+  - 연 Commit은 화면이 새로 그려져도 열린 채로 남습니다.
 
-### 오프라인 묶음 (`snc-skills-server/offline/`, `packaging/build-offline-codex.sh`)
+Commit마다 아래 작업을 할 수 있고, 모두 그 줄에서 한 번 더 확인한 뒤 실행합니다. 그 사이 브랜치에 다른 Commit이 생겼으면 실행하지 않습니다.
 
-- `parts.txt`와 `.gitignore`에 Codex 두 묶음을 추가했습니다. 실행 환경·검색 묶음은 그대로입니다.
-- `build-offline-codex.sh`는 npm에서 고정 버전을 받습니다. `codex-version.json`의 SHA-512로 확인한 뒤 조각으로 나눕니다.
+| 작업 | 하는 일 |
+|---|---|
+| **여기로 돌아가기 → 변경 유지** | 그 Commit으로 돌아갑니다. 이후 Commit의 변경은 작업 폴더에 남습니다(`reset --mixed`). |
+| **여기로 돌아가기 → 변경 버리기** | Commit하지 않은 변경까지 모두 지웁니다(`reset --hard`). 한 번 더 확인합니다. |
+| **되돌리기** | 그 Commit을 거꾸로 적용한 새 Commit을 만듭니다(`revert`). 충돌하면 브랜치 관리에서 Continue나 Abort로 마칩니다. |
+| **강제 Push** | 원격 브랜치를 이 브랜치로 덮어씁니다(`--force-with-lease`). 이 PC가 마지막으로 본 뒤 다른 사람이 올린 Commit이 있으면 멈춥니다. |
+
+### 전환 속도 (`web/console-view.mjs`, `web/loading.mjs`, `web/app.js`)
+
+- **원인:** 페이지를 옮길 때마다 요청 6개, 세션을 바꿀 때마다 3개를 다시 보내고, 끝날 때까지 로딩 화면이 덮었습니다.
+- **수정:**
+  - 한 번 연 세션(최근 30개)과 페이지별 세션 목록은 바로 보여 줍니다.
+  - 세션, 목록, 연결, 모델, 파일 변경점, Git 이력은 뒤에서 조용히 다시 읽습니다. 바뀐 것이 있을 때만 다시 그립니다.
 
 ## 확인
 
-- 클라이언트 테스트 183개, 서버 테스트 99개가 통과했습니다.
-- 오프라인 조각만으로 네트워크 없이 설치되는 것을 확인했습니다.
-  - Ubuntu용은 `codex-cli 0.178.0`으로 실행됐습니다.
-  - Windows용은 64비트 Windows 실행 파일(PE32+)인 것을 확인했습니다.
-- 실행 중인 앱의 검색칸에 입력해 확인했습니다. "abc"는 "abc"로, 한글 "스킬"은 "스킬"로 들어갔습니다.
-- 확인하지 못한 것:
-  - 실제 Windows PC에서 실행해 보지는 않았습니다.
-  - 설치 파일(.exe/.deb)도 빌드해 보지 않았습니다.
+- **테스트:** 클라이언트 188개, 서버 99개가 통과했습니다.
+- **실제 앱에서 확인한 것:** 앱을 다시 시작해서 확인했습니다.
+  - Codex 자동 설치: `codex` 폴더를 치운 뒤 앱을 켜자 `codex/linux-x64`에 0.178.0이 스스로 설치되었습니다.
+  - Git 이력: Commit 55개짜리 임시 저장소로 아래를 모두 확인했습니다.
+    - 처음 40개, 스크롤 후 55개 표시
+    - "Push 전" 표시
+    - 변경 유지·변경 버리기로 돌아가기
+    - 되돌리기
+    - 강제 Push
+    - Commit 열기·닫기(새로고침 뒤에도 열린 상태 유지)
+  - 화면·세션 전환: 로딩 화면이 뜨지 않았습니다(약 40~70ms).
+  - 검색칸: "abc"와 한글 "스킬"이 정상으로 입력되었습니다.
+- **확인하지 못한 것:** 실제 Windows PC에서는 실행해 보지 않았습니다.

@@ -1,4 +1,4 @@
-import {loading} from '/loading.mjs';
+import {backgroundHeaders,loading} from '/loading.mjs';
 import { createGraph3D, createWorkflowMap, initials, workflowFocus, subgraph, knowledgeScope, taskSnapshotGraph } from '/graph3d.js';
 import {createOrganizationUI} from '/organization.js';
 import {historyGraph,historyPanel,historySources,historyTargets,historyFilters,historyBases,historyLabels,historyRevisionControl,
@@ -515,7 +515,10 @@ function settingsView() {
 const consoleContainer=document.createElement('section');
 consoleContainer.id='snc-console';
 const consoleSnapshot=()=>({...data,revision:`${data.organization.revision}:${data.workflowRevision}`,projects:data.organization.projects,employees:data.organization.employees,pieces:data.skills.map(s=>({...s,availability:'AVAILABLE'})),commandConsoleReferences:true});
-const commandView=createConsoleView({document,getSnapshot:consoleSnapshot,get:api,onTargetChange(){},post:(url,input)=>api(url,{method:'POST',body:JSON.stringify(input)})});
+// {background:true}: a refresh of what is already shown, not covered by the loading screen (loading.mjs).
+const commandView=createConsoleView({document,getSnapshot:consoleSnapshot,onTargetChange(){},
+  get:(url,options={})=>api(url,options.background?{headers:backgroundHeaders}:{}),
+  post:(url,input,options={})=>api(url,{method:'POST',body:JSON.stringify(input),...(options.background?{headers:backgroundHeaders}:{})})});
 function consolePage(){return pageHeading(viewNames.console,'');}
 let pendingIntegrationReference;
 function openIntegrationPrompt(reference){

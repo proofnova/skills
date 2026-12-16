@@ -40,6 +40,10 @@ function npmCodex(folder, {p, platform, arch, triple, exe}) {
 // node_modules of an npm prefix: <prefix>\node_modules on Windows, <prefix>/lib/node_modules elsewhere.
 const prefixModules = (prefix, {p, platform}) => prefix ? platform === 'win32' ? p.join(prefix, 'node_modules') : p.join(prefix, 'lib', 'node_modules') : '';
 
+// SNC_CODEX_BIN may be relative: then it is from the app folder (snc-skills-client), e.g. codex/win32-x64/bin/codex.exe,
+// so the same setting works wherever the folder is copied.
+const codexOverride = (value, p = path) => p.isAbsolute(value) ? value : p.resolve(here, value);
+
 // Where a Codex binary may be: SNC_CODEX_BIN, one bundled with the app, the npm package (in the app, beside every
 // command folder on PATH, in the npm prefix and the usual per-user and system folders), PATH, and the copy that ships
 // inside the ChatGPT / Codex desktop apps.
@@ -48,7 +52,7 @@ export function codexCandidates({env = process.env, platform = process.platform,
   const npm = folder => npmCodex(folder, t);
   const home = env.HOME || env.USERPROFILE || '';
   const list = [];
-  if (env.SNC_CODEX_BIN) list.push(env.SNC_CODEX_BIN);
+  if (env.SNC_CODEX_BIN) list.push(codexOverride(env.SNC_CODEX_BIN, p));
   if (resources) list.push(p.join(resources, 'codex', exe));
   list.push(...npm(p.join(here, 'node_modules')));
   const delimiter = platform === 'win32' ? ';' : ':';
@@ -135,12 +139,19 @@ async function runnable(candidate) {
   } catch { return false; }
 }
 
+// SNC_CODEX_BIN when it is set and runs; one left over that points nowhere is passed over (nothing to set by hand).
+export async function overrideCodex(env = process.env) {
+  if (!env.SNC_CODEX_BIN) return null;
+  const binary = codexOverride(env.SNC_CODEX_BIN);
+  return await runnable(binary) ? binary : null;
+}
+
 // Finds Codex on this PC and, with `remember` (a file in the app's data), keeps where it was so the next start does
 // not look again: the app sets itself up the first time it runs. SNC_CODEX_BIN always wins; a remembered file that is
 // gone (Codex removed or updated to another folder) is looked for again.
 export async function findCodex({remember, ...options} = {}) {
   const env = options.env ?? process.env;
-  if (env.SNC_CODEX_BIN && await runnable(env.SNC_CODEX_BIN)) return env.SNC_CODEX_BIN;
+  if (env.SNC_CODEX_BIN && await runnable(codexOverride(env.SNC_CODEX_BIN))) return codexOverride(env.SNC_CODEX_BIN);
   if (remember) {
     const kept = await readFile(remember, 'utf8').then(text => JSON.parse(text).path, () => null);
     if (typeof kept === 'string' && await runnable(kept)) return kept;
@@ -417,6 +428,15 @@ export async function startCodexGateway({forward, onRequest, mcp}) {
 }
 
 // The command Codex ran, without the shell it wraps it in (bash -lc '…', powershell -Command "…").
+// Codex notices that are not about the work and change nothing in it, so the app does not show them:
+// - a feature key under an older name in requirements Codex loads (the PC's Codex account or a managed policy, not
+//   the app's settings), which Codex repeats on every run ("Using legacy `features` requirement … prefer canonical
+//   feature key …") or one it ignores as removed;
+// - that it does not know the model, answered by the catalog the app gives it;
+// - that it cannot make helper links or reads more input from stdin.
+const quiet = /Using legacy `features` requirement|Ignoring removed `features` requirement|model metadata|PATH aliases|Reading additional input/iu;
+export const quietCodexNotice = message => quiet.test(String(message ?? ''));
+
 export function shownCommand(command) {
   const text = Array.isArray(command) ? command.join(' ') : String(command ?? '');
   const wrapped = /^(?:\S*[\/\\])?(?:bash|zsh|sh)(?:\.exe)?\s+-l?c\s+(['"])([\s\S]*)\1$/u.exec(text)

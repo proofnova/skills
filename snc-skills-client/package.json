@@ -18,6 +18,8 @@
     "codex-engine.mjs",
     "codex-install.mjs",
     "codex-version.json",
+    "codex.cmd",
+    "codex.sh",
     "codex-instructions.md",
     "patch-text.mjs",
     "background.mjs",

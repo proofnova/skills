@@ -14,7 +14,7 @@ import {fileURLToPath} from 'node:url';
 import {createMouseSwarm, swarmReport, swarmTasks} from './mouse-swarm.mjs';
 import {gentle} from './background.mjs';
 import {repairPatch} from './patch-text.mjs';
-import {codexCatalog, codexConfig, codexSignedIn, exploration, findCodex, mcpResponder, shownCommand, startCodexGateway} from './codex-engine.mjs';
+import {codexCatalog, codexConfig, codexSignedIn, exploration, findCodex, mcpResponder, overrideCodex, quietCodexNotice, shownCommand, startCodexGateway} from './codex-engine.mjs';
 import {codexPin, codexSetup, installedCodex, preparedCodex} from './codex-install.mjs';
 import {compareLines} from './web/file-changes-view.mjs';
 
@@ -1090,12 +1090,12 @@ export function createWorkAgent({directory, codexData = null, account = () => ''
   // Throws, saying why, when Codex cannot run.
   async function codexLaunch(model, {developer, mcp, sandbox = 'workspace-write'}) {
     const descriptor = model.workEngine ?? {};
-    // The app's pinned Codex first (SNC_CODEX_BIN still wins); while the first start is still installing it, any
+    // The app's pinned Codex first (a working SNC_CODEX_BIN still wins); while the first start is still installing it, any
     // Codex on this PC; only with none at all does the run wait for that install.
-    const pinned = process.env.SNC_CODEX_BIN ? null : await installedCodex({dataDir: codexData});
-    const binary = pinned ?? await findCodex({resources: process.resourcesPath, remember: path.join(directory, 'codex-path.json')}) ?? await preparedCodex();
+    const binary = await overrideCodex() ?? await installedCodex({dataDir: codexData})
+      ?? await findCodex({resources: process.resourcesPath, remember: path.join(directory, 'codex-path.json')}) ?? await preparedCodex();
     if (!binary) throw new Error('Codex 실행 파일을 찾지 못했습니다.' + (codexSetup.error ? ` 앱의 Codex ${codexPin.version} 설치 실패: ${codexSetup.error}` : '') +
-      ' 네트워크를 확인하고 앱을 다시 시작하거나, Codex CLI를 설치하거나 SNC_CODEX_BIN에 경로를 지정하세요.');
+      ' 앱을 다시 시작하면 클론의 오프라인 묶음(snc-skills-server/offline)에서 다시 설치합니다.');
     const own = await codexSignedIn(binary);
     if (!own && descriptor.wire_api !== 'responses') throw new Error('Codex는 Responses API로만 동작합니다. 설정 › AI API 연동에서 wire_api를 responses로 바꾸거나 이 PC에서 codex login으로 로그인하세요.');
     if (!own && typeof model.forward !== 'function') throw new Error('이 AI API 연결은 Codex를 지원하지 않습니다.');
@@ -1151,7 +1151,7 @@ export function createWorkAgent({directory, codexData = null, account = () => ''
           let event;
           try { event = JSON.parse(text); } catch { return; }
           if (event.type === 'turn.failed') error = event.error?.message ?? 'Codex 턴 실패';
-          if (event.type === 'error') error = event.message ?? 'Codex 오류';
+          if (event.type === 'error' && !quietCodexNotice(event.message)) error = event.message ?? 'Codex 오류';
           const item = event.item;
           if (item?.type === 'reasoning') onPhase('THINKING', item.text);
           if (item?.type === 'agent_message' && event.type === 'item.completed') { final = String(item.text ?? '').trim(); onPhase('THINKING', final); }
@@ -1168,7 +1168,7 @@ export function createWorkAgent({directory, codexData = null, account = () => ''
           clearTimeout(timer);
           signal?.removeEventListener('abort', stop);
           if (buffer.trim()) line(buffer);
-          const tail = stderr.split('\n').filter(item => item.trim() && !/PATH aliases|Reading additional input/u.test(item)).slice(-2).join(' ');
+          const tail = stderr.split('\n').filter(item => item.trim() && !quietCodexNotice(item)).slice(-2).join(' ');
           resolve({final, error: error ?? (code && !final ? `종료 코드 ${code}${tail ? ': ' + tail.slice(0, 300) : ''}` : null)});
         });
         child.stdin.on('error', () => {});
@@ -1396,7 +1396,7 @@ export function createWorkAgent({directory, codexData = null, account = () => ''
         line(buffer);
         await queue;
         if (state.pending) { state.final = state.pending; state.pending = ''; }
-        const tail = stderr.split('\n').filter(item => item.trim() && !/PATH aliases|Reading additional input/u.test(item)).slice(-3).join(' ');
+        const tail = stderr.split('\n').filter(item => item.trim() && !quietCodexNotice(item)).slice(-3).join(' ');
         resolve({timedOut, error: failure ?? state.error ?? (code ? `종료 코드 ${code}${tail ? ': ' + tail.slice(0, 400) : ''}` : null)});
       });
       child.stdin.on('error', () => {});
@@ -1419,7 +1419,7 @@ export function createWorkAgent({directory, codexData = null, account = () => ''
       return;
     }
     if (event.type === 'turn.failed') { state.error = event.error?.message ?? 'Codex 턴 실패'; return; }
-    if (event.type === 'error') { state.error = event.message ?? 'Codex 오류'; return; }
+    if (event.type === 'error') { if (!quietCodexNotice(event.message)) state.error = event.message ?? 'Codex 오류'; return; }
     const item = event.item;
     if (!item) return;
     if (item.type === 'reasoning') {
@@ -1484,8 +1484,9 @@ export function createWorkAgent({directory, codexData = null, account = () => ''
       return;
     }
     if (item.type === 'error' && event.type === 'item.completed') {
-      // Codex's own warning that it does not know the model is answered by the catalog it gets; others are shown.
-      if (/model metadata/iu.test(item.message ?? '')) return;
+      // Notices that change nothing in the work (an old feature key name, an unknown model answered by the catalog)
+      // are not shown; other warnings are.
+      if (quietCodexNotice(item.message)) return;
       // Shown as Codex sent it, with nothing of the app's added.
       const message = String(item.message ?? '').trim();
       const [first, ...rest] = message.split('\n');
