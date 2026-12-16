@@ -26,7 +26,7 @@ trap cleanup EXIT
 app="$stage/app"
 mkdir -p -- "$app"
 cp -r -- "$client/package.json" "$client/desktop.mjs" "$client/client-records.mjs" "$client/command-history.mjs" "$client/model-provider.mjs" "$client/integrations.mjs" "$client/integration-discovery.mjs" "$client/agent-browser.mjs" "$client/browser-endpoint.mjs" "$client/work-agent.mjs" "$client/e2e-modules" "$client/work-browser" "$client/agent-browser-pointer.mjs" "$client/playwright-fixture.mjs" "$client/file-changes.mjs" "$client/review-requests.mjs" "$client/pdf-report.mjs" "$client/local-search.mjs" "$client/search-index.mjs" "$client/synonyms.json" "$client/semantic.mjs" \
-  "$client/project-maps.mjs" "$client/project_map_scan.py" "$client/codex-engine.mjs" "$client/codex-install.mjs" "$client/lessons.mjs" "$client/codex-version.json" "$client/codex-instructions.md" "$client/patch-text.mjs" "$client/background.mjs" "$client/mouse-swarm.mjs" "$client/web" "$client/knowledge" "$app/"
+  "$client/project-maps.mjs" "$client/project_map_scan.py" "$client/codex-engine.mjs" "$client/codex-install.mjs" "$client/lessons.mjs" "$client/git-program.mjs" "$client/plain-error.mjs" "$client/codex-version.json" "$client/codex-instructions.md" "$client/patch-text.mjs" "$client/background.mjs" "$client/mouse-swarm.mjs" "$client/web" "$client/knowledge" "$app/"
 # The pinned Codex (codex-version.json) for the target OS only comes with the app (codex/win32-x64 in the Windows
 # installer, codex/linux-x64 in the Ubuntu package): the installed app runs it without downloading anything. The
 # client's own codex/<platform> is reused when it holds the pinned version.

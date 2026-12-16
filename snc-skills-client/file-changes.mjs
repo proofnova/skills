@@ -1,4 +1,6 @@
 import {execFile} from 'node:child_process';
+import {gitProgram,hasGit} from './git-program.mjs';
+import {gentle} from './background.mjs';
 import {createHash,randomUUID} from 'node:crypto';
 import {lstat,mkdir,open,readFile,readdir,realpath,rename,stat,unlink,writeFile} from 'node:fs/promises';
 import path from 'node:path';
@@ -158,17 +160,20 @@ async function localFile(root, name, limit = sizeLimit(name)) {
 async function git(directory, args, maxBuffer = 8 * 1024 * 1024, timeout = 12000, extraEnv = {}) {
   const env = {...Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_/iu.test(key))), ...extraEnv};
   const literal = ['ls-tree','ls-files','diff'].includes(args[0]) ? ['--literal-pathspecs'] : [];
-  const {stdout} = await exec('git', ['--no-optional-locks','--no-pager',...literal,'-c','core.fsmonitor=false','-c','protocol.ext.allow=never','-C',directory,...args], {
+  // At low priority (below normal on Windows): reading Git for the panel never slows the user's own programs.
+  const running = exec(gitProgram(), ['--no-optional-locks','--no-pager',...literal,'-c','core.fsmonitor=false','-c','protocol.ext.allow=never','-C',directory,...args], {
     env:{...env,LC_ALL:'C',GIT_TERMINAL_PROMPT:'0',GIT_NO_LAZY_FETCH:'1'},
     encoding:'buffer',windowsHide:true,timeout,maxBuffer,
   });
+  gentle(running.child);
+  const {stdout} = await running;
   return stdout;
 }
 
 // git with what it says on stderr too (a push's "remote:" lines, where GitLab gives a new MR's address).
 async function gitWithMessages(directory, args, timeout = 90000) {
   const env = {...Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_/iu.test(key)))};
-  const {stdout,stderr} = await exec('git', ['--no-optional-locks','--no-pager','-c','core.fsmonitor=false','-c','protocol.ext.allow=never','-C',directory,...args], {
+  const {stdout,stderr} = await exec(gitProgram(), ['--no-optional-locks','--no-pager','-c','core.fsmonitor=false','-c','protocol.ext.allow=never','-C',directory,...args], {
     env:{...env,LC_ALL:'C',GIT_TERMINAL_PROMPT:'0',GIT_NO_LAZY_FETCH:'1'},encoding:'utf8',windowsHide:true,timeout,maxBuffer:4*1024*1024,
   });
   return {stdout,stderr};
@@ -1011,9 +1016,31 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
     catch (error) { if (error.code === 'ENOENT') return null; throw error; }
   }
 
+  // A folder chosen for a session is saved at once; a folder outside Git gets its comparison basis (every file as it
+  // is now) made in the background, so choosing never waits for a big folder to be read.
+  const baselines = new Map();
   async function save(id, folder) {
     const repository = await gitRoot(folder);
-    return writeState(id,{folder,repository,baseline:repository ? null : await snapshot(folder),started:Date.now()});
+    const state = await writeState(id,{folder,repository,baseline:null,started:Date.now()});
+    if (!repository) baselineFor(id, folder);
+    return state;
+  }
+  function baselineFor(id, folder) {
+    if (baselines.has(id)) return baselines.get(id);
+    const making = (async () => {
+      const baseline = await snapshot(folder).catch(()=>({entries:[],omitted:0,limited:true}));
+      const now = await load(id).catch(()=>null);
+      // Kept only while the session still has this folder (another one may have been chosen meanwhile).
+      if (now?.folder === folder && !now.baseline) await writeState(id,{...now,baseline});
+    })().finally(()=>{ if (baselines.get(id) === making) baselines.delete(id); });
+    baselines.set(id, making);
+    return making;
+  }
+  // The basis of a folder outside Git, waited for only where it is needed (comparing the whole folder).
+  async function withBaseline(id, state) {
+    if (!id || state.repository || state.baseline) return state;
+    await baselineFor(id, state.folder);
+    return (await load(id)) ?? state;
   }
   async function writeState(id, state) {
     await mkdir(store,{recursive:true,mode:0o700});
@@ -1029,18 +1056,30 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
   // The last work folder chosen on this PC is kept, so a new session (also after the app restarts) starts in it
   // instead of having no folder; it is used only while the folder still exists at the same place.
   const lastFolder = 'last-folder';
+  // The folders chosen last on this PC, newest first (at most 10): a new session starts in the newest that still exists,
+  // so a folder deleted or moved since does not leave the prompt with none.
   async function remember(folder) {
     await mkdir(store,{recursive:true,mode:0o700});
+    const before = await load(lastFolder).catch(()=>null);
+    const recent = [folder, ...(Array.isArray(before?.recent) ? before.recent : before?.folder ? [before.folder] : [])]
+      .filter((item,index,list)=>typeof item === 'string' && list.indexOf(item) === index).slice(0,10);
     const target = statePath(lastFolder), temporary = `${target}.${randomUUID()}.tmp`;
-    try { await writeFile(temporary,JSON.stringify({folder}),{flag:'wx',mode:0o600}); await rename(temporary,target); }
+    try { await writeFile(temporary,JSON.stringify({folder,recent}),{flag:'wx',mode:0o600}); await rename(temporary,target); }
     finally { await unlink(temporary).catch(()=>{}); }
   }
   async function restore() {
     restored = true;
     const last = await load(lastFolder).catch(()=>null);
-    if (selectedFolder || typeof last?.folder !== 'string' || await realpath(last.folder).catch(()=>null) !== last.folder) return;
-    selectedFolder = last.folder;
-    selectedRepository = await gitRoot(last.folder);
+    if (selectedFolder || !last) return;
+    const candidates = [last.folder, ...(Array.isArray(last.recent) ? last.recent : [])].filter((item,index,list)=>typeof item === 'string' && list.indexOf(item) === index);
+    for (const folder of candidates) {
+      // The same folder written another way (Windows: letter case, a mapped drive) is still the one chosen.
+      const actual = await realpath(folder).catch(()=>null);
+      if (!actual || (actual !== folder && !await sameDirectory(actual,folder))) continue;
+      selectedFolder = folder;
+      selectedRepository = await gitRoot(folder).catch(()=>null);
+      return;
+    }
   }
 
   // A work folder holding several Git repositories (a folder of projects, each its own repository): they are listed
@@ -1048,11 +1087,26 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
   // its own Git status, branches and commits. Without nested repositories the folder is shown as before.
   async function list(id, state) {
     if (!state?.folder) return listView(id, null);
+    // No Git on this PC (not installed, or not where the app can find it): the folder is compared as a plain folder
+    // — from now on, against what it holds now — and the panel says why, instead of failing with "spawn git ENOENT".
+    if (!hasGit()) {
+      // A folder not given to a session yet is compared once the session starts (as with Git).
+      if (!id) return {...await listView(id, null), gitMissing:true};
+      if (state.repository) {
+        state = {...state, repository: null};
+        await writeState(id,state).catch(()=>{});
+      }
+      state = await withBaseline(id, state);
+      return {...await listView(id, state), gitMissing:true};
+    }
     const nested = await findRepositories(state.folder);
-    if (!nested.length) return state.repository || state.baseline ? listView(id, state) : listView(id, null);
+    if (!nested.length) {
+      state = await withBaseline(id, state);
+      return state.repository || state.baseline ? listView(id, state) : listView(id, null);
+    }
     const own = state.repository ? path.relative(state.repository, state.folder).split(path.sep).join('/') : '';
     const options = [...nested.map(relative=>({path:relative, root:path.join(state.folder, ...relative.split('/')), scope:''})),
-      ...(state.repository ? [{path:'', root:state.repository, scope:own}] : state.baseline ? [{path:'', root:null}] : [])];
+      ...(state.repository ? [{path:'', root:state.repository, scope:own}] : state.baseline || baselines.has(id) ? [{path:'', root:null}] : [])];
     const repositories = await Promise.all(options.map(async option=>{
       const summary = option.root ? (freshenUpstream(option.root), await repositorySummary(option.root, option.scope)) : null;
       return {path:option.path,name:option.path || path.basename(state.folder) + (option.root ? '' : ' (폴더 전체)'),git:Boolean(option.root),
@@ -1062,7 +1116,7 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
     // Until one is chosen: the folder's own repository, else the first repository with changes, else the first.
     const selected = repositories.some(item=>item.path === chosen) ? chosen
       : state.repository ? '' : (repositories.find(item=>item.git && item.changes)?.path ?? repositories[0].path);
-    const view = selected ? {folder:path.join(state.folder, ...selected.split('/')), baseline:null} : state;
+    const view = selected ? {folder:path.join(state.folder, ...selected.split('/')), baseline:null} : await withBaseline(id, state);
     if (selected) view.repository = await realpath(view.folder);
     const result = await listView(id, view);
     return {...result, folder:state.folder, shown:view.folder, repositories, repository:selected};
@@ -1073,7 +1127,8 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
     if (!state) return {folder:id ? null : selectedFolder ?? null,basis:null,files:[]};
     const {folder,repository,baseline} = state;
     const actual = await realpath(folder).catch(()=>null);
-    if (actual !== folder && !(actual && await sameDirectory(actual,folder))) throw new Error('작업 폴더의 위치가 변경되었습니다. 작업 폴더를 다시 선택하세요.');
+    if (!actual) throw new Error(`작업 폴더를 찾을 수 없습니다(지워졌거나 옮겨졌습니다): ${folder}\n폴더 버튼으로 작업 폴더를 다시 선택하세요.`);
+    if (actual !== folder && !(await sameDirectory(actual,folder))) throw new Error('작업 폴더의 위치가 변경되었습니다. 작업 폴더를 다시 선택하세요.');
     // In Git, one status gives the files, the branch, ahead/behind and the stash count (source.fast).
     const source = repository ? await gitFiles(folder,repository) : await walk(folder);
     const branch = repository ? (source.fast ? source.branch : await currentBranch(repository)) : null;
@@ -1378,6 +1433,7 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
       }
       if (action === 'search') return searchChanges(input.query,input.mode);
       const {repository,folder} = latest;
+      if (!hasGit()) throw new Error('이 PC에서 Git을 찾지 못해 Git 작업을 할 수 없습니다. Git을 설치하세요(설치하면 1분 안에 쓸 수 있습니다).');
       if (!repository || await gitRoot(folder) !== repository) throw new Error('Git 작업 폴더를 다시 선택하세요.');
       if (action === 'stashes') return stashes(repository);
       if (action === 'stash-files') {
@@ -1486,8 +1542,11 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
     if (action === 'read' || action === 'write') {
       const state = await load(id) ?? (selectedFolder ? {folder:selectedFolder} : null);
       if (!state?.folder) throw new Error('먼저 Git 및 파일 변경점에서 작업 폴더를 선택하세요.');
-      const root = await realpath(state.folder);
-      if (root !== state.folder) throw new Error('작업 폴더를 다시 선택하세요.');
+      const actual = await realpath(state.folder).catch(()=>null);
+      if (!actual) throw new Error(`작업 폴더를 찾을 수 없습니다(지워졌거나 옮겨졌습니다): ${state.folder}`);
+      if (actual !== state.folder && !await sameDirectory(actual,state.folder)) throw new Error('작업 폴더를 다시 선택하세요.');
+      // The folder as the disk writes it, so the checks that a file stays inside it compare like with like.
+      const root = actual;
       if (action === 'read') return readWorkFile(root, name);
       const saved = await writeWorkFile(root, name, input);
       if (latest?.id === id) latest = null;
@@ -1552,7 +1611,7 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
     let state = await load(id);
     if (action === 'choose') {
       // The dialog opens where the last folder was chosen (this session's, else the last one on this PC).
-      const last = state?.folder ?? (await load(lastFolder).catch(()=>null))?.folder ?? selectedFolder ?? null;
+      const last = state?.folder ?? selectedFolder ?? (await load(lastFolder).catch(()=>null))?.folder ?? null;
       const selection = await pickFolder(typeof last === 'string' && await realpath(last).catch(()=>null) === last ? last : undefined);
       if (!selection) return null;
       if (activeAccount !== account()) throw new Error('다시 연결한 뒤 작업 폴더를 선택하세요.');
@@ -1562,8 +1621,14 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
       selectedFolder = folder;
       selectedRepo = undefined;
       await remember(folder);
+      // Chosen (quick: the app's panel): told at once; the file list (Git status, a big folder) is read next, without
+      // holding anything up.
+      if (input.quick === true) return {folder, shown:folder, basis:null, files:[], changes:{}, loading:true};
     }
-    if (action === 'start' && id && !state && selectedFolder) state = await save(id,selectedFolder);
+    if (action === 'start' && id && !state && selectedFolder) {
+      state = await save(id,selectedFolder);
+      if (input.quick === true) return {folder:state.folder, shown:state.folder, basis:null, files:[], changes:{}, loading:true};
+    }
     const unsent = !id && selectedFolder ? {folder:selectedFolder,repository:selectedRepository ?? null,baseline:null} : null;
     // One of the Git repositories inside the work folder is chosen to be shown.
     if (action === 'select-repository') {

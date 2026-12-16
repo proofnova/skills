@@ -17,6 +17,8 @@ import {repairPatch} from './patch-text.mjs';
 import {codexCatalog, codexConfig, exploration, reasoningEfforts, windowsSandboxSettings, findCodex, mcpResponder, overrideCodex, quietCodexNotice, shownCommand, startCodexGateway} from './codex-engine.mjs';
 import {codexHome, codexPin, codexSetup, installedCodex, prepareCodex} from './codex-install.mjs';
 import {lessonsText, validScope} from './lessons.mjs';
+import {gitProgram} from './git-program.mjs';
+import {plainError} from './plain-error.mjs';
 import {compareLines} from './web/file-changes-view.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -156,7 +158,7 @@ function gitFiles(dir) {
   return new Promise(resolve => {
     let child;
     try {
-      child = spawn('git', ['-c', 'core.quotePath=false', 'ls-files', '-co', '--exclude-standard', '-z', '--', '.'],
+      child = spawn(gitProgram(), ['-c', 'core.quotePath=false', 'ls-files', '-co', '--exclude-standard', '-z', '--', '.'],
         {cwd: dir, env: commandEnvironment(), windowsHide: true, stdio: ['ignore', 'pipe', 'ignore']});
     } catch { resolve(null); return; }
     const chunks = [];
@@ -1019,7 +1021,7 @@ export function createWorkAgent({directory, codexData = null, codexAppDir = null
       run.status = run.controller.signal.aborted ? 'STOPPED' : 'COMPLETED';
     } catch (error) {
       run.status = 'FAILED';
-      run.error = error.message;
+      run.error = plainError(error.message);
     } finally {
       if (scratch) await rm(scratch, {recursive: true, force: true}).catch(() => {});
       run.phase = null;
@@ -1078,7 +1080,7 @@ export function createWorkAgent({directory, codexData = null, codexAppDir = null
     let output;
     // A command or test that ended with a non-zero exit code counts as a failed step.
     try { output = String(await act(run, root, action)); entry.ok = !/^(?:\(앱에 포함된 Playwright[^)]*\) |Playwright )?종료 코드 (?!0 )/u.test(output); }
-    catch (error) { output = '실패: ' + error.message; entry.ok = false; }
+    catch (error) { output = '실패: ' + plainError(error.message); entry.ok = false; }
     entry.output = output;
     entry.seconds = Math.round((Date.now() - entry.started) / 100) / 10;
     run.live = '';
@@ -1241,6 +1243,9 @@ export function createWorkAgent({directory, codexData = null, codexAppDir = null
       const fresh = learned.filter(lesson => !given.has(lesson.id));
       if (thread && fresh.length) prompt = '[SNC 학습 · 이전 작업에서 배운 것. 맞으면 그대로 쓰고, 지금 파일과 다르면 파일을 따르세요.]\n' + lessonsText(fresh) + '\n\n[요청]\n' + prompt;
       run.lessonsGiven = [...new Set([...given, ...learned.map(lesson => lesson.id)])].slice(-200);
+      // Which 업무·직원·프로젝트 this work is for, shown first: picked by the user, or found by the SNC rules.
+      const place = run.target ?? run.route;
+      if (place) run.steps.push({step: ++state.n, action: 'note', label: `${({business: '업무', employee: '직원', project: '프로젝트'})[place.type] ?? '업무'} · ${place.name}${run.route && !run.target?.chosen ? ' (자동 선택)' : ''}`, ok: true, started: Date.now(), output: run.route ? '요청 내용으로 SNC 규칙이 고른 대상입니다. 다른 대상이면 업무·직원·프로젝트 화면에서 골라 보내세요.' : '이 세션 또는 화면에서 고른 대상입니다.'});
       if (learned.length) run.steps.push({step: ++state.n, action: 'note', label: `학습 ${learned.length}개 적용`, ok: true, started: Date.now(), output: lessonsText(learned)});
       if (run.along) {
         const along = await writeAlong(run);
@@ -1276,7 +1281,7 @@ export function createWorkAgent({directory, codexData = null, codexAppDir = null
           finish(run, {action: 'done', result: 'info', summary: (state.final ? state.final + '\n\n' : '') + outOfTime(run)}, entry);
           return true;
         }
-        if (turn.error && !state.final) throw new Error('Codex 작업이 실패했습니다: ' + turn.error);
+        if (turn.error && !state.final) throw new Error('Codex 작업이 실패했습니다: ' + plainError(turn.error));
         // Messages the user sent while Codex worked are its next turn.
         if (run.notes.length && thread) {
           const said = run.notes.splice(0).join('\n');
@@ -1666,7 +1671,7 @@ export function createWorkAgent({directory, codexData = null, codexAppDir = null
     } catch (error) {
       if (run.controller.signal.aborted) { run.status = 'STOPPED'; return; }
       run.status = 'FAILED';
-      run.error = error.message;
+      run.error = plainError(error.message);
     } finally {
       // Background commands and file servers end with the work.
       for (const service of run.services) killTree(service.child);

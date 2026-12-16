@@ -18,6 +18,8 @@
     "codex-engine.mjs",
     "codex-install.mjs",
     "lessons.mjs",
+    "git-program.mjs",
+    "plain-error.mjs",
     "codex-version.json",
     "codex.cmd",
     "codex.sh",
@@ -53,7 +55,8 @@
     "test:browser-e2e": "node --test test/agent-browser-e2e.test.mjs",
     "model:install": "node scripts/install-model.mjs",
     "knowledge:vectors": "node scripts/embed-knowledge.mjs",
-    "codex:install": "node scripts/install-codex.mjs --platform all"
+    "codex:install": "node scripts/install-codex.mjs --platform all",
+    "test:app": "node scripts/regression-app.mjs"
   },
   "dependencies": {
     "@huggingface/tokenizers": "0.2.0",

@@ -917,3 +917,79 @@ test('a work folder with an unreadable subfolder is still chosen and given to th
   await writeFile(path.join(folder,'app.js'),'two\n');
   assert.match(JSON.stringify((await changes('list',{id:session})).files),/app\.js/u);
 });
+
+// No Git on this PC: a folder with repositories inside is still chosen and compared as a plain folder (no
+// "spawn git ENOENT"); a folder gone says so plainly.
+test('without Git a work folder is chosen and compared as a plain folder, and a deleted one is said plainly',async t=>{
+  const {resetGitProgram} = await import('../git-program.mjs');
+  const temp = await mkdtemp(path.join(os.tmpdir(),'snc-nogit-'));
+  const folder = path.join(temp,'work'), nested = path.join(folder,'repo');
+  await mkdir(nested,{recursive:true});
+  execFileSync('git',['-C',nested,'init','-q','-b','main']);
+  await writeFile(path.join(folder,'a.txt'),'a\n');
+  const saved = process.env.PATH;
+  process.env.PATH = path.join(temp,'no-git-here');
+  resetGitProgram();
+  t.after(async()=>{ process.env.PATH = saved; resetGitProgram(); await rm(temp,{recursive:true,force:true}); });
+  const session = '55555555-5555-4555-8555-555555555555';
+  const changes = createFileChanges(path.join(temp,'state'),async()=>folder);
+  const chosen = await changes('choose',{id:session});
+  assert.equal(chosen.basis,'session');
+  assert.equal(chosen.gitMissing,true);
+  await writeFile(path.join(folder,'a.txt'),'b\n');
+  const listed = await changes('list',{id:session});
+  assert.match(JSON.stringify(listed.files),/a\.txt/u);
+  await assert.rejects(changes('branches',{id:session,version:listed.version}),/Git을 찾지 못해/u);
+  await rm(folder,{recursive:true,force:true});
+  await assert.rejects(changes('list',{id:session}),error=>/찾을 수 없습니다/u.test(error.message) && !/ENOENT/u.test(error.message));
+});
+
+// Choosing from the app's panel (quick) answers as soon as the folder is taken: a big folder outside Git gets its
+// comparison basis in the background, and the list read after it still compares against the folder as chosen.
+test('a folder chosen from the panel is taken at once and its basis is made in the background',async t=>{
+  const temp = await mkdtemp(path.join(os.tmpdir(),'snc-quick-'));
+  t.after(()=>rm(temp,{recursive:true,force:true}));
+  const folder = path.join(temp,'큰 폴더');
+  await mkdir(path.join(folder,'docs'),{recursive:true});
+  await Promise.all(Array.from({length:1500},(_,i)=>writeFile(path.join(folder,'docs',`page-${i}.md`),`# ${i}\n`.repeat(20))));
+  const session = '66666666-6666-4666-8666-666666666666';
+  const changes = createFileChanges(path.join(temp,'state'),async()=>folder);
+  const started = performance.now();
+  const chosen = await changes('choose',{id:session,quick:true});
+  const quick = performance.now() - started;
+  assert.deepEqual({folder:chosen.folder,loading:chosen.loading,files:chosen.files},{folder,loading:true,files:[]});
+  assert.equal((await changes('folder',{id:session})).folder,folder,'the session has its folder right away');
+  // The list (read next, quietly) waits for the basis and then compares against the folder as chosen.
+  const first = await changes('list',{id:session});
+  assert.equal(first.basis,'session');
+  assert.deepEqual(first.files,[]);
+  await writeFile(path.join(folder,'docs','page-7.md'),'changed\n');
+  assert.match(JSON.stringify((await changes('list',{id:session})).files),/page-7\.md/u);
+  // Starting a session with the folder chosen before it existed is as quick.
+  const draft = createFileChanges(path.join(temp,'state2'),async()=>folder);
+  await draft('choose',{id:null,quick:true});
+  const begun = await draft('start',{id:'77777777-7777-4777-8777-777777777777',quick:true});
+  assert.equal(begun.loading,true);
+  assert.ok(quick < 1500,`chosen in ${Math.round(quick)} ms`);
+});
+
+// The folder chosen last was deleted (or moved) before the app started again: a new session starts in the newest
+// folder chosen before it that still exists, not with none.
+test('after a restart a new session starts in the newest chosen folder that still exists',async t=>{
+  const temp = await mkdtemp(path.join(os.tmpdir(),'snc-recent-'));
+  t.after(()=>rm(temp,{recursive:true,force:true}));
+  const [older, newest] = [path.join(temp,'예전 폴더'), path.join(temp,'지운 폴더')];
+  for (const folder of [older,newest]) await mkdir(folder);
+  const store = path.join(temp,'state');
+  let answer = older;
+  const first = createFileChanges(store,async()=>answer);
+  await first('choose',{id:null,quick:true});
+  answer = newest;
+  await first('choose',{id:null,quick:true});
+  await rm(newest,{recursive:true,force:true});
+  const asked = [];
+  const again = createFileChanges(store,async last=>{ asked.push(last); return null; });
+  assert.equal((await again('list',{id:null})).folder,older);
+  await again('choose',{id:null});
+  assert.deepEqual(asked,[older],'the dialog opens there too');
+});

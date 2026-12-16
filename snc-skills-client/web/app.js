@@ -548,7 +548,11 @@ function mountConsole(actual){
     main.append(lessonsPanel.element);
     void lessonsPanel.show({...target,name:list?.find(item=>item.id===target.id)?.name??target.id});
   }
-  main.append(consoleContainer);commandView.attach(consoleContainer,target,{locked:inline});
+  // Picked on the page (not the page's first item by default): the prompt keeps it; else the request's own 업무 of the
+  // page's kind is found by the SNC rules when it is sent.
+  const chosen=actual==='projects'?Boolean(organizationUI.selection('project')):actual==='employees'?Boolean(organizationUI.selection('employee'))
+    :actual==='workflows'?flows.some(flow=>flow.id===selectedFlow):true;
+  main.append(consoleContainer);commandView.attach(consoleContainer,target,{locked:inline,chosen});
   if(actual==='console'&&pendingIntegrationReference){
     commandView.insertIntegrationReference(pendingIntegrationReference);
     pendingIntegrationReference=undefined;

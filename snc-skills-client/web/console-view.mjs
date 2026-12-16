@@ -129,13 +129,37 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   };
   // The session's work folder on this PC: chosen from the prompt or in Git 및 파일 변경점, shown next to the
   // session title and in the session list, and used by Git, file changes and file saving.
-  let sessionFolder = null, sessionFolders = {};
+  let sessionFolder = null, sessionFolders = {}, draftFolder = null;
   const folderName = folder => folder ? folder.split(/[\\/]/u).filter(Boolean).at(-1) ?? folder : "";
+  // Each session's folder (and a new session's: the folder chosen last) is known before the file list is read, and
+  // kept on this PC: the prompt shows the folder at once — on start, on switching sessions — and never asks for a
+  // folder again while the list (Git, a big folder) is still being read.
+  const folderMemory = "snc.console.folders";
+  try {
+    const kept = JSON.parse(window.localStorage.getItem(folderMemory) ?? "null");
+    if (kept && typeof kept === "object") { sessionFolders = kept.sessions && typeof kept.sessions === "object" ? kept.sessions : {}; draftFolder = typeof kept.draft === "string" ? kept.draft : null; }
+  } catch {}
+  const keepFolders = () => {
+    try { window.localStorage.setItem(folderMemory, JSON.stringify({ sessions: Object.fromEntries(Object.entries(sessionFolders).slice(-300)), draft: draftFolder })); } catch {}
+  };
+  let folderLoading = Promise.resolve();
   const fileChanges = createFileChangesView({document,post,onFolder(folder) {
     sessionFolder = folder;
-    if (current?.id && folder) sessionFolders = { ...sessionFolders, [current.id]: folder };
+    if (current?.id) {
+      if (folder) sessionFolders = { ...sessionFolders, [current.id]: folder };
+    } else draftFolder = folder;
+    keepFolders();
     drawFolder();
   }});
+  // The folder known for a session (null: a new session) shown at once; the file list read after corrects it.
+  function folderFor(id) {
+    sessionFolder = id ? sessionFolders[id] ?? null : draftFolder;
+    drawFolder();
+  }
+  function loadFolder(id, start = false) {
+    folderLoading = Promise.resolve(fileChanges.setSession(id, start)).catch(() => {});
+    return folderLoading;
+  }
   const browserView = createBrowserView({document,post});
   const button = (title, handler, cls = "button secondary") => {
     const element = make("button", title, cls);
@@ -196,7 +220,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   const pickerStatus = make("p", "", "console-note");
   pickerStatus.setAttribute("role", "status");
 
-  let sessions = [], current = null, scope = null, scopeLocked = false, attachments = [], images = [], skillIds = [];
+  let sessions = [], current = null, scope = null, scopeLocked = false, scopeChosen = false, attachments = [], images = [], skillIds = [];
   let submitting = false, poll = null, sequence = 0, attached = false;
   // Instructions sent while an answer was coming (see drawQueue), per session.
   const queued = new Map();
@@ -487,7 +511,8 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     const locked = submitting;
     const remove = handler => locked ? null : handler;
     attachmentsLabel.replaceChildren(
-      ...(active ? [referenceChip(active.type, targetText(active),scopeLocked ? null : remove(()=>chooseTarget(null)))] : []),
+      // A page's default (nothing picked there): the request picks its own of that kind when sent.
+      ...(active ? [referenceChip(active.type, !current?.target && !scopeChosen ? labels[active.type] + " · 요청으로 자동 선택" : targetText(active),scopeLocked ? null : remove(()=>chooseTarget(null)))] : []),
       ...attachments.map(({name}) => referenceChip("file", name, remove(() => {
         attachments = attachments.filter(file => file.name !== name);
         drawControls();
@@ -565,7 +590,10 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       listCache.set(scopeKey(target), { sessions, nextCursor });
       void fileChanges.folders(sessions.map(item => item.id)).then(result => {
         if (disposed) return;
-        sessionFolders = result.folders ?? {};
+        sessionFolders = { ...sessionFolders, ...(result.folders ?? {}) };
+        if (result.selected !== undefined) draftFolder = result.selected ?? draftFolder;
+        keepFolders();
+        if (!current && !sessionFolder && draftFolder) folderFor(null);
         drawSessions();
       }, () => {});
       drawControls();
@@ -1203,6 +1231,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     const language = blocks[0].info.split(/\s+/u)[0].toLowerCase();
     const family = name => /^(?:powershell|pwsh|ps1|ps)$/iu.test(name) ? "ps" : /^(?:cmd|bat|batch)$/iu.test(name) ? "cmd" : "sh";
     const script = blocks.filter(block => family(block.info.split(/\s+/u)[0]) === family(language)).map(block => block.content.trim()).join("\n");
+    if (!sessionFolder) await folderLoading;
     if (!sessionFolder) {
       msg(status, "스크립트를 실행할 작업 폴더를 선택하세요.");
       await fileChanges.choose();
@@ -1735,6 +1764,24 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     return result;
   }
   // The session's target (업무·직원·프로젝트) and its last answers go along, so the agent works for that target.
+  // The SNC rules' 업무·직원·프로젝트 for a request (no model: answered at once), or null; at most 0.8 s, so a slow
+  // server never holds up sending.
+  // Judged ahead while the user types (a pause of 0.3 s): by the time the line is sent its 업무 is usually known.
+  let judged = { goal: "", promise: null }, judging = null;
+  function judgeAhead() {
+    window.clearTimeout(judging);
+    if (current?.target || (scope && scopeChosen)) return;
+    judging = window.setTimeout(() => {
+      const text = prompt.value.trim();
+      if (text.length < 2 || text.startsWith("/") || text === judged.goal) return;
+      judged = { goal: text, promise: judge(text) };
+    }, 300);
+  }
+  function judge(prompt) {
+    const asked = call("route", { prompt: String(prompt).slice(0, 8000), rulesOnly: true }, quietly)
+      .then(value => value?.target?.type && value.target.id ? { type: value.target.type, id: value.target.id, name: value.target.name } : null, () => null);
+    return Promise.race([asked, new Promise(resolve => window.setTimeout(() => resolve(null), 800))]);
+  }
   // A target with its name from the snapshot ({type, id} → {type, id, name}).
   function namedTarget(target) {
     if (!target?.type || !target.id) return null;
@@ -1742,10 +1789,9 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     const list = target.type === "business" ? snapshot?.workflows : target.type === "employee" ? snapshot?.employees : snapshot?.projects;
     return { type: target.type, id: target.id, name: target.name ?? list?.find(item => item.id === target.id)?.name ?? target.id };
   }
+  // What goes with a request besides the 업무·직원·프로젝트 (added in startWork, once the target is known): the last answers.
   function workContext() {
     const parts = [];
-    const brief = targetBrief(getSnapshot(), current?.target ?? scope);
-    if (brief) parts.push(brief);
     const answered = (current?.turns ?? []).filter(turn => turn.status === "COMPLETED" && turn.output).slice(-2);
     for (const turn of answered) parts.push("이전 요청: " + String(turn.request).slice(0, 300) + "\n이전 답변: " + String(turn.output).slice(0, 1200));
     return parts.join("\n\n");
@@ -1877,7 +1923,11 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   const runningWork = () => workTurns.find(turn => turn.sessionId === (current?.id ?? null) && turn.work.status === "RUNNING");
   async function runWorkAgent(requested, work, marker, along = {}) {
     if (!work.goal) { msg(status, work.mode === "goal" ? "달성할 목표를 입력하세요. 예: /목표 로그인 E2E 테스트가 모두 통과하게 만들기" : "할 일을 입력하세요."); return; }
-    if (!current && !(await createSession(requested.trim().replace(/\s+/gu, " ").slice(0, 60), marker))) return;
+    // Which 업무·직원·프로젝트 the request is for, when none was chosen: asked now, while the session is made.
+    if (work.mode !== "script" && !current?.target && !(scope && scopeChosen)) along = { ...along, routing: judged.goal === work.goal && judged.promise ? judged.promise : judge(work.goal) };
+    if (!current && !(await createSession(requested.trim().replace(/\s+/gu, " ").slice(0, 60), marker, along.routing))) return;
+    // The session's folder may still be being read (a slow PC, a big repository): wait for it before asking again.
+    if (!sessionFolder) await folderLoading;
     if (!sessionFolder) {
       msg(status, "에이전트가 작업할 폴더를 선택하세요.");
       await fileChanges.choose();
@@ -1898,9 +1948,9 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     await startWork(sessionId, requested, work, workContext(), along);
   }
   async function startWork(sessionId, requested, work, context, along = {}) {
-    // The request shows in the conversation at once and Codex starts right away. The command prompt does not ask the
-    // SNC server which 업무 a request belongs to (that waited on a model call): the skills attached to it say what
-    // work it is, and the 업무·직원·프로젝트 pages send with the target chosen there (in workContext).
+    // The request shows in the conversation at once; Codex starts as soon as its 업무·직원·프로젝트 is known:
+    // the session's own, the one chosen on its page, else the one the SNC rules find for the request (judge, never a
+    // model: fast, and it does not pick a wrong 업무 for a line the rules cannot place — that line goes without one).
     const turn = { sessionId, request: requested, attachments: [...(along.attachments ?? []), ...(along.images ?? [])].map(item => item.name), status: "RUNNING", monitoring: true, started: Date.now(), seenRunning: true,
       work: { id: null, mode: work.mode, goal: work.goal, status: "RUNNING", phase: "READING", steps: [], plan: [], changes: [], started: Date.now() } };
     workTurns.push(turn);
@@ -1911,14 +1961,25 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       const estimate = work.mode === "goal" || (work.mode === "task" && (level ?? 23) > 20);
       // The reasoning level chosen in the prompt (기본: the AI API connection's).
       const effort = chosenEffort();
-      // The 업무·직원·프로젝트 of this work (its page, or the session's): its lessons (학습) go to Codex and new ones are kept for it.
-      const target = namedTarget(current?.id === sessionId ? (current?.target ?? scope) : null);
-      const { id } = await post("/api/work-agent/start", { sessionId, goal: work.goal, mode: work.mode, context, ...(level ? { level } : {}), ...(effort ? { effort } : {}), ...(target ? { target } : {}),
+      // The 업무·직원·프로젝트 of this work: its lessons (학습) go to Codex and new ones are kept for it.
+      const own = current?.id === sessionId ? current?.target ?? null : null;
+      let target = own ?? (scope && scopeChosen ? scope : null), routed = null;
+      // A session just made with the target the rules found for this request: shown as found automatically.
+      if (own && along.routing) { const found = await along.routing; if (found?.type === own.type && found.id === own.id) routed = own; }
+      if (!target && work.mode !== "script") {
+        const found = await (along.routing ?? judge(work.goal));
+        // On a 업무·직원·프로젝트 page with nothing picked: one of that page's kind, else none (not the page's first).
+        if (found && (!scope || found.type === scope.type)) target = routed = found;
+      }
+      target = namedTarget(target);
+      const brief = targetBrief(getSnapshot(), target);
+      if (brief) context = [brief, context].filter(Boolean).join("\n\n");
+      const { id } = await post("/api/work-agent/start", { sessionId, goal: work.goal, mode: work.mode, context, ...(level ? { level } : {}), ...(effort ? { effort } : {}), ...(target ? { target } : {}), ...(routed ? { route: { ...target, by: "RULES" } } : {}),
         ...(work.minutes ? { minutes: work.minutes } : {}), ...(estimate ? { estimate: true } : {}),
         ...(work.script ? { script: work.script, language: work.language } : {}),
         ...(along.attachments?.length ? { attachments: along.attachments } : {}), ...(along.images?.length ? { images: along.images } : {}),
         ...(along.skills?.length ? { skills: along.skills } : {}) });
-      Object.assign(turn.work, { id, ...(level ? { level } : {}), ...(effort ? { effort } : {}), ...(work.minutes ? { budget: work.minutes } : {}) });
+      Object.assign(turn.work, { id, ...(level ? { level } : {}), ...(effort ? { effort } : {}), ...(target ? { target } : {}), ...(routed ? { route: { ...target, by: "RULES" } } : {}), ...(work.minutes ? { budget: work.minutes } : {}) });
       // 중지 pressed while it was starting.
       if (turn.stopping) void post("/api/work-agent/stop", { id }).catch(() => {});
     } catch (error) {
@@ -2010,6 +2071,8 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   async function select(id) {
     if (submitting || current?.id === id) return;
     const marker = ++sequence;
+    // Its folder at once, not the last session's while it is read.
+    folderFor(id);
     // A session read before opens at once from what was read; the session is read again quietly and shown again
     // only if it changed meanwhile (another window, a run that finished).
     const cached = sessionCache.get(id);
@@ -2037,7 +2100,8 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     sizePrompt();
     msg(status, "");
     drawSessions(); drawTranscript(true); drawControls(); pollSession();
-    void fileChanges.setSession(id);
+    folderFor(id);
+    void loadFolder(id);
     void loadWorkRuns(id);
     prompt.focus({ preventScroll: true });
   }
@@ -2055,7 +2119,8 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     sizePrompt();
     msg(status, "");
     drawSessions(); drawTranscript(true); drawControls();
-    void fileChanges.setSession(null);
+    folderFor(null);
+    void loadFolder(null);
   }
   async function saveSession(changes) {
     if (!current) return;
@@ -2098,8 +2163,12 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     event.preventDefault();
     void commitTitle();
   });
-  async function createSession(name, marker) {
-    const created = await call("create-session", { title: name, target: scope,
+  // routing: the rules' 업무·직원·프로젝트 for the first request. A session made on a page where nothing was picked takes
+  // the one of that page's kind the rules found — or none, never the page's first item by default.
+  async function createSession(name, marker, routing = null) {
+    let target = scope;
+    if (scope && !scopeChosen) { const found = await routing; target = found && found.type === scope.type ? found : null; }
+    const created = await call("create-session", { title: name, target,
       expectedRevision: getSnapshot().revision });
     if (marker !== sequence || disposed) return false;
     current = keepSession(created);
@@ -2109,7 +2178,9 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     drawSessions();
     drawControls();
     void loadSessions({ reset: true });
-    await fileChanges.setSession(created.id,true);
+    // The new session takes the folder shown for it (the one chosen last) at once.
+    if (sessionFolder) { sessionFolders = { ...sessionFolders, [created.id]: sessionFolder }; keepFolders(); }
+    await loadFolder(created.id,true);
     return marker === sequence && !disposed;
   }
   function chooseTarget(target){
@@ -2437,6 +2508,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   composeBox.append(completionPanel, queueView, attachmentsLabel, prompt, actions);
   composer.append(goalTray, composeBox, status);
   const history = createPromptHistory(window.localStorage);
+  prompt.addEventListener("input", () => judgeAhead());
   prompt.addEventListener("input", event => {
     history.edited();
     updatePrompt();
@@ -2619,8 +2691,10 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       prompt.focus();
     },
     // locked: the page's own target (프로젝트·직원·업무), shown without a button to take it off.
-    attach(container, selected = null, {locked = false} = {}) {
+    // chosen: the page's 업무·직원·프로젝트 was picked by the user (else it is the page's first, a default).
+    attach(container, selected = null, {locked = false, chosen = true} = {}) {
       scopeLocked = locked && Boolean(selected);
+      scopeChosen = Boolean(selected) && chosen;
       const changed = scopeKey(scope) !== scopeKey(selected);
       const refresh = !attached || changed;
       const moved = panel.parentNode !== container;

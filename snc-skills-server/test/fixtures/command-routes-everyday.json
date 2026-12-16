@@ -1,0 +1,1317 @@
+{
+ "about": "Everyday instructions as people type them in the command prompt (short, English mixed in, no spaces, casual or polite), with the 업무·직원·프로젝트 each belongs to, or null. Added 2026-12-16 after 'test' requests went to a wrong 업무; checked with routeDecision's target (what the app uses, rules only).",
+ "cases": [
+  [
+   "test",
+   "business:snc-testing"
+  ],
+  [
+   "tests",
+   "business:snc-testing"
+  ],
+  [
+   "테스트",
+   "business:snc-testing"
+  ],
+  [
+   "테스트좀",
+   "business:snc-testing"
+  ],
+  [
+   "테스트 ㄱㄱ",
+   "business:snc-testing"
+  ],
+  [
+   "테스트 돌려",
+   "business:snc-testing"
+  ],
+  [
+   "테스트 돌려봐",
+   "business:snc-testing"
+  ],
+  [
+   "테스트 실행해줘",
+   "business:snc-testing"
+  ],
+  [
+   "테스트 다 돌려서 실패한 거 알려줘",
+   "business:snc-testing"
+  ],
+  [
+   "npm test 돌려줘",
+   "business:snc-testing"
+  ],
+  [
+   "pytest 실행해서 결과 알려줘",
+   "business:snc-testing"
+  ],
+  [
+   "run the tests",
+   "business:snc-testing"
+  ],
+  [
+   "run unit tests",
+   "business:snc-testing"
+  ],
+  [
+   "write e2e tests for login",
+   "business:snc-testing"
+  ],
+  [
+   "로그인 테스트 짜줘",
+   "business:snc-testing"
+  ],
+  [
+   "회원가입 e2e 테스트 만들어줘",
+   "business:snc-testing"
+  ],
+  [
+   "결제 화면 E2E 돌려서 스크린샷 남겨줘",
+   "business:snc-testing"
+  ],
+  [
+   "테스트 커버리지 올려줘",
+   "business:snc-testing"
+  ],
+  [
+   "커버리지 몇 퍼센트야",
+   "business:snc-testing"
+  ],
+  [
+   "깨지는 테스트 원인 찾아서 고쳐줘",
+   "business:snc-testing"
+  ],
+  [
+   "플래키 테스트 잡아줘",
+   "business:snc-testing"
+  ],
+  [
+   "회귀 테스트 해줘",
+   "business:snc-testing"
+  ],
+  [
+   "리그레션 돌려줘",
+   "business:snc-testing"
+  ],
+  [
+   "스모크 테스트 진행",
+   "business:snc-testing"
+  ],
+  [
+   "QA 체크리스트 만들어줘",
+   "business:snc-testing"
+  ],
+  [
+   "테스트 케이스 뽑아줘",
+   "business:snc-testing"
+  ],
+  [
+   "테스트케이스작성해줘",
+   "business:snc-testing"
+  ],
+  [
+   "단위테스트추가해줘",
+   "business:snc-testing"
+  ],
+  [
+   "jest 테스트 추가",
+   "business:snc-testing"
+  ],
+  [
+   "playwright로 메인 페이지 테스트",
+   "business:snc-testing"
+  ],
+  [
+   "부하 테스트 해봐",
+   "business:snc-testing"
+  ],
+  [
+   "UAT 시나리오 정리해줘",
+   "business:snc-testing"
+  ],
+  [
+   "수정한 거 테스트로 검증해줘",
+   "business:snc-testing"
+  ],
+  [
+   "공개 테스트 시작",
+   "business:snc-testing"
+  ],
+  [
+   "보는 사람 브라우저에서 로그인 테스트 보여줘",
+   "business:snc-testing"
+  ],
+  [
+   "테스트 해주세요",
+   "business:snc-testing"
+  ],
+  [
+   "테스트 부탁드립니다",
+   "business:snc-testing"
+  ],
+  [
+   "이거 테스트 좀 해줄래?",
+   "business:snc-testing"
+  ],
+  [
+   "테스트 코드 작성 부탁해요",
+   "business:snc-testing"
+  ],
+  [
+   "접근성 검사 해줘",
+   "business:snc-testing"
+  ],
+  [
+   "로그인 기능 만들어줘",
+   "business:snc-development"
+  ],
+  [
+   "회원가입 페이지 개발해줘",
+   "business:snc-development"
+  ],
+  [
+   "게시판 만들어줘",
+   "business:snc-development"
+  ],
+  [
+   "API 하나 추가해줘",
+   "business:snc-development"
+  ],
+  [
+   "주문 조회 API 구현",
+   "business:snc-development"
+  ],
+  [
+   "엑셀 다운로드 버튼 추가해줘",
+   "business:snc-development"
+  ],
+  [
+   "다크 모드 추가해줘",
+   "business:snc-development"
+  ],
+  [
+   "새 화면 만들어줘",
+   "business:snc-development"
+  ],
+  [
+   "react로 대시보드 화면 만들어줘",
+   "business:snc-development"
+  ],
+  [
+   "spring boot 프로젝트 뼈대 만들어줘",
+   "business:snc-development"
+  ],
+  [
+   "build a login page",
+   "business:snc-development"
+  ],
+  [
+   "implement the payment api",
+   "business:snc-development"
+  ],
+  [
+   "add a settings screen",
+   "business:snc-development"
+  ],
+  [
+   "알림 기능 추가",
+   "business:snc-development"
+  ],
+  [
+   "카카오 로그인 연동해줘",
+   "business:snc-development"
+  ],
+  [
+   "DB 테이블 하나 추가해줘",
+   "business:snc-development"
+  ],
+  [
+   "컬럼 추가하고 마이그레이션 만들어줘",
+   "business:snc-development"
+  ],
+  [
+   "파일 업로드 기능 구현해줘",
+   "business:snc-development"
+  ],
+  [
+   "검색 기능 넣어줘",
+   "business:snc-development"
+  ],
+  [
+   "모달 팝업 만들어줘",
+   "business:snc-development"
+  ],
+  [
+   "웹훅 연동 개발해줘",
+   "business:snc-development"
+  ],
+  [
+   "기능개발해줘",
+   "business:snc-development"
+  ],
+  [
+   "새 기능 하나 만들어 주세요",
+   "business:snc-development"
+  ],
+  [
+   "관리자 페이지 만들어줄래?",
+   "business:snc-development"
+  ],
+  [
+   "푸시 알림 보내는 기능 구현",
+   "business:snc-development"
+  ],
+  [
+   "코드 리뷰 해줘",
+   "business:snc-code"
+  ],
+  [
+   "이 코드 리뷰 부탁해요",
+   "business:snc-code"
+  ],
+  [
+   "리팩토링 해줘",
+   "business:snc-code"
+  ],
+  [
+   "리팩터링좀",
+   "business:snc-code"
+  ],
+  [
+   "버그 고쳐줘",
+   "business:snc-code"
+  ],
+  [
+   "버그 수정",
+   "business:snc-code"
+  ],
+  [
+   "fix the bug",
+   "business:snc-code"
+  ],
+  [
+   "refactor this module",
+   "business:snc-code"
+  ],
+  [
+   "review my code",
+   "business:snc-code"
+  ],
+  [
+   "debug this error",
+   "business:snc-code"
+  ],
+  [
+   "에러 원인 찾아서 고쳐줘",
+   "business:snc-code"
+  ],
+  [
+   "NullPointerException 나는데 고쳐줘",
+   "business:snc-code"
+  ],
+  [
+   "스택트레이스 보고 원인 알려줘",
+   "business:snc-code"
+  ],
+  [
+   "이 함수 뭐하는지 설명해줘",
+   "business:snc-code"
+  ],
+  [
+   "코드 구조 설명해줘",
+   "business:snc-code"
+  ],
+  [
+   "중복 코드 정리해줘",
+   "business:snc-code"
+  ],
+  [
+   "린트 에러 고쳐줘",
+   "business:snc-code"
+  ],
+  [
+   "eslint 경고 정리",
+   "business:snc-code"
+  ],
+  [
+   "의존성 업데이트 해줘",
+   "business:snc-code"
+  ],
+  [
+   "dependabot PR 정리해줘",
+   "business:snc-code"
+  ],
+  [
+   "머지 충돌 해결해줘",
+   "business:snc-code"
+  ],
+  [
+   "메모리 누수 찾아줘",
+   "business:snc-code"
+  ],
+  [
+   "느린 쿼리 개선해줘",
+   "business:snc-code"
+  ],
+  [
+   "N+1 쿼리 고쳐줘",
+   "business:snc-code"
+  ],
+  [
+   "util.js 함수 이름 정리해줘",
+   "business:snc-code"
+  ],
+  [
+   "src/cart.js 계산이 잘못 나와 고쳐줘",
+   "business:snc-code"
+  ],
+  [
+   "코드리뷰좀해줘",
+   "business:snc-code"
+  ],
+  [
+   "PR 리뷰 부탁드립니다",
+   "business:snc-code"
+  ],
+  [
+   "취약점 패치해줘",
+   "business:snc-code"
+  ],
+  [
+   "파이썬 3.12로 버전 업 해줘",
+   "business:snc-code"
+  ],
+  [
+   "매출 분석해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "지난달 매출 추이 분석",
+   "business:snc-analysis"
+  ],
+  [
+   "이탈률 분석해서 원인 알려줘",
+   "business:snc-analysis"
+  ],
+  [
+   "전환율 떨어진 이유 분석해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "설문 결과 분석해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "코호트 분석 해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "A/B 테스트 결과 분석",
+   "business:snc-analysis"
+  ],
+  [
+   "ab테스트 결과 해석해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "회귀 분석 돌려줘",
+   "business:snc-analysis"
+  ],
+  [
+   "KPI 정리해서 인사이트 뽑아줘",
+   "business:snc-analysis"
+  ],
+  [
+   "고객 세그먼트별 구매 패턴 분석",
+   "business:snc-analysis"
+  ],
+  [
+   "analyze the sales data",
+   "business:snc-analysis"
+  ],
+  [
+   "churn analysis please",
+   "business:snc-analysis"
+  ],
+  [
+   "sales.csv 분석해서 시사점 정리",
+   "business:snc-analysis"
+  ],
+  [
+   "데이터분석해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "월별 매출 비교해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "DAU MAU 추이 봐줘",
+   "business:snc-analysis"
+  ],
+  [
+   "캠페인 효과 분석해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "상관관계 분석해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "수요 예측해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "서버 모니터링 해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "장애 났어 확인해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "서비스 다운됐어",
+   "business:snc-monitoring"
+  ],
+  [
+   "에러율 급증 원인 찾아줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "응답 속도 느려졌어 확인해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "p99 지연 올라갔는데 봐줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "알람 너무 많이 울려 튜닝해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "그라파나 대시보드 확인해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "인시던트 타임라인 정리해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "포스트모템 작성해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "CPU 사용률 경고 왔어",
+   "business:snc-monitoring"
+  ],
+  [
+   "pod 재시작 반복돼 확인해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "the service is down",
+   "business:snc-monitoring"
+  ],
+  [
+   "check the outage",
+   "business:snc-monitoring"
+  ],
+  [
+   "장애대응해줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "전표 대사 해줘",
+   "business:snc-erp"
+  ],
+  [
+   "SAP 기표 오류 확인",
+   "business:snc-erp"
+  ],
+  [
+   "FB60 처리 오류 봐줘",
+   "business:snc-erp"
+  ],
+  [
+   "MIGO 입고 처리 안 돼",
+   "business:snc-erp"
+  ],
+  [
+   "월말 결산 마감 체크해줘",
+   "business:snc-erp"
+  ],
+  [
+   "구매오더 발주 내역 확인",
+   "business:snc-erp"
+  ],
+  [
+   "재고 수불 안 맞아 대사해줘",
+   "business:snc-erp"
+  ],
+  [
+   "거래처 마스터 정리해줘",
+   "business:snc-erp"
+  ],
+  [
+   "ERP 인터페이스 오류 확인해줘",
+   "business:snc-erp"
+  ],
+  [
+   "세금계산서 매입 대사",
+   "business:snc-erp"
+  ],
+  [
+   "MSDS 정리해줘",
+   "business:snc-esh"
+  ],
+  [
+   "위험성 평가 해줘",
+   "business:snc-esh"
+  ],
+  [
+   "작업 허가서 검토해줘",
+   "business:snc-esh"
+  ],
+  [
+   "아차사고 보고서 작성",
+   "business:snc-esh"
+  ],
+  [
+   "안전교육 자료 만들어줘",
+   "business:snc-esh"
+  ],
+  [
+   "폐수 배출 기록 정리해줘",
+   "business:snc-esh"
+  ],
+  [
+   "보호구 지급 현황 정리",
+   "business:snc-esh"
+  ],
+  [
+   "TBM 일지 작성해줘",
+   "business:snc-esh"
+  ],
+  [
+   "화학물질 누출 사고 보고",
+   "business:snc-esh"
+  ],
+  [
+   "산안법 의무사항 체크해줘",
+   "business:snc-esh"
+  ],
+  [
+   "로그 캐시 지워줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "로그 캐시 정리해줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "캐시 키 만료시켜줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "app.log 캐시 삭제해줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "캐시 비워줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "요구사항 명세 작성해줘",
+   "business:snc-methodology-spec"
+  ],
+  [
+   "수용 조건 정리해줘",
+   "business:snc-methodology-spec"
+  ],
+  [
+   "설계안 대안 비교해줘",
+   "business:snc-methodology-design"
+  ],
+  [
+   "테스트 하네스 준비해줘",
+   "business:snc-methodology-build"
+  ],
+  [
+   "독립 리뷰 진행해줘",
+   "business:snc-methodology-review"
+  ],
+  [
+   "증적 정리해서 승인 받을 준비",
+   "business:snc-methodology-proof"
+  ],
+  [
+   "회고 진행하자",
+   "business:snc-methodology-retro"
+  ],
+  [
+   "스프린트 회고 정리해줘",
+   "business:snc-methodology-retro"
+  ],
+  [
+   "SNC 방법론으로 처음부터 끝까지 진행해줘",
+   "business:snc-methodology"
+  ],
+  [
+   "도윤아 로그인 화면 만들어줘",
+   "employee:snc-staff-development"
+  ],
+  [
+   "민서야 테스트 좀 돌려줘",
+   "employee:snc-staff-testing"
+  ],
+  [
+   "민서님 회귀 테스트 부탁드려요",
+   "employee:snc-staff-testing"
+  ],
+  [
+   "하은 씨 매출 분석 부탁해요",
+   "employee:snc-staff-analysis"
+  ],
+  [
+   "가온아 장애 확인해줘",
+   "employee:snc-staff-monitoring"
+  ],
+  [
+   "유진님 전표 대사 부탁드립니다",
+   "employee:snc-staff-erp"
+  ],
+  [
+   "하린 씨 위험성 평가 해줄래요",
+   "employee:snc-staff-esh"
+  ],
+  [
+   "시우한테 코드 리뷰 맡겨",
+   "employee:snc-staff-evidence"
+  ],
+  [
+   "ERP 연계 변경·대사 프로젝트로 진행해줘",
+   "project:snc-project-erp"
+  ],
+  [
+   "제품 개발·독립 검증 프로젝트 시작해줘",
+   "project:snc-project-product"
+  ],
+  [
+   "서비스 모니터링·장애 개선 프로젝트로 해줘",
+   "project:snc-project-monitoring"
+  ],
+  [
+   "안녕",
+   null
+  ],
+  [
+   "안녕하세요",
+   null
+  ],
+  [
+   "hi",
+   null
+  ],
+  [
+   "hello",
+   null
+  ],
+  [
+   "고마워",
+   null
+  ],
+  [
+   "감사합니다",
+   null
+  ],
+  [
+   "ㅎㅇ",
+   null
+  ],
+  [
+   "뭐해?",
+   null
+  ],
+  [
+   "오늘 날씨 어때?",
+   null
+  ],
+  [
+   "점심 뭐 먹지",
+   null
+  ],
+  [
+   "회식 장소 추천해줘",
+   null
+  ],
+  [
+   "너는 누구야?",
+   null
+  ],
+  [
+   "한 줄로 답해줘",
+   null
+  ],
+  [
+   "간단히 자기소개 해줘",
+   null
+  ],
+  [
+   "오늘 무슨 요일이야?",
+   null
+  ],
+  [
+   "ㅋㅋㅋ",
+   null
+  ],
+  [
+   "ok",
+   null
+  ],
+  [
+   "좋아",
+   null
+  ],
+  [
+   "계속해",
+   null
+  ],
+  [
+   "다시 해줘",
+   null
+  ],
+  [
+   "이거 좀 봐줘",
+   null
+  ],
+  [
+   "README 정리해줘",
+   null
+  ],
+  [
+   "이 폴더에 뭐 있어?",
+   null
+  ],
+  [
+   "파일 목록 보여줘",
+   null
+  ],
+  [
+   "hello.txt 만들어줘",
+   null
+  ],
+  [
+   "메일 초안 써줘",
+   null
+  ],
+  [
+   "회의록 정리해줘",
+   null
+  ],
+  [
+   "번역해줘",
+   null
+  ],
+  [
+   "영어로 바꿔줘",
+   null
+  ],
+  [
+   "요약해줘",
+   null
+  ],
+  [
+   "TTL이 뭐야?",
+   null
+  ],
+  [
+   "MSDS가 무슨 뜻이에요?",
+   null
+  ],
+  [
+   "REST API가 뭐예요?",
+   null
+  ],
+  [
+   "테스트랑 검증 차이가 뭐예요?",
+   null
+  ],
+  [
+   "테스트 말고 구현만 해줘",
+   "business:snc-development"
+  ],
+  [
+   "구현은 됐고 테스트 해줘",
+   "business:snc-testing"
+  ],
+  [
+   "리뷰 말고 버그만 고쳐줘",
+   "business:snc-code"
+  ],
+  [
+   "분석은 나중에 하고 테스트부터 돌려줘",
+   "business:snc-testing"
+  ],
+  [
+   "테스트는 필요 없어 기능만 만들어",
+   "business:snc-development"
+  ],
+  [
+   "코드 리뷰는 패스하고 테스트 해줘",
+   "business:snc-testing"
+  ],
+  [
+   "로그인 구현하고 테스트도 같이 해줘",
+   null
+  ],
+  [
+   "버그 고치고 나서 매출 분석도 같이 해줘",
+   null
+  ],
+  [
+   "리펙토링 해줘",
+   "business:snc-code"
+  ],
+  [
+   "리펙토링좀 부탁",
+   "business:snc-code"
+  ],
+  [
+   "디버깅좀",
+   "business:snc-code"
+  ],
+  [
+   "코드 리뷰좀요",
+   "business:snc-code"
+  ],
+  [
+   "테스트 코드좀 짜줘",
+   "business:snc-testing"
+  ],
+  [
+   "테스트코드 짜줘",
+   "business:snc-testing"
+  ],
+  [
+   "can you write unit tests for the cart",
+   "business:snc-testing"
+  ],
+  [
+   "please fix the login bug",
+   "business:snc-code"
+  ],
+  [
+   "create an endpoint for orders",
+   "business:snc-development"
+  ],
+  [
+   "investigate the latency spike",
+   "business:snc-monitoring"
+  ],
+  [
+   "analyze churn by cohort",
+   "business:snc-analysis"
+  ],
+  [
+   "post the journal entry in SAP",
+   "business:snc-erp"
+  ],
+  [
+   "review this pull request",
+   "business:snc-code"
+  ],
+  [
+   "add e2e tests",
+   "business:snc-testing"
+  ],
+  [
+   "refactor the payment service",
+   "business:snc-code"
+  ],
+  [
+   "write a test plan",
+   "business:snc-testing"
+  ],
+  [
+   "make a signup form",
+   "business:snc-development"
+  ],
+  [
+   "find the memory leak",
+   "business:snc-code"
+  ],
+  [
+   "the api is slow in production",
+   "business:snc-monitoring"
+  ],
+  [
+   "src/api/order.ts에 주문 취소 API 추가해줘",
+   "business:snc-development"
+  ],
+  [
+   "test/cart.test.js 고쳐줘",
+   "business:snc-testing"
+  ],
+  [
+   "package.json 의존성 정리해줘",
+   "business:snc-code"
+  ],
+  [
+   "utils/date.js 리팩터링",
+   "business:snc-code"
+  ],
+  [
+   "운영 서버 로그에서 500 에러 급증한 원인 찾아줘",
+   "business:snc-monitoring"
+  ],
+  [
+   "prod에서 응답 지연 생겼어",
+   "business:snc-monitoring"
+  ],
+  [
+   "grafana 알람 확인",
+   "business:snc-monitoring"
+  ],
+  [
+   "테스트 돌려줘 🙏",
+   "business:snc-testing"
+  ],
+  [
+   "버그 고쳐줘!!",
+   "business:snc-code"
+  ],
+  [
+   "매출 분석 부탁~",
+   "business:snc-analysis"
+  ],
+  [
+   "기능 하나만 만들어줘요 ㅎㅎ",
+   "business:snc-development"
+  ],
+  [
+   "혹시 시간 되시면 결제 모듈 단위 테스트 좀 추가해 주실 수 있을까요?",
+   "business:snc-testing"
+  ],
+  [
+   "번거로우시겠지만 회원가입 화면 개발 부탁드려도 될까요?",
+   "business:snc-development"
+  ],
+  [
+   "바쁘시겠지만 이번 주 매출 데이터 분석해서 공유해주시면 감사하겠습니다",
+   "business:snc-analysis"
+  ],
+  [
+   "시간 날 때 이 코드 리뷰 좀 봐주세요",
+   "business:snc-code"
+  ],
+  [
+   "로그인 E2E 통과하게 만들기",
+   "business:snc-testing"
+  ],
+  [
+   "모든 테스트가 통과하게 해줘",
+   "business:snc-testing"
+  ],
+  [
+   "테스트 전부 초록불 되게 해줘",
+   "business:snc-testing"
+  ],
+  [
+   "장바구니 기능 만들어줘",
+   "business:snc-development"
+  ],
+  [
+   "게시판 CRUD 구현",
+   "business:snc-development"
+  ],
+  [
+   "관리자 페이지 개발",
+   "business:snc-development"
+  ],
+  [
+   "회원 관리 화면 추가",
+   "business:snc-development"
+  ],
+  [
+   "검색 기능 추가해줘",
+   "business:snc-development"
+  ],
+  [
+   "검색 기능 테스트 해줘",
+   "business:snc-testing"
+  ],
+  [
+   "게시판 테스트 케이스 만들어줘",
+   "business:snc-testing"
+  ],
+  [
+   "관리자 페이지 E2E 테스트",
+   "business:snc-testing"
+  ],
+  [
+   "결제 API 성능 테스트",
+   "business:snc-testing"
+  ],
+  [
+   "부하 걸어서 테스트 해봐",
+   "business:snc-testing"
+  ],
+  [
+   "회귀 테스트 다시 돌려",
+   "business:snc-testing"
+  ],
+  [
+   "재테스트 해줘",
+   "business:snc-testing"
+  ],
+  [
+   "이 함수 왜 이렇게 느려?",
+   "business:snc-code"
+  ],
+  [
+   "이 코드 어떻게 동작해?",
+   "business:snc-code"
+  ],
+  [
+   "이 클래스 구조 설명해줘",
+   "business:snc-code"
+  ],
+  [
+   "이 에러 왜 나?",
+   "business:snc-code"
+  ],
+  [
+   "NPE 나요",
+   "business:snc-code"
+  ],
+  [
+   "TypeError 고쳐줘",
+   "business:snc-code"
+  ],
+  [
+   "예외 처리 정리해줘",
+   "business:snc-code"
+  ],
+  [
+   "로직 정리해줘",
+   "business:snc-code"
+  ],
+  [
+   "에러율 올라감",
+   "business:snc-monitoring"
+  ],
+  [
+   "서버 죽었어",
+   "business:snc-monitoring"
+  ],
+  [
+   "사이트 접속 안 돼 장애야",
+   "business:snc-monitoring"
+  ],
+  [
+   "알림 너무 많아",
+   "business:snc-monitoring"
+  ],
+  [
+   "모니터링 대시보드 정리",
+   "business:snc-monitoring"
+  ],
+  [
+   "DAU 떨어진 이유 분석",
+   "business:snc-analysis"
+  ],
+  [
+   "재구매율 분석",
+   "business:snc-analysis"
+  ],
+  [
+   "설문 응답 통계 내줘",
+   "business:snc-analysis"
+  ],
+  [
+   "지역별 매출 비교",
+   "business:snc-analysis"
+  ],
+  [
+   "광고 ROI 분석해줘",
+   "business:snc-analysis"
+  ],
+  [
+   "전표 기표 해줘",
+   "business:snc-erp"
+  ],
+  [
+   "입고 처리 확인",
+   "business:snc-erp"
+  ],
+  [
+   "MIRO 송장 처리 오류",
+   "business:snc-erp"
+  ],
+  [
+   "ME21N 구매오더 생성 안 됨",
+   "business:snc-erp"
+  ],
+  [
+   "VA01 수주 입력 오류",
+   "business:snc-erp"
+  ],
+  [
+   "결산 마감 대사",
+   "business:snc-erp"
+  ],
+  [
+   "위험성평가 해줘",
+   "business:snc-esh"
+  ],
+  [
+   "작업허가서 검토",
+   "business:snc-esh"
+  ],
+  [
+   "안전 점검표 만들어줘",
+   "business:snc-esh"
+  ],
+  [
+   "사고 보고서 써줘",
+   "business:snc-esh"
+  ],
+  [
+   "보호구 착용 점검",
+   "business:snc-esh"
+  ],
+  [
+   "로그캐시 삭제",
+   "business:snc-log-cache"
+  ],
+  [
+   "캐시 날려줘",
+   "business:snc-log-cache"
+  ],
+  [
+   "캐시 초기화",
+   "business:snc-log-cache"
+  ],
+  [
+   "민서야 E2E 돌려줘",
+   "employee:snc-staff-testing"
+  ],
+  [
+   "도윤님 게시판 개발 부탁드려요",
+   "employee:snc-staff-development"
+  ],
+  [
+   "가온 씨 서버 상태 봐주세요",
+   "employee:snc-staff-monitoring"
+  ],
+  [
+   "하은아 이탈 분석 좀",
+   "employee:snc-staff-analysis"
+  ],
+  [
+   "유진아 전표 확인해줘",
+   "employee:snc-staff-erp"
+  ],
+  [
+   "하린님 MSDS 검토 부탁",
+   "employee:snc-staff-esh"
+  ],
+  [
+   "도윤이 만든 코드 리뷰해줘",
+   "business:snc-code"
+  ],
+  [
+   "민서가 짠 테스트 고쳐줘",
+   "business:snc-testing"
+  ],
+  [
+   "하은이 분석한 결과 검토",
+   "business:snc-analysis"
+  ],
+  [
+   "에러 났어",
+   null
+  ],
+  [
+   "이거 왜 이래",
+   null
+  ],
+  [
+   "이상해",
+   null
+  ],
+  [
+   "확인해줘",
+   null
+  ],
+  [
+   "봐줘",
+   null
+  ],
+  [
+   "해줘",
+   null
+  ],
+  [
+   "고마워요 덕분에 해결됐어",
+   null
+  ],
+  [
+   "수고했어",
+   null
+  ],
+  [
+   "내일 회의 몇 시야?",
+   null
+  ],
+  [
+   "커피 마실래?",
+   null
+  ],
+  [
+   "오늘 저녁 메뉴 추천",
+   null
+  ],
+  [
+   "이메일 답장 써줘",
+   null
+  ],
+  [
+   "보고서 문장 다듬어줘",
+   null
+  ],
+  [
+   "이 문서 요약해줘",
+   null
+  ],
+  [
+   "표로 정리해줘",
+   null
+  ],
+  [
+   "한국어로 번역",
+   null
+  ],
+  [
+   "배열이 뭐야?",
+   null
+  ],
+  [
+   "API가 뭐야?",
+   null
+  ],
+  [
+   "SLO가 뭐야?",
+   null
+  ],
+  [
+   "ERP가 무슨 뜻이야?",
+   null
+  ],
+  [
+   "테스트가 뭐예요?",
+   null
+  ]
+ ]
+}

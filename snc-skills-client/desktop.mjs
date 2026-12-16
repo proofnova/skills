@@ -11,6 +11,7 @@ import {createAgentBrowser} from './agent-browser.mjs';
 import {directLoopback,writeEndpoint} from './browser-endpoint.mjs';
 import {createWorkAgent} from './work-agent.mjs';
 import {createLessons} from './lessons.mjs';
+import {plainError} from './plain-error.mjs';
 import {createProjectMaps} from './project-maps.mjs';
 import {createClientRecords} from './client-records.mjs';
 import {createModelProvider} from './model-provider.mjs';
@@ -323,7 +324,7 @@ async function serve(request){
           if(action==='add')return json(await lessons().add({text:input.text,scope:input.scope,folder:input.folder,by:'user'}));
           if(action==='update')return json(await lessons().update({id:input.id,text:input.text}));
           return json(await lessons().remove({id:input.id}));
-        }catch(error){return json({error:error.message},409);}
+        }catch(error){return json({error:plainError(error.message)},409);}
       }
       if(route.startsWith('/api/local-model/')){
         const action=route.slice('/api/local-model/'.length);
@@ -428,6 +429,8 @@ async function serve(request){
       }
       return new Response(response.body,{status:response.status,headers:{...headers,'Content-Type':'application/json; charset=utf-8'}});
     }catch(error){
+      // System errors (ENOENT, EACCES …) in a message are said plainly, never as "spawn git ENOENT".
+      if(typeof error?.message==='string')try{error.message=plainError(error.message);}catch{}
       if(error.integration)return json({error:error.message},error.status);
       if(route.startsWith('/api/local-model/')&&error.status!==401)
         return json({error:error.status?error.message:'이 PC의 AI API 설정을 읽거나 저장할 수 없습니다.',
