@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Runs the app's own Codex for this PC from its place in the app folder (codex/linux-x64/bin/codex), e.g.
-#   bash codex.sh login        sign in (the app then runs Codex with that account and its settings)
 #   bash codex.sh --version
 # Installs it there first when it is missing or another version (from the offline bundle, else npm).
 set -euo pipefail

@@ -1,6 +1,5 @@
 @echo off
 rem Runs the app's own Codex for this PC from its place in the app folder (codex\win32-x64\bin\codex.exe), e.g.
-rem   codex.cmd login        sign in (the app then runs Codex with that account and its settings)
 rem   codex.cmd --version
 rem Installs it there first when it is missing or another version (from the offline bundle, else npm).
 setlocal

@@ -5,6 +5,7 @@ import {createBrowserView} from './browser-view.mjs';
 import {codeBlocks,fileProposals,isRemoval,mentionedPaths,nameFromLine,relativeInstruction,relativePath,writtenPaths} from './file-proposals.mjs';
 import {targetBrief,workRequest} from './work-command.mjs';
 import {loading} from './loading.mjs';
+import {isEvent,toast} from './toast.mjs';
 import {createPromptHistory,historyKey} from './prompt-history.mjs';
 
 const labels = { project: "프로젝트", employee: "직원", business: "업무" };
@@ -142,7 +143,11 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     element.addEventListener("click", handler);
     return element;
   };
-  const msg = (element, value) => { element.textContent = value ?? ""; };
+  // The prompt's status line: what just happened (queued, delivered, an error) pops up at the top as well.
+  const msg = (element, value) => {
+    element.textContent = value ?? "";
+    if (element.classList?.contains("console-compose-status") && isEvent(value)) toast(value);
+  };
   let disposed = false;
 
   const panel = make("div", "", "console-panel");
@@ -1862,8 +1867,6 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   const runningWork = () => workTurns.find(turn => turn.sessionId === (current?.id ?? null) && turn.work.status === "RUNNING");
   async function runWorkAgent(requested, work, marker, along = {}) {
     if (!work.goal) { msg(status, work.mode === "goal" ? "달성할 목표를 입력하세요. 예: /목표 로그인 E2E 테스트가 모두 통과하게 만들기" : "할 일을 입력하세요."); return; }
-    // Choosing the request's 업무 starts now, at the same time as creating a new session (both ask the SNC server).
-    const routing = work.mode !== "script" && !(current?.target ?? scope) ? call("route", { prompt: work.goal }).catch(() => null) : null;
     if (!current && !(await createSession(requested.trim().replace(/\s+/gu, " ").slice(0, 60), marker))) return;
     if (!sessionFolder) {
       msg(status, "에이전트가 작업할 폴더를 선택하세요.");
@@ -1882,30 +1885,28 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       return;
     }
     msg(status, "");
-    await startWork(sessionId, requested, work, workContext(), {...along, routing});
+    await startWork(sessionId, requested, work, workContext(), along);
   }
   async function startWork(sessionId, requested, work, context, along = {}) {
-    // The request shows in the conversation at once; routing it to its 업무 (a model call that can take a while)
-    // and starting the run happen under it.
+    // The request shows in the conversation at once and Codex starts right away. The command prompt does not ask the
+    // SNC server which 업무 a request belongs to (that waited on a model call): the skills attached to it say what
+    // work it is, and the 업무·직원·프로젝트 pages send with the target chosen there (in workContext).
     const turn = { sessionId, request: requested, attachments: [...(along.attachments ?? []), ...(along.images ?? [])].map(item => item.name), status: "RUNNING", monitoring: true, started: Date.now(), seenRunning: true,
       work: { id: null, mode: work.mode, goal: work.goal, status: "RUNNING", phase: "READING", steps: [], plan: [], changes: [], started: Date.now() } };
     workTurns.push(turn);
     if (current?.id === sessionId) { drawTranscript(true); drawControls(); }
     try {
-      // Without a chosen 업무·직원·프로젝트, the work gets the one its request belongs to (the server's router), with its
-      // stages and completion criteria.
-      const chosen = (current?.id === sessionId ? current?.target : null) ?? (current?.id === sessionId ? scope : null);
-      const routed = work.mode !== "script" && !chosen ? await (along.routing ?? call("route", { prompt: work.goal })).then(value => value?.target ? { ...value.target, ...(value.routedBy === "MODEL" ? { by: "MODEL" } : {}) } : null).catch(() => null) : null;
-      if (routed) context = [targetBrief(getSnapshot(), routed), context].filter(Boolean).join("\n\n");
       const level = (work.mode === "task" || work.mode === "estimate") && Number.isInteger(work.level) ? work.level : undefined;
       // A goal and feature-sized work (level 21 up) start with an estimate of their time; a time budget always does.
       const estimate = work.mode === "goal" || (work.mode === "task" && (level ?? 23) > 20);
-      const { id } = await post("/api/work-agent/start", { sessionId, goal: work.goal, mode: work.mode, context, ...(level ? { level } : {}), ...(routed ? { route: routed } : {}),
+      // The reasoning level chosen in the prompt (기본: the AI API connection's).
+      const effort = chosenEffort();
+      const { id } = await post("/api/work-agent/start", { sessionId, goal: work.goal, mode: work.mode, context, ...(level ? { level } : {}), ...(effort ? { effort } : {}),
         ...(work.minutes ? { minutes: work.minutes } : {}), ...(estimate ? { estimate: true } : {}),
         ...(work.script ? { script: work.script, language: work.language } : {}),
         ...(along.attachments?.length ? { attachments: along.attachments } : {}), ...(along.images?.length ? { images: along.images } : {}),
         ...(along.skills?.length ? { skills: along.skills } : {}) });
-      Object.assign(turn.work, { id, ...(level ? { level } : {}), ...(routed ? { route: routed } : {}), ...(work.minutes ? { budget: work.minutes } : {}) });
+      Object.assign(turn.work, { id, ...(level ? { level } : {}), ...(effort ? { effort } : {}), ...(work.minutes ? { budget: work.minutes } : {}) });
       // 중지 pressed while it was starting.
       if (turn.stopping) void post("/api/work-agent/stop", { id }).catch(() => {});
     } catch (error) {
@@ -2328,7 +2329,21 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
         error => msg(status, "모델을 바꾸지 못했습니다: " + error.message))
       .finally(done);
   });
-  actions.append(addContext, folderButton, fileInput, imageInput, modelPicker, send, cancel);
+  // The reasoning level for the next requests (kept on this PC): 기본 is the AI API connection's setting.
+  const effortKey = "snc.console.effort";
+  const effortPicker = make("select", "", "console-model-picker console-effort-picker");
+  effortPicker.setAttribute("aria-label", "추론 수준");
+  effortPicker.title = "추론 수준 (낮을수록 빨리 답하고, 높을수록 오래 생각합니다)";
+  effortPicker.replaceChildren(...[["", "추론 기본"], ["low", "추론 낮음"], ["medium", "추론 보통"], ["high", "추론 높음"]]
+    .map(([value, label]) => Object.assign(make("option", label), { value })));
+  try { effortPicker.value = window.localStorage.getItem(effortKey) ?? ""; } catch { effortPicker.value = ""; }
+  if (effortPicker.selectedIndex < 0) effortPicker.value = "";
+  function chosenEffort() { return effortPicker.value || undefined; }
+  effortPicker.addEventListener("change", () => {
+    try { window.localStorage.setItem(effortKey, effortPicker.value); } catch {}
+    msg(status, "다음 메시지부터 " + effortPicker.selectedOptions[0].textContent + "으로 보냅니다.");
+  });
+  actions.append(addContext, folderButton, fileInput, imageInput, modelPicker, effortPicker, send, cancel);
   async function chooseFolder() {
     if (submitting) return;
     await fileChanges.choose();

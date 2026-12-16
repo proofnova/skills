@@ -372,6 +372,8 @@
 /* The picker takes the free space on its left, so it stays put whether the button after it is 보내기 or ■ 중지
    (the hidden one sits between them). */
 .console-model-picker:not([hidden]) ~ .console-send { margin-inline-start: 4px; }
+/* The reasoning level sits right after the model (which then takes the free space). */
+.console-model-picker:not([hidden]) ~ .console-effort-picker { margin-inline-start: 0; }
 .console-folder-control {
   display: flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; width: auto;
   padding: 0 8px; border: 1px solid transparent; background: #15263e;
@@ -876,3 +878,28 @@ main:has(> .console-full) > .console-analysis-guidance { margin: 0 0 8px; font-s
 .console-review-mode[aria-pressed="true"] { border-color: #80b1ef; box-shadow: inset 0 0 0 1px #80b1ef; }
 /* The site link in the PR/MR panel takes only its own width. */
 .console-review > .console-change-button { justify-self: start; }
+
+/* 알림 팝업 (toast.mjs): what just happened, at the top of the window above everything, newest first. */
+.app-toasts {
+  position: fixed; inset: 14px 0 auto 0; margin: 0 auto; z-index: 2000; width: min(560px, calc(100vw - 32px));
+  display: grid; gap: 8px; padding: 0; border: 0; background: transparent; overflow: visible; pointer-events: none; color: inherit;
+}
+.app-toasts:popover-open { inset: 14px 0 auto 0; height: auto; max-height: none; }
+.app-toast {
+  pointer-events: auto; display: flex; align-items: flex-start; gap: 10px; padding: 11px 10px 11px 14px;
+  border-radius: 12px; border: 1px solid color-mix(in srgb, var(--toast) 45%, var(--line));
+  border-inline-start: 4px solid var(--toast); background: var(--panel); color: var(--white);
+  box-shadow: 0 10px 34px #0000004d; animation: app-toast-in .18s ease-out both; --toast: var(--blue);
+}
+.app-toast[data-kind="success"] { --toast: #2ea043; }
+.app-toast[data-kind="error"] { --toast: #e5484d; }
+.app-toast-body { flex: 1; min-width: 0; }
+.app-toast-body strong { display: block; font-size: .86rem; font-weight: 650; line-height: 1.5; overflow-wrap: anywhere; }
+.app-toast-detail {
+  margin: 6px 0 0; max-height: 132px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+  font-size: .74rem; line-height: 1.5; color: var(--muted);
+}
+.app-toast-close { flex: none; width: 26px; height: 26px; border-radius: 7px; background: transparent; color: var(--muted); font-size: 1.05rem; line-height: 1; }
+.app-toast-close:hover, .app-toast-close:focus-visible { background: color-mix(in srgb, currentColor 12%, transparent); color: var(--white); }
+@keyframes app-toast-in { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .app-toast { animation: none; } }

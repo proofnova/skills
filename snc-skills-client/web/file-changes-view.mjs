@@ -1,3 +1,4 @@
+import {announce,toast} from './toast.mjs';
 const lines = value => value ? value.replace(/\r\n/g,'\n').replace(/\n$/u,'').split('\n') : [];
 
 function sparseChanges(old,next) {
@@ -533,9 +534,9 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
       try {
         const result = await call('discard',{id:session,name,version:stamp});
         await update();
-        status.textContent = result.message;
+        announce(status,result.message);
       } catch (error) {
-        status.textContent = error.message;
+        announce(status,error.message);
         if (box.isConnected) { confirm.disabled = cancel.disabled = false; box.replaceChildren(start); }
       }
     }));
@@ -556,7 +557,7 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
       filter = {query:term,mode:scope,files:new Set(result.files),skipped:result.skipped};
       display(keepOpen);
     } catch (error) {
-      if (marker === searchSequence && stamp === version) status.textContent = error.message;
+      if (marker === searchSequence && stamp === version) announce(status,error.message);
     } finally { if (marker === searchSequence) searchButton.disabled = false; }
   }
 
@@ -592,7 +593,7 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
     note.setAttribute('role','status');
     let entries = [];
     try { entries = await call('stashes',{id:session,version}); }
-    catch (error) { stashPanel.replaceChildren(note); note.textContent = error.message; return; }
+    catch (error) { stashPanel.replaceChildren(note); announce(note,error.message); return; }
     // Save: the current changes, new files included unless unticked, under an optional name.
     const save = make('form',null,'console-stash-save');
     const name = make('input');
@@ -831,8 +832,9 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
       message = error.message;
       if (/충돌|Continue|Abort|진행 중/u.test(error.message)) void manager.open();
     } finally { historyBusy = false; }
-    // The result is told in the history panel (drawn again by the refresh).
+    // The result is told in the history panel (drawn again by the refresh) and pops up at the top.
     historyNote = message;
+    toast(message);
     await update();
   }
 
@@ -853,8 +855,8 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
   };
   // Pages of the repository's site open in the system browser.
   async function openLink(url,note) {
-    try { await call('review-open',{id:session,version,url}); note.textContent = '브라우저에서 열었습니다.'; }
-    catch (error) { note.textContent = error.message; }
+    try { await call('review-open',{id:session,version,url}); announce(note,'브라우저에서 열었습니다.'); }
+    catch (error) { announce(note,error.message); }
   }
   async function drawReview(message = '') {
     reviewShown = `${summary?.shown ?? summary?.folder}|${summary?.branch}`;
@@ -863,7 +865,7 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
     let info;
     try { info = await call('reviews',{id:session,version}); }
     catch (error) {
-      note.textContent = error.message;
+      announce(note,error.message);
       reviewPanel.replaceChildren(note);
       return;
     }
@@ -1048,7 +1050,7 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
         await update();
         await drawReview(result.message);
       } catch (error) {
-        note.textContent = error.message;
+        announce(note,error.message);
         for (const control of form.querySelectorAll('button,input,select,textarea')) control.disabled = false;
       } finally { reviewBusy = false; }
     });
@@ -1067,7 +1069,7 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
       event.preventDefault();
       kind.disabled = save.disabled = true;
       try { const result = await call('review-kind',{id:session,version,kind:kind.value}); await update(); await drawReview(result.message); }
-      catch (error) { note.textContent = error.message; kind.disabled = save.disabled = false; }
+      catch (error) { announce(note,error.message); kind.disabled = save.disabled = false; }
     });
     return form;
   }
@@ -1088,8 +1090,8 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
       const result = await call('ignore-add',{id:session,version,text:ignoreInput.value});
       ignoreInput.value = '';
       await update();
-      ignoreNote.textContent = result.message;
-    } catch (error) { ignoreNote.textContent = error.message; }
+      announce(ignoreNote,result.message);
+    } catch (error) { announce(ignoreNote,error.message); }
     finally { ignoreInput.disabled = ignoreSave.disabled = false; ignoreInput.focus(); }
   });
   ignoreToggle.addEventListener('click',()=>{
@@ -1131,7 +1133,7 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
       if (filter && version) await search(keepOpen);
     } catch (error) {
       if (marker !== sequence) return;
-      status.textContent = error.message;
+      announce(status,error.message);
       list.replaceChildren();
       version = undefined;
       branch.hidden = pullNow.hidden = pushNow.hidden = searchForm.hidden = true;
@@ -1162,9 +1164,9 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
         commitMessage.value = '';
         commitForm.hidden = true;
         await update();
-        status.textContent = result.message;
+        announce(status,result.message);
       } catch (error) {
-        status.textContent = error.message;
+        announce(status,error.message);
         if (/작성자/u.test(error.message)) { authorFields.hidden = false; (authorName.value ? authorEmail : authorName).focus(); }
       }
       finally { commitButton.disabled = false; }
@@ -1190,16 +1192,16 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
       const only = info.remotes.includes('origin') ? 'origin' : info.remotes.length === 1 ? info.remotes[0] : null;
       if (!target && action === 'push' && active && only) target = {remoteName:only,name:active.name};
       if (!target) {
-        status.textContent = info.remotes.length ? '연결된 원격 브랜치가 없습니다. 브랜치 관리에서 고르세요.' : '원격 저장소(remote)가 없습니다.';
+        announce(status,info.remotes.length ? '연결된 원격 브랜치가 없습니다. 브랜치 관리에서 고르세요.' : '원격 저장소(remote)가 없습니다.');
         if (info.remotes.length) await manager.open();
         pullNow.disabled = pushNow.disabled = false;
         return;
       }
       const result = await call(action,{id:session,version,...target,expectedBranch:info.branch});
       await update();
-      status.textContent = result.message;
+      announce(status,result.message);
     } catch (error) {
-      if (marker === sequence) { pullNow.disabled = pushNow.disabled = false; status.textContent = error.message; }
+      if (marker === sequence) { pullNow.disabled = pushNow.disabled = false; announce(status,error.message); }
       if (/작성자|충돌|Continue|Abort|진행 중/u.test(error.message)) await manager.open();
     }
   }
@@ -1280,12 +1282,12 @@ function createBranchesDialog({make,call,refresh}) {
       await refresh();
       info = await call('branches',{});
       status.dataset.state = info.integration ? 'waiting' : 'success';
-      status.textContent = message;
+      announce(status,message);
       closeCommits();
       render();
     } catch (error) {
       status.dataset.state = 'error';
-      status.textContent = error.message;
+      announce(status,error.message);
       if (/작성자/u.test(error.message) && input.authorName === undefined) askAuthor(action,input,progress);
     } finally { lock(false); }
   }
@@ -1415,7 +1417,7 @@ function createBranchesDialog({make,call,refresh}) {
       commitsPanel.hidden = false;
       status.textContent = '';
     } catch (error) {
-      status.dataset.state = 'error'; status.textContent = error.message;
+      status.dataset.state = 'error'; announce(status,error.message);
     } finally {
       lock(false);
       if (!commitsPanel.hidden) { commitsPanel.scrollIntoView({block:'nearest'}); commitsPanel.querySelector('select')?.focus(); }
@@ -1546,7 +1548,7 @@ function createBranchesDialog({make,call,refresh}) {
         render();
         status.textContent = '';
       } catch (error) {
-        status.dataset.state = 'error'; status.textContent = error.message;
+        status.dataset.state = 'error'; announce(status,error.message);
       } finally { lock(false); close.focus(); }
     },
   };

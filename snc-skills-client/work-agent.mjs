@@ -14,13 +14,15 @@ import {fileURLToPath} from 'node:url';
 import {createMouseSwarm, swarmReport, swarmTasks} from './mouse-swarm.mjs';
 import {gentle} from './background.mjs';
 import {repairPatch} from './patch-text.mjs';
-import {codexCatalog, codexConfig, codexSignedIn, exploration, findCodex, mcpResponder, overrideCodex, quietCodexNotice, shownCommand, startCodexGateway} from './codex-engine.mjs';
+import {codexCatalog, codexConfig, exploration, findCodex, mcpResponder, overrideCodex, quietCodexNotice, shownCommand, startCodexGateway} from './codex-engine.mjs';
 import {codexPin, codexSetup, installedCodex, preparedCodex} from './codex-install.mjs';
 import {compareLines} from './web/file-changes-view.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 // estimate: how long the work would take, without doing it.
 const modes = ['task', 'goal', 'script', 'estimate'];
+// Reasoning levels the command prompt offers for one request (the levels the app's Codex model catalog declares).
+export const efforts = ['low', 'medium', 'high'];
 // A task runs at its level (1–50): the higher, the more steps and time it may take, the more reviews it gets, and from
 // 31 it is planned from success criteria and reviewed until they are met. A goal runs at 50. Each level's limits lie
 // on smooth curves through these points, so every level is a little roomier than the one below. A level rises while
@@ -784,7 +786,7 @@ export function createWorkAgent({directory, codexData = null, account = () => ''
       `You are "${agent.name}", one agent of a mouse swarm in the SNC work browser (the app shows your tab and your named cursor). You have only your tab's tools: browser_open, browser_read and browser_act. Do the task in your tab alone, step by step: read the page, act, read the result. Never enter passwords, payment or personal data.`,
       'When the task is done (or cannot be done), answer with one JSON object only: {"result":"pass|fail|info","summary":"what you found or did, in Korean","evidence":"a short exact text that is on the page now and shows the result"}.',
     ].join('\n');
-    const answer = await codexAgent(model, {developer, tools: {tools, call}, prompt: task, signal, onPhase});
+    const answer = await codexAgent(model, {developer, tools: {tools, call}, prompt: task, signal, onPhase, effort: run.effort});
     if (answer.error && !answer.final) throw new Error(answer.error);
     return answer.final;
   }
@@ -1085,10 +1087,10 @@ export function createWorkAgent({directory, codexData = null, account = () => ''
     run.status = 'COMPLETED';
   }
 
-  // How Codex runs here: signed in to Codex on this PC (its own account, model, settings and threads) or, otherwise, on
-  // the app's AI API connection through the gateway (Responses API only). mcp is the app's tools as an MCP server.
-  // Throws, saying why, when Codex cannot run.
-  async function codexLaunch(model, {developer, mcp, sandbox = 'workspace-write'}) {
+  // How Codex runs here: always on the app's AI API connection (the internal model) through the gateway, Responses API
+  // only. A Codex login on this PC (its own account, model and settings in ~/.codex) is never used. mcp is the app's
+  // tools as an MCP server; effort the reasoning level for this request. Throws, saying why, when Codex cannot run.
+  async function codexLaunch(model, {developer, mcp, sandbox = 'workspace-write', effort}) {
     const descriptor = model.workEngine ?? {};
     // The app's pinned Codex first (a working SNC_CODEX_BIN still wins); while the first start is still installing it, any
     // Codex on this PC; only with none at all does the run wait for that install.
@@ -1096,45 +1098,33 @@ export function createWorkAgent({directory, codexData = null, account = () => ''
       ?? await findCodex({resources: process.resourcesPath, remember: path.join(directory, 'codex-path.json')}) ?? await preparedCodex();
     if (!binary) throw new Error('Codex 실행 파일을 찾지 못했습니다.' + (codexSetup.error ? ` 앱의 Codex ${codexPin.version} 설치 실패: ${codexSetup.error}` : '') +
       ' 앱을 다시 시작하면 클론의 오프라인 묶음(snc-skills-server/offline)에서 다시 설치합니다.');
-    const own = await codexSignedIn(binary);
-    if (!own && descriptor.wire_api !== 'responses') throw new Error('Codex는 Responses API로만 동작합니다. 설정 › AI API 연동에서 wire_api를 responses로 바꾸거나 이 PC에서 codex login으로 로그인하세요.');
-    if (!own && typeof model.forward !== 'function') throw new Error('이 AI API 연결은 Codex를 지원하지 않습니다.');
-    let launch, gateway;
-    if (own) {
-      // What `codex exec` does for this user (their account, model and settings; the work folder writable, no network),
-      // with the app's tools as an MCP server and the developer instructions. The model is sent nothing else of the app's.
-      gateway = await startCodexGateway({forward: async () => new Response('{}', {status: 404, headers: {'content-type': 'application/json'}}), mcp});
-      launch = {args: ['-s', sandbox,
-        '-c', `mcp_servers.snc.url=${JSON.stringify(gateway.url.replace(/\/v1$/u, '/mcp'))}`, '-c', 'mcp_servers.snc.bearer_token_env_var="SNC_CODEX_TOKEN"',
-        '-c', 'mcp_servers.snc.startup_timeout_sec=20', '-c', 'mcp_servers.snc.tool_timeout_sec=1800',
-        '-c', 'mcp_servers.snc.default_tools_approval_mode="approve"',
-        '-c', `developer_instructions=${JSON.stringify(developer)}`],
-        env: {...(process.env.CODEX_HOME ? {CODEX_HOME: process.env.CODEX_HOME} : {}), SNC_CODEX_TOKEN: gateway.token}};
-    } else {
-      const home = path.join(directory, 'codex-home');
-      await mkdir(home, {recursive: true, mode: 0o700});
-      // Codex keeps each thread's record (sessions/YYYY/MM/DD); those older than two weeks are no longer resumed.
-      await pruneFolders(path.join(home, 'sessions'), 3, Date.now() - 14 * 86400000).catch(() => {});
-      const catalog = path.join(home, 'catalog.json');
-      // Written whole (a new file renamed into place): agents of a swarm start Codex at the same time.
-      const put = async (file, text) => { const temporary = file + '.' + randomUUID().slice(0, 8); await writeFile(temporary, text, {mode: 0o600}); await rename(temporary, file); };
-      await put(catalog, JSON.stringify(await codexCatalog({model: descriptor.model})));
-      await put(path.join(home, 'config.toml'), codexConfig({model: descriptor.model, effort: descriptor.reasoningEffort, catalog}));
-      gateway = await startCodexGateway({forward: model.forward, mcp});
-      launch = {args: ['-s', sandbox, '-c', `model_providers.snc.base_url=${JSON.stringify(gateway.url)}`, '-c', `mcp_servers.snc.url=${JSON.stringify(gateway.url.replace(/\/v1$/u, '/mcp'))}`,
-        '-c', `developer_instructions=${JSON.stringify(developer)}`],
-        env: {CODEX_HOME: home, SNC_CODEX_TOKEN: gateway.token}};
-    }
-    return {binary, own, launch, gateway};
+    if (descriptor.wire_api !== 'responses') throw new Error('Codex는 Responses API로만 동작합니다. 설정 › AI API 연동에서 wire_api를 responses로 바꾸세요.');
+    if (typeof model.forward !== 'function') throw new Error('이 AI API 연결은 Codex를 지원하지 않습니다.');
+    const home = path.join(directory, 'codex-home');
+    await mkdir(home, {recursive: true, mode: 0o700});
+    // Codex keeps each thread's record (sessions/YYYY/MM/DD); those older than two weeks are no longer resumed.
+    await pruneFolders(path.join(home, 'sessions'), 3, Date.now() - 14 * 86400000).catch(() => {});
+    const catalog = path.join(home, 'catalog.json');
+    // Written whole (a new file renamed into place): agents of a swarm start Codex at the same time.
+    const put = async (file, text) => { const temporary = file + '.' + randomUUID().slice(0, 8); await writeFile(temporary, text, {mode: 0o600}); await rename(temporary, file); };
+    await put(catalog, JSON.stringify(await codexCatalog({model: descriptor.model})));
+    await put(path.join(home, 'config.toml'), codexConfig({model: descriptor.model, effort: descriptor.reasoningEffort, catalog}));
+    const gateway = await startCodexGateway({forward: model.forward, mcp});
+    const launch = {args: ['-s', sandbox, '-c', `model_providers.snc.base_url=${JSON.stringify(gateway.url)}`, '-c', `mcp_servers.snc.url=${JSON.stringify(gateway.url.replace(/\/v1$/u, '/mcp'))}`,
+      '-c', `developer_instructions=${JSON.stringify(developer)}`,
+      // The reasoning level chosen in the command prompt for this request (else the connection's, else the model's).
+      ...(efforts.includes(effort) ? ['-c', `model_reasoning_effort=${JSON.stringify(effort)}`] : [])],
+      env: {CODEX_HOME: home, SNC_CODEX_TOKEN: gateway.token}};
+    return {binary, launch, gateway};
   }
 
   // One Codex task outside a run's thread (an agent of a swarm): its own `codex exec` in an empty folder, read-only,
   // with only the tools given. Resolves with its last message.
-  async function codexAgent(model, {developer, tools, prompt, signal, onPhase = () => {}, timeout = 15 * 60000}) {
+  async function codexAgent(model, {developer, tools, prompt, signal, onPhase = () => {}, timeout = 15 * 60000, effort}) {
     const scratch = await mkdtemp(path.join(os.tmpdir(), 'snc-codex-agent-'));
     let gateway;
     try {
-      const setup = await codexLaunch(model, {developer, mcp: mcpResponder(tools), sandbox: 'read-only'});
+      const setup = await codexLaunch(model, {developer, mcp: mcpResponder(tools), sandbox: 'read-only', effort});
       gateway = setup.gateway;
       return await new Promise(resolve => {
         let child;
@@ -1198,11 +1188,11 @@ export function createWorkAgent({directory, codexData = null, account = () => ''
     const state = {n: 0, items: new Map(), pending: '', final: '', texts: new Map(), seen: new Map(), root, usage: {input: 0, output: 0}};
     // Codex 전체 허용 (설정 › AI API 연동): no sandbox, and the app asks no approvals.
     run.fullAccess = model.workEngine?.fullAccess === true;
-    const {binary, own, launch, gateway} = await codexLaunch(model, {developer: codexRules(run, work), mcp: mcpResponder(codexTools(run, root, state)),
+    const {binary, launch, gateway} = await codexLaunch(model, {effort: run.effort, developer: codexRules(run, work), mcp: mcpResponder(codexTools(run, root, state)),
       sandbox: run.fullAccess ? 'danger-full-access' : 'workspace-write'});
     mark(run,'launch');
     run.engine = 'codex';
-    run.codexMode = own ? 'account' : 'api';
+    run.codexMode = 'api';
     // The conversation is Codex's own, as in the Codex app: the user's words go to Codex unchanged, each session
     // continues one Codex thread, and what Codex says, thinks, runs and changes is shown as it comes.
     const previous = (await history_(run.sessionId)).filter(item => item.codexThread && item.folder === run.folder && item.id !== run.id &&
@@ -1629,7 +1619,7 @@ export function createWorkAgent({directory, codexData = null, account = () => ''
   async function loop(run) {
     try {
       const model = await run.connection();
-      if (!model) throw new Error('설정에서 AI API를 먼저 등록하거나 이 PC에서 codex login으로 로그인하세요.');
+      if (!model) throw new Error('설정 › AI API 연동에서 내부 모델 API를 먼저 등록하세요.');
       // /예상: Codex answers with the estimate alone.
       if (run.mode === 'estimate') run.prompt = '작업은 하지 말고, 이 작업에 걸릴 예상 시간과 그 근거(나눌 단계, 확인할 것)만 답하세요.\n\n' + run.goal;
       await codexLoop(run, model);
@@ -1658,12 +1648,13 @@ export function createWorkAgent({directory, codexData = null, account = () => ''
     // integrations: the user's API/MCP connections for this run ({list(), writes(name), call({name, request, args}, signal)}).
     // minutes: a time budget (1–1440) the work is planned to and ends by; estimate: estimate the time before working.
     // attachments [{name, text}], images [{name, mime, base64}] and skills [id] go to Codex with the request.
-    start({sessionId, goal, mode = 'task', level, size, route, context = '', connection, script, language, integrations, minutes, estimate, attachments, images, skills}) {
+    start({sessionId, goal, mode = 'task', level, size, route, context = '', connection, script, language, integrations, minutes, estimate, attachments, images, skills, effort}) {
       if (typeof sessionId !== 'string' || !/^[A-Za-z0-9-]{1,80}$/u.test(sessionId)) throw new Error('세션을 확인하세요.');
       if (typeof goal !== 'string' || !goal.trim() || goal.length > 8000) throw new Error('작업 내용을 확인하세요.');
       if (mode === 'script' && (typeof script !== 'string' || !script.trim() || script.length > 20000 || !scriptShells.test(String(language ?? ''))))
         throw new Error('실행할 스크립트를 확인하세요.');
       if (!modes.includes(mode)) throw new Error('작업 방식을 확인하세요.');
+      if (effort !== undefined && effort !== null && effort !== '' && !efforts.includes(effort)) throw new Error('추론 수준을 확인하세요.');
       if (minutes !== undefined && minutes !== null && !(Number.isInteger(minutes) && minutes >= 1 && minutes <= 1440)) throw new Error('작업 시간은 1분에서 24시간 사이로 정하세요.');
       if ((level !== undefined && !(Number.isInteger(level) && level >= 1 && level <= maxLevel)) || (size !== undefined && !Object.hasOwn(sizeLevels, size)))
         throw new Error(`작업 규모를 확인하세요 (1–${maxLevel}).`);
@@ -1677,7 +1668,7 @@ export function createWorkAgent({directory, codexData = null, account = () => ''
       const run = {id, sessionId, mode, level: levelOf(mode, level, size), ...(known ? {route: known} : {}), goal: goal.trim(), context: String(context ?? '').slice(0, 6000), connection, status: 'RUNNING', phase: 'READING',
         ...(mode === 'script' ? {script, language: String(language).toLowerCase()} : {}),
         steps: [], changes: [], plan: [], notes: [], backups: {}, after: {}, servers: [], services: [], controller: new AbortController(), started: Date.now(),
-        ...(integrations ? {integrations} : {}), ...(minutes ? {budget: minutes} : {}), ...(along ? {along} : {})};
+        ...(integrations ? {integrations} : {}), ...(minutes ? {budget: minutes} : {}), ...(along ? {along} : {}), ...(effort ? {effort} : {})};
       // The content a file had before this run first changed it, kept so the run can be undone.
       run.keep = async (name, before) => {
         if (Object.hasOwn(run.backups, name)) return;

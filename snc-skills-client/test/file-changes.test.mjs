@@ -814,3 +814,52 @@ test('Git 이력의 Commit을 열면 작성자·Commit한 사람·전체 메시�
   assert.deepEqual(first.files.map(item=>item.status+' '+item.path).sort(),['A gone.txt','A keep.txt','A old-name.txt']);
   await assert.rejects(changes('history-files',{version,oid:'0'.repeat(40)}),/다시 열어/u);
 });
+
+// Pull with what is not committed yet (Codex edits the work folder all the time): the changes are put aside and back,
+// a file changed on both sides gets conflict markers to fix (the original stays in the stash), and each outcome says
+// what happened.
+test('Pull goes through with uncommitted changes, says when it is up to date and names what is in the way',async t=>{
+  const {root,store,file,changes} = await setup(t);
+  const others = path.dirname(store);
+  const origin = path.join(others,'origin.git'), second = path.join(others,'second');
+  const run = (directory,...args)=>execFileSync('git',['-C',directory,...args],{stdio:'pipe'}).toString().trim();
+  const commit = (directory,message)=>run(directory,'-c','user.name=SNC test','-c','user.email=test@example.invalid','-c','commit.gpgSign=false','commit','-qam',message);
+  run(others,'init','-q','--bare','-b','main',origin);
+  run(root,'init','-q','-b','main'); run(root,'remote','add','origin',origin);
+  for (const [key,value] of [['user.name','SNC test'],['user.email','test@example.invalid'],['commit.gpgSign','false'],['core.autocrlf','false']]) run(root,'config',key,value);
+  await writeFile(file('a.txt'),'base\n'); await writeFile(file('b.txt'),'b\n'); run(root,'add','.'); commit(root,'base');
+  run(root,'push','-qu','origin','main');
+  run(others,'clone','-q',origin,second);
+  await changes('choose');
+  const pull = async()=>{
+    const {version} = await changes('list');
+    const info = await changes('branches',{version});
+    return (await changes('pull',{version,expectedBranch:info.branch,name:'main',remoteName:'origin'})).message;
+  };
+  const remote = async(name,text)=>{ await writeFile(path.join(second,name),text); run(second,'add','.'); commit(second,'remote '+name); run(second,'push','-q','origin','main'); };
+  assert.equal(await pull(),'이미 최신입니다 (origin/main).');
+  // Changed here and there: pulled, the file holds both sides with markers, the index is clean, the original is kept.
+  await remote('a.txt','remote\n');
+  await writeFile(file('a.txt'),'mine\n'); await writeFile(file('b.txt'),'mine too\n');
+  const message = await pull();
+  assert.match(message,/Commit 1개를 가져왔습니다\. 다만 .*충돌 표시.*\na\.txt$/su);
+  assert.equal(run(root,'rev-parse','HEAD'),run(second,'rev-parse','HEAD'));
+  assert.match(await readFile(file('a.txt'),'utf8'),/<<<<<<< [^\n]*\nremote\n=======\nmine\n>>>>>>> /u);
+  assert.equal(await readFile(file('b.txt'),'utf8'),'mine too\n');
+  assert.equal(run(root,'diff','--name-only','--diff-filter=U'),'');
+  assert.match(run(root,'stash','list'),/autostash/u);
+  // Changes in other files only: they come back as they were.
+  await writeFile(file('a.txt'),'fixed\n'); commit(root,'fixed'); run(root,'push','-q','origin','main'); run(second,'pull','-q','origin','main');
+  await remote('b.txt','remote b\n');
+  await writeFile(file('a.txt'),'local edit\n');
+  assert.match(await pull(),/^origin\/main에서 Commit 1개를 가져왔습니다\.$/u);
+  assert.equal(await readFile(file('a.txt'),'utf8'),'local edit\n');
+  // An untracked file where the remote adds one: said as such (not as a change to commit).
+  await remote('new.txt','remote\n');
+  await writeFile(file('new.txt'),'mine\n');
+  await assert.rejects(pull(),/추적하지 않는 파일이 덮어써질 수 있어/u);
+  // Commit with nothing to commit says so.
+  await rm(file('new.txt')); run(root,'checkout','--','a.txt');
+  const {version} = await changes('list');
+  await assert.rejects(changes('commit',{version,expectedBranch:'main',message:'빈 Commit'}),/^Error: Commit할 변경이 없습니다\.$/u);
+});

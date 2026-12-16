@@ -355,15 +355,26 @@ async function integrate(repository,action,input,info,plan) {
     if (state) return state.conflicts.length ? '충돌이 발생했습니다. 해결 후 Continue를 누르거나 Abort로 취소하세요.' : 'Git 작업이 일시 중지되었습니다. 상태를 확인한 뒤 Continue, Skip 또는 Abort를 사용하세요.';
     throw gitError(error);
   }
-  return message;
+  // A Pull's put-aside changes come back when its merge is continued or aborted.
+  const overlapped = await settleAutostash(repository);
+  return overlapped.length
+    ? `${message} Commit하지 않은 변경과 겹친 파일에 충돌 표시가 생겼습니다. 파일을 고쳐 주세요. 원래 변경은 Stash(autostash)에 남아 있습니다.\n${overlapped.join('\n')}`
+    : message;
 }
 
 // What a Git failure means, in Korean, ahead of Git's own message.
+// The more specific reason comes first (an untracked file in the way also says "would be overwritten by merge").
 const gitReasons = [
-  [/would be overwritten by (?:merge|checkout)|Your local changes to the following files/iu,
-    '작업 폴더의 변경이 덮어써질 수 있어 중단했습니다. Commit하거나 Stash에 보관한 뒤 다시 실행하세요.'],
   [/untracked working tree files would be (?:overwritten|removed)/iu,
     '추적하지 않는 파일이 덮어써질 수 있어 중단했습니다. 해당 파일을 옮기거나 Stash(미추적 파일 포함)에 보관한 뒤 다시 실행하세요.'],
+  [/would be overwritten by (?:merge|checkout)|Your local changes to the following files/iu,
+    '작업 폴더의 변경이 덮어써질 수 있어 중단했습니다. Commit하거나 Stash에 보관한 뒤 다시 실행하세요.'],
+  [/cannot pull with rebase|unmerged files|you need to resolve your current index first|not concluded your merge/iu,
+    '충돌을 아직 마무리하지 않은 파일이 있습니다. 브랜치 관리에서 Continue나 Abort로 먼저 마치세요.'],
+  [/Not possible to fast-forward|divergent branches/iu,
+    '이 브랜치와 원격에 서로 다른 Commit이 있어 합치지 못했습니다. 브랜치 관리에서 병합하세요.'],
+  [/cannot lock ref|Unable to create '[^']*\.lock'|index\.lock/iu,
+    '다른 Git 작업이 이 저장소를 쓰는 중입니다. 잠시 뒤 다시 실행하세요.'],
   [/\[rejected\][^\n]*\((?:non-fast-forward|fetch first)\)|Updates were rejected/iu,
     '원격에 이 브랜치에 없는 Commit이 있어 Push가 거부되었습니다. Pull로 먼저 합친 뒤 다시 Push하세요.'],
   [/Please tell me who you are|unable to auto-detect email address|empty ident name/iu,
@@ -408,9 +419,9 @@ async function applyGit(repository, action, input, info) {
       if (!active || name !== source || remoteName !== host || (!tracked && (!upstream || !remotes.includes(host))))
         throw new Error('Pull 대상 브랜치를 새로고침하고 원격 브랜치를 확인하세요.');
       // Fast-forward when possible; when both sides have new commits, a merge commit joins them (conflicts stop for Continue/Abort).
-      args=['pull','--no-rebase','--no-edit','--no-recurse-submodules','--',host,`refs/heads/${source}`];
-      message=`${host}/${source}에서 가져왔습니다.`;
-      break;
+      // Changes not committed yet (Codex edits the work folder all the time) are put aside and back (--autostash), so
+      // a Pull does not stop on a file that is also changed here.
+      return pullBranch(repository,host,source,active.oid);
     }
     case 'push': {
       if (!active) throw new Error('Commit이 있는 로컬 브랜치로 전환하세요.');
@@ -450,14 +461,43 @@ async function applyGit(repository, action, input, info) {
       message=`원격 브랜치를 삭제했습니다. · ${remoteName}/${name}`;
       break;
   }
-  try { await git(repository,args,2*1024*1024,90000); }
+  try { await git(repository,args,2*1024*1024,networkTimeout); }
+  catch (error) { throw gitError(error); }
+  return message;
+}
+
+// Fetch, Pull and Push talk to the remote: a large repository on a slow network gets five minutes.
+const networkTimeout = 5 * 60 * 1000;
+
+async function pullBranch(repository,host,source,before) {
+  try { await git(repository,['pull','--no-rebase','--ff','--autostash','--no-edit','--no-recurse-submodules','--',host,`refs/heads/${source}`],2*1024*1024,networkTimeout); }
   catch (error) {
-    const state = action === 'pull' && await integrationState(repository).catch(()=>null);
-    if (state) return state.conflicts.length ? '가져온 변경과 충돌이 발생했습니다. 충돌 파일을 고친 뒤 Continue를 누르거나 Abort로 취소하세요.'
+    const state = await integrationState(repository).catch(()=>null);
+    if (state) return state.conflicts.length
+      ? `가져온 Commit과 이 브랜치의 Commit이 충돌했습니다. 충돌 파일을 고친 뒤 Continue를 누르거나 Abort로 취소하세요. Commit하지 않은 변경은 Continue·Abort 뒤에 돌아옵니다.\n${state.conflicts.join('\n')}`
       : 'Git 작업이 일시 중지되었습니다. 상태를 확인한 뒤 Continue 또는 Abort를 사용하세요.';
     throw gitError(error);
   }
-  return message;
+  const head = (await git(repository,['rev-parse','HEAD'])).toString().trim();
+  const parents = head === before ? [] : (await git(repository,['rev-list','--parents','-n','1','HEAD'])).toString().trim().split(/\s+/u).slice(1);
+  const done = head === before ? `이미 최신입니다 (${host}/${source}).`
+    : parents.length > 1 ? `${host}/${source}의 Commit을 가져와 병합했습니다.`
+    : `${host}/${source}에서 Commit ${await countBetween(repository,before,head)}개를 가져왔습니다.`;
+  const overlapped = await settleAutostash(repository);
+  return overlapped.length
+    ? `${done} 다만 Commit하지 않은 변경과 겹친 파일에 충돌 표시(<<<<<<< >>>>>>>)가 생겼습니다. 파일을 고쳐 주세요. 원래 변경은 Stash(autostash)에 남아 있습니다.\n${overlapped.join('\n')}`
+    : done;
+}
+async function countBetween(repository,from,to) {
+  try { return Number((await git(repository,['rev-list','--count',`${from}..${to}`])).toString().trim()) || 0; } catch { return 0; }
+}
+// After the put-aside changes came back with conflicts (no merge going on, files marked unmerged): the index is reset
+// to HEAD so the files are ordinary changes with conflict markers to fix, and the stash stays as the original.
+async function settleAutostash(repository) {
+  if (await integrationState(repository).catch(()=>null)) return [];
+  const unmerged = (await git(repository,['diff','--name-only','--diff-filter=U','-z']).catch(()=>Buffer.from(''))).toString().split('\0').filter(Boolean);
+  if (unmerged.length) await git(repository,['reset','-q']).catch(()=>{});
+  return unmerged;
 }
 
 // Git 이력: the current branch's commits, newest first, a page at a time (skip: how many are shown already), each
@@ -1301,8 +1341,11 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
         const relative = path.relative(repository,folder).split(path.sep).join('/');
         try {
           await git(repository,['add','-A','--',relative || '.']);
+          // Nothing staged (git says so on stdout, so its error would read as a failure of access).
+          if (!(await git(repository,['diff','--cached','--name-only','-z'])).length && (await git(repository,['rev-parse','--verify','-q','HEAD']).then(()=>true,()=>false)))
+            throw new Error('Commit할 변경이 없습니다.');
           await git(repository,['commit','-m',text],1024*1024,60000);
-        } catch (error) { throw gitError(error); }
+        } catch (error) { throw error.stderr === undefined && error.message === 'Commit할 변경이 없습니다.' ? error : gitError(error); }
         latest = null;
         return {message:`${info.branch ?? 'HEAD'}에 Commit했습니다: ${text.split('\n')[0].slice(0,80)}`};
       }

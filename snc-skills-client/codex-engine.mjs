@@ -112,25 +112,6 @@ function shellCodex({env = process.env, platform = process.platform, arch = proc
   }));
 }
 
-// Whether this PC's Codex is signed in (its own ChatGPT or API key login). Then the Codex engine runs Codex with
-// the user's own account, model and settings (~/.codex), so it answers exactly as the Codex app does; otherwise it
-// runs through the app's AI API connection. SNC_CODEX_ACCOUNT=0 always uses the app's connection.
-// Whether Codex is signed in on this PC (`codex login status`, a Codex process of its own): the answer is reused for
-// 10 minutes, so each run does not start one more process before Codex itself.
-const signedIn = new Map();
-const signedInFor = 10 * 60 * 1000;
-export function codexSignedIn(binary, {env = process.env, now = Date.now} = {}) {
-  if (env.SNC_CODEX_ACCOUNT === '0') return Promise.resolve(false);
-  const kept = signedIn.get(binary);
-  if (kept && now() - kept.at < signedInFor) return kept.answer;
-  const answer = new Promise(resolve => {
-    execFile(binary, ['login', 'status'], {timeout: 10000, windowsHide: true, env}, (error, stdout, stderr) =>
-      resolve(!error && /logged in/iu.test(String(stdout) + String(stderr))));
-  });
-  signedIn.set(binary, {at: now(), answer});
-  return answer;
-}
-
 // A file that runs as Codex: executable and not a Node script (the npm launcher needs `node` on PATH).
 async function runnable(candidate) {
   try {
