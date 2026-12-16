@@ -1735,6 +1735,13 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     return result;
   }
   // The session's target (업무·직원·프로젝트) and its last answers go along, so the agent works for that target.
+  // A target with its name from the snapshot ({type, id} → {type, id, name}).
+  function namedTarget(target) {
+    if (!target?.type || !target.id) return null;
+    const snapshot = getSnapshot();
+    const list = target.type === "business" ? snapshot?.workflows : target.type === "employee" ? snapshot?.employees : snapshot?.projects;
+    return { type: target.type, id: target.id, name: target.name ?? list?.find(item => item.id === target.id)?.name ?? target.id };
+  }
   function workContext() {
     const parts = [];
     const brief = targetBrief(getSnapshot(), current?.target ?? scope);
@@ -1845,6 +1852,9 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       drawControls();
       if (turn.work.changes?.length) void fileChanges.setSession(current.id);
     }
+    // A run that saved lessons (학습): the page's 학습 panel reads them again.
+    if ((turn.work.steps ?? []).some(step => step.action === "lesson"))
+      document.defaultView?.dispatchEvent(new CustomEvent("snc-lessons-changed", { detail: { target: turn.work.target ?? null } }));
     void startNextGoal(turn.sessionId);
   }
   // Runs stored for a session are shown when it is opened; one still running is followed again.
@@ -1901,7 +1911,9 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       const estimate = work.mode === "goal" || (work.mode === "task" && (level ?? 23) > 20);
       // The reasoning level chosen in the prompt (기본: the AI API connection's).
       const effort = chosenEffort();
-      const { id } = await post("/api/work-agent/start", { sessionId, goal: work.goal, mode: work.mode, context, ...(level ? { level } : {}), ...(effort ? { effort } : {}),
+      // The 업무·직원·프로젝트 of this work (its page, or the session's): its lessons (학습) go to Codex and new ones are kept for it.
+      const target = namedTarget(current?.id === sessionId ? (current?.target ?? scope) : null);
+      const { id } = await post("/api/work-agent/start", { sessionId, goal: work.goal, mode: work.mode, context, ...(level ? { level } : {}), ...(effort ? { effort } : {}), ...(target ? { target } : {}),
         ...(work.minutes ? { minutes: work.minutes } : {}), ...(estimate ? { estimate: true } : {}),
         ...(work.script ? { script: work.script, language: work.language } : {}),
         ...(along.attachments?.length ? { attachments: along.attachments } : {}), ...(along.images?.length ? { images: along.images } : {}),

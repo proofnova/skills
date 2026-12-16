@@ -897,3 +897,23 @@ test('the folder dialog opens at the last folder chosen, and a plain folder leav
   await changes('choose',{id:other});
   assert.equal(asked[2],second);
 });
+
+// A folder with a subfolder that cannot be read (Windows user folders hold such junctions; here: no permission) is
+// still chosen, compared and given to the work agent; only that subfolder is passed over.
+test('a work folder with an unreadable subfolder is still chosen and given to the agent',{skip:process.platform === 'win32' || process.getuid?.() === 0},async t=>{
+  const temp = await mkdtemp(path.join(os.tmpdir(),'snc-locked-'));
+  const folder = path.join(temp,'work'), locked = path.join(folder,'locked');
+  await mkdir(locked,{recursive:true});
+  await writeFile(path.join(locked,'secret.txt'),'x\n');
+  await writeFile(path.join(folder,'app.js'),'one\n');
+  const {chmod} = await import('node:fs/promises');
+  await chmod(locked,0o000);
+  t.after(async()=>{ await chmod(locked,0o755).catch(()=>{}); await rm(temp,{recursive:true,force:true}); });
+  const session = '33333333-3333-4333-8333-333333333333';
+  const changes = createFileChanges(path.join(temp,'state'),async()=>folder);
+  const chosen = await changes('choose',{id:session});
+  assert.equal(chosen.folder,folder);
+  assert.equal((await changes('folder',{id:session})).folder,folder);
+  await writeFile(path.join(folder,'app.js'),'two\n');
+  assert.match(JSON.stringify((await changes('list',{id:session})).files),/app\.js/u);
+});

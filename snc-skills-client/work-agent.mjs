@@ -14,8 +14,9 @@ import {fileURLToPath} from 'node:url';
 import {createMouseSwarm, swarmReport, swarmTasks} from './mouse-swarm.mjs';
 import {gentle} from './background.mjs';
 import {repairPatch} from './patch-text.mjs';
-import {codexCatalog, codexConfig, exploration, reasoningEfforts, findCodex, mcpResponder, overrideCodex, quietCodexNotice, shownCommand, startCodexGateway} from './codex-engine.mjs';
-import {codexPin, codexSetup, installedCodex, preparedCodex} from './codex-install.mjs';
+import {codexCatalog, codexConfig, exploration, reasoningEfforts, windowsSandboxSettings, findCodex, mcpResponder, overrideCodex, quietCodexNotice, shownCommand, startCodexGateway} from './codex-engine.mjs';
+import {codexHome, codexPin, codexSetup, installedCodex, prepareCodex} from './codex-install.mjs';
+import {lessonsText, validScope} from './lessons.mjs';
 import {compareLines} from './web/file-changes-view.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -59,7 +60,7 @@ const skipDirs = new Set(['.git','node_modules','.venv','venv','__pycache__','di
 const secretPart = /^(?:\.git|\.ssh|\.aws|\.gnupg|\.kube|\.azure|\.env(?:\.(?!example$|sample$|template$)[^/]*)?|id_rsa[^/]*|id_ed25519[^/]*|credentials(?:\.json)?|secrets?(?:\.json|\.ya?ml)?)$/iu;
 const labels = {plan:'계획',list:'목록',read:'읽기',search:'검색',write:'작성',edit:'수정',delete:'삭제',run:'명령 실행',
   e2e:'E2E 테스트',pdf:'PDF 저장',web_open:'브라우저 열기',web_read:'브라우저 읽기',web_act:'브라우저 조작',swarm:'멀티 커서 작업',batch:'여러 파일 확인',serve:'로컬 서버',service:'백그라운드 명령',done:'완료',ask:'질문',patch:'패치',
-  connections:'연결 목록',connection:'외부 연결',knowledge:'지식 검색',document:'지식 문서'};
+  connections:'연결 목록',connection:'외부 연결',knowledge:'지식 검색',document:'지식 문서',lesson:'학습'};
 const browserTools = {browser_open: 'web_open', browser_read: 'web_read', browser_act: 'web_act'};
 
 
@@ -78,6 +79,7 @@ function describe(action) {
   if (action.action === 'e2e') return `${name}${action.spec ? ' · ' + action.spec : ''}`;
   if (action.action === 'patch') return `${name} · ` + [...String(action.patch ?? '').matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/gmu)].map(match => match[1].trim()).join(', ').slice(0, 120);
   if (action.action === 'pdf') return `${name} · ${String(action.path ?? action.title ?? '').slice(0,100)}`;
+  if (action.action === 'lesson') return `${name} · ${String(action.text ?? '').replace(/\s+/gu, ' ').slice(0, 100)}`;
   if (action.action === 'web_open') return `${name} · ${String(action.url ?? '').slice(0,100)}`;
   if (action.action === 'web_act') return `${name} · ${String(action.kind ?? '')}${action.id ? ' ' + action.id + '번' : ''}${action.text ? ' "' + String(action.text).slice(0, 40) + '"' : action.key ? ' ' + action.key : ''}`;
   if (action.action === 'swarm') {
@@ -470,7 +472,8 @@ export function runProcess(file, args, {cwd, env, timeout, signal, shell = false
       const output = overflow ? head + `\n… (${total - 18000}자 생략) …\n` + tail : all;
       resolve({code, output: output.replace(/\x1b\[[0-9;?]*[A-Za-z]/gu, ''), timedOut, seconds: Math.round((Date.now() - started) / 100) / 10, error});
     };
-    const timer = setTimeout(() => { timedOut = true; killTree(child); }, timeout);
+    // timeout 0: no limit (a script the user runs without a time budget).
+    const timer = timeout ? setTimeout(() => { timedOut = true; killTree(child); }, timeout) : null;
     const abort = () => killTree(child);
     signal?.addEventListener('abort', abort, {once: true});
     child.on('error', error => finish(null, error.message));
@@ -604,7 +607,7 @@ export function lineDiff(before, after, context = 2) {
 // ({brief}) or null (project-maps.mjs briefForFolder).
 // knowledge: the 지식 뱅크 (skills, workflows, 업무·직원·프로젝트 documents, the user's records) as {search(query), read(kind, id)}.
 // codexData: where the app installs its pinned Codex when the app folder has none (see codex-install.mjs).
-export function createWorkAgent({directory, codexData = null, account = () => '', browser, renderPdf = null, folderOf, projectMap = async () => null, knowledge = null, retries = 4, retryDelay = 8000}) {
+export function createWorkAgent({directory, codexData = null, codexAppDir = null, account = () => '', browser, renderPdf = null, folderOf, projectMap = async () => null, knowledge = null, lessons = null, retries = 4, retryDelay = 8000}) {
   const runs = new Map();
   const trusted = new Set();
   const mouseSwarm = browser ? createMouseSwarm({browser}) : null;
@@ -956,6 +959,16 @@ export function createWorkAgent({directory, codexData = null, account = () => ''
           JSON.stringify(result.operations, null, 1);
         return `${result.ok ? '성공' : '실패'}${result.status ? ' · HTTP ' + result.status : ''} · ${result.name ?? name}\n${result.text ?? ''}${result.truncated ? '\n(일부만 표시)' : ''}`;
       }
+      // 학습: something this work taught that is worth reusing, kept for this 업무·직원·프로젝트, this work folder or
+      // everywhere (lessons.mjs); it goes to Codex again when work starts there.
+      case 'lesson': {
+        if (!lessons) throw new Error('이 실행에서는 학습을 저장할 수 없습니다.');
+        const where = String(action.applies_to ?? 'target');
+        const scope = where === 'everywhere' ? null : where === 'folder' ? null : (run.target ?? run.route ?? null);
+        const folder = where === 'everywhere' ? null : root;
+        const saved = await lessons.add({text: action.text, scope, folder, source: {runId: run.id, request: run.goal}});
+        return `학습으로 저장했습니다 (${saved.scope ? ({business: '업무', employee: '직원', project: '프로젝트'})[saved.scope.type] + ' ' + saved.scope.name : saved.folder ? '이 작업 폴더' : '모든 작업'}): ${saved.text}`;
+      }
       default: throw new Error('알 수 없는 동작입니다.');
     }
   }
@@ -995,7 +1008,7 @@ export function createWorkAgent({directory, codexData = null, account = () => ''
       // PowerShell reads a script with a byte order mark as UTF-8; cmd reads it as UTF-8 after chcp 65001 (Korean text stays intact on Windows).
       await writeFile(file, (runner.kind === 'powershell' ? '\ufeff' : runner.kind === 'cmd' ? '@chcp 65001>nul\r\n' : '') + run.script.replace(/\r?\n/gu, runner.kind === 'sh' ? '\n' : '\r\n'));
       const [program, args] = runner.run(file);
-      const result = await runProcess(program, args, {cwd: root, signal: run.controller.signal, timeout: 15 * 60 * 1000,
+      const result = await runProcess(program, args, {cwd: root, signal: run.controller.signal, timeout: run.budget ? run.budget * 60000 : 0,
         env: commandEnvironment(), onOutput: text => { run.live = text; }});
       const missing = result.error && /ENOENT/u.test(result.error) ? ` (${program}을(를) 찾지 못했습니다${runner.kind === 'sh' && process.platform === 'win32' ? '. Git Bash를 설치하거나 PowerShell 스크립트로 요청하세요' : ''})` : '';
       entry.output = `종료 코드 ${result.code ?? '없음'}${result.timedOut ? ' (시간 초과로 중단)' : ''}${missing} · ${result.seconds}초\n${result.output || '(출력 없음)'}`;
@@ -1039,8 +1052,9 @@ export function createWorkAgent({directory, codexData = null, account = () => ''
 
 
   // ── Time: a budget the user gave, and the estimate made before the work ──
-  // The minutes the work may take: the user's budget, else its level's limit.
-  const minutesFor = run => run.budget ?? levelProfile(run.level).minutes;
+  // The minutes the work may take: only a budget the user gave (/시간 …). Without one there is no limit: the work goes
+  // on until Codex is done or the user presses 중지 (a limit by the work's size stopped long tasks people wanted done).
+  const minutesFor = run => run.budget ?? null;
   const usedMinutes = run => (Date.now() - run.started) / 60000;
 
 
@@ -1051,9 +1065,7 @@ export function createWorkAgent({directory, codexData = null, account = () => ''
   const wrapUpNote = run => `TIME: ${Math.round(usedMinutes(run))} of ${run.budget} minutes used. Stop adding scope now: finish what is in progress, make sure it builds and the project's tests pass, then finish and report what is done and what is left.`;
   const wrapUpStep = (run, step) => ({step, action: 'note', label: `시간 마무리 · ${Math.round(usedMinutes(run))}/${run.budget}분`, ok: true, started: Date.now(),
     output: '정한 시간이 거의 다 되어, 진행 중인 일을 마무리하고 테스트로 확인한 뒤 끝냅니다.'});
-  const outOfTime = run => run.budget
-    ? `정한 시간(${run.budget}분)이 지나 작업을 멈췄습니다. 지금까지의 변경은 작업 폴더에 남아 있습니다. 남은 일은 같은 지시를 다시 보내 이어서 하세요.`
-    : `작업 시간 한도(${minutesFor(run)}분)에 도달했습니다. 지금까지의 변경은 작업 폴더에 남아 있습니다. 이어서 진행하려면 같은 지시를 다시 보내세요.`;
+  const outOfTime = run => `정한 시간(${run.budget}분)이 지나 작업을 멈췄습니다. 지금까지의 변경은 작업 폴더에 남아 있습니다. 남은 일은 같은 지시를 다시 보내 이어서 하세요.`;
 
 
 
@@ -1090,17 +1102,21 @@ export function createWorkAgent({directory, codexData = null, account = () => ''
   // How Codex runs here: always on the app's AI API connection (the internal model) through the gateway, Responses API
   // only. A Codex login on this PC (its own account, model and settings in ~/.codex) is never used. mcp is the app's
   // tools as an MCP server; effort the reasoning level for this request. Throws, saying why, when Codex cannot run.
-  async function codexLaunch(model, {developer, mcp, sandbox = 'workspace-write', effort}) {
+  async function codexLaunch(model, {developer, mcp, sandbox = 'workspace-write', effort, onWait}) {
     const descriptor = model.workEngine ?? {};
-    // The app's pinned Codex first (a working SNC_CODEX_BIN still wins); while the first start is still installing it, any
-    // Codex on this PC; only with none at all does the run wait for that install.
-    const binary = await overrideCodex() ?? await installedCodex({dataDir: codexData})
-      ?? await findCodex({resources: process.resourcesPath, remember: path.join(directory, 'codex-path.json')}) ?? await preparedCodex();
+    // The app's pinned Codex (a working SNC_CODEX_BIN still wins). Missing — not installed yet, the folder deleted or
+    // moved — it is installed now (the clone's offline bundle: seconds, no network). Another Codex on this PC (a
+    // ChatGPT or npm one, another version) is used only when that install fails: its version may not take the app's
+    // settings, so it is the last resort, never a silent first choice.
+    const binary = await overrideCodex() ?? await installedCodex({dataDir: codexData}) ?? await prepareCodex({dataDir: codexData})
+      ?? await findCodex({resources: process.resourcesPath, remember: path.join(directory, 'codex-path.json')});
     if (!binary) throw new Error('Codex 실행 파일을 찾지 못했습니다.' + (codexSetup.error ? ` 앱의 Codex ${codexPin.version} 설치 실패: ${codexSetup.error}` : '') +
       ' 앱을 다시 시작하면 클론의 오프라인 묶음(snc-skills-server/offline)에서 다시 설치합니다.');
     if (descriptor.wire_api !== 'responses') throw new Error('Codex는 Responses API로만 동작합니다. 설정 › AI API 연동에서 wire_api를 responses로 바꾸세요.');
     if (typeof model.forward !== 'function') throw new Error('이 AI API 연결은 Codex를 지원하지 않습니다.');
-    const home = path.join(directory, 'codex-home');
+    // codex/home in the app folder (moves with it); the app data's codex-home only when the app folder is read-only.
+    const dataHome = path.join(directory, 'codex-home');
+    const home = codexAppDir ? await codexHome({dataHome, appDir: codexAppDir}) : dataHome;
     await mkdir(home, {recursive: true, mode: 0o700});
     // Codex keeps each thread's record (sessions/YYYY/MM/DD); those older than two weeks are no longer resumed.
     await pruneFolders(path.join(home, 'sessions'), 3, Date.now() - 14 * 86400000).catch(() => {});
@@ -1108,8 +1124,8 @@ export function createWorkAgent({directory, codexData = null, account = () => ''
     // Written whole (a new file renamed into place): agents of a swarm start Codex at the same time.
     const put = async (file, text) => { const temporary = file + '.' + randomUUID().slice(0, 8); await writeFile(temporary, text, {mode: 0o600}); await rename(temporary, file); };
     await put(catalog, JSON.stringify(await codexCatalog({model: descriptor.model})));
-    await put(path.join(home, 'config.toml'), codexConfig({model: descriptor.model, effort: descriptor.reasoningEffort, catalog}));
-    const gateway = await startCodexGateway({forward: model.forward, mcp});
+    await put(path.join(home, 'config.toml'), codexConfig({model: descriptor.model, effort: descriptor.reasoningEffort, catalog}) + '\n' + await windowsSandboxSettings());
+    const gateway = await startCodexGateway({forward: model.forward, mcp, onWait});
     const launch = {args: ['-s', sandbox, '-c', `model_providers.snc.base_url=${JSON.stringify(gateway.url)}`, '-c', `mcp_servers.snc.url=${JSON.stringify(gateway.url.replace(/\/v1$/u, '/mcp'))}`,
       '-c', `developer_instructions=${JSON.stringify(developer)}`,
       // The reasoning level chosen in the command prompt for this request (else the connection's, else the model's).
@@ -1120,7 +1136,7 @@ export function createWorkAgent({directory, codexData = null, account = () => ''
 
   // One Codex task outside a run's thread (an agent of a swarm): its own `codex exec` in an empty folder, read-only,
   // with only the tools given. Resolves with its last message.
-  async function codexAgent(model, {developer, tools, prompt, signal, onPhase = () => {}, timeout = 15 * 60000, effort}) {
+  async function codexAgent(model, {developer, tools, prompt, signal, onPhase = () => {}, timeout = null, effort}) {
     const scratch = await mkdtemp(path.join(os.tmpdir(), 'snc-codex-agent-'));
     let gateway;
     try {
@@ -1135,7 +1151,8 @@ export function createWorkAgent({directory, codexData = null, account = () => ''
         gentle(child);
         const stop = () => killTree(child);
         signal?.addEventListener('abort', stop, {once: true});
-        const timer = setTimeout(stop, timeout);
+        // No limit unless one is given: an agent of a swarm ends with its task or when the run is stopped.
+        const timer = timeout ? setTimeout(stop, timeout) : null;
         let buffer = '', stderr = '', final = '', error = null;
         const line = text => {
           let event;
@@ -1185,10 +1202,20 @@ export function createWorkAgent({directory, codexData = null, account = () => ''
     const work = await workContext(run);
     mark(run,'context');
     const {root} = work;
+    // 학습: what earlier work for this 업무·직원·프로젝트, in this folder or everywhere taught, fitting this request.
+    const learned = lessons ? await lessons.relevant({scope: run.target ?? run.route, folder: root, goal: run.goal}).catch(() => []) : [];
+    mark(run,'lessons');
     const state = {n: 0, items: new Map(), pending: '', final: '', texts: new Map(), seen: new Map(), root, usage: {input: 0, output: 0}};
     // Codex 전체 허용 (설정 › AI API 연동): no sandbox, and the app asks no approvals.
     run.fullAccess = model.workEngine?.fullAccess === true;
-    const {binary, launch, gateway} = await codexLaunch(model, {effort: run.effort, developer: codexRules(run, work), mcp: mcpResponder(codexTools(run, root, state)),
+    // The model server busy or briefly down: the gateway waits and asks again; the wait shows as one step.
+    const onWait = ({status, seconds, attempt}) => {
+      const label = `모델 서버 대기 · ${status === 'connection' ? '연결 안 됨' : status} · ${seconds}초 뒤 다시 요청 (${attempt}번째)`;
+      const last = run.steps.at(-1);
+      if (last?.action === 'note' && last.label?.startsWith('모델 서버 대기')) Object.assign(last, {label});
+      else run.steps.push({step: ++state.n, action: 'note', label, ok: true, started: Date.now(), output: '모델 서버가 바쁘거나 잠시 응답하지 않아 기다렸다가 같은 요청을 다시 보냅니다. 대화는 이어집니다.'});
+    };
+    const {binary, launch, gateway} = await codexLaunch(model, {effort: run.effort, onWait, developer: codexRules(run, work, learned), mcp: mcpResponder(codexTools(run, root, state)),
       sandbox: run.fullAccess ? 'danger-full-access' : 'workspace-write'});
     mark(run,'launch');
     run.engine = 'codex';
@@ -1209,13 +1236,20 @@ export function createWorkAgent({directory, codexData = null, account = () => ''
       run.codexRules = createHash('sha256').update(appRules(run).join('\n')).digest('hex').slice(0, 16);
       if (thread && previous?.codexRules !== run.codexRules)
         prompt = '[SNC 앱 안내 · 이 대화가 시작된 뒤 앱의 규칙이 바뀌었습니다. 이번 요청부터 따르세요.]\n' + appRules(run).join('\n') + '\n\n[요청]\n' + prompt;
+      // A continued thread has the lessons it was given; the ones it has not seen yet go with this turn.
+      const given = new Set(thread ? previous?.lessonsGiven ?? [] : []);
+      const fresh = learned.filter(lesson => !given.has(lesson.id));
+      if (thread && fresh.length) prompt = '[SNC 학습 · 이전 작업에서 배운 것. 맞으면 그대로 쓰고, 지금 파일과 다르면 파일을 따르세요.]\n' + lessonsText(fresh) + '\n\n[요청]\n' + prompt;
+      run.lessonsGiven = [...new Set([...given, ...learned.map(lesson => lesson.id)])].slice(-200);
+      if (learned.length) run.steps.push({step: ++state.n, action: 'note', label: `학습 ${learned.length}개 적용`, ok: true, started: Date.now(), output: lessonsText(learned)});
       if (run.along) {
         const along = await writeAlong(run);
         images = along.images;
         if (along.note) prompt += '\n\n' + along.note;
       }
       for (let round = 0; ; round++) {
-        const timeout = turnTimeout({total: minutesFor(run) * 60000, used: Date.now() - run.started, budget: run.budget, wrapped});
+        const limit = minutesFor(run);
+        const timeout = limit ? turnTimeout({total: limit * 60000, used: Date.now() - run.started, budget: run.budget, wrapped}) : null;
         // Whether this turn goes on with the session's Codex conversation (shown under the answer).
         if (round === 0) run.codexContinued = Boolean(thread);
         let turn = await codexTurn(run, {binary, launch, root, prompt, thread, state, timeout, images: round === 0 ? images : []});
@@ -1300,6 +1334,9 @@ export function createWorkAgent({directory, codexData = null, account = () => ''
         description: 'Search the SNC knowledge bank (지식 뱅크): the team\'s skills, workflows (업무), employees (직원), projects (프로젝트), wiki documents and the user\'s past work records. Returns titles, kinds, ids and summaries; read one with read_knowledge.'},
       {name: 'read_knowledge', action: 'document', inputSchema: {...object({kind: {type: 'string'}, id: {type: 'string'}}), required: ['kind', 'id']}, annotations: {readOnlyHint: true},
         description: 'Read one knowledge bank document found with search_knowledge (its kind and id as given).'},
+      {name: 'save_lesson', action: 'lesson', inputSchema: {...object({text: {type: 'string', description: 'the lesson in one or two concrete Korean sentences (≤600 characters)'},
+        applies_to: {type: 'string', enum: ['target', 'folder', 'everywhere'], description: 'target: this 업무·직원·프로젝트 (the default; the work folder when none was chosen), folder: this work folder, everywhere: all the user\'s work'}}), required: ['text']},
+        description: 'Save what this work taught you that is worth reusing next time (SNC 학습): how this project builds, runs or is tested, a convention or rule here, a cause and its fix, where something is, what the user prefers. It is given to you again when work starts for the same 업무·직원·프로젝트 or in the same folder. One lesson per call, concrete (commands, file names, settings); no secrets, passwords or personal data, and nothing true only for this one request.'},
       {name: 'list_connections', action: 'connections', inputSchema: object({}), annotations: {readOnlyHint: true},
         description: 'The user\'s registered API and MCP connections (SNC 설정 › 연결): name, kind, parameters and whether a call may change data.'},
       {name: 'call_connection', action: 'connection', inputSchema: {...object({name: {type: 'string'}, request: {type: 'string', description: 'what to look up or do, in Korean'},
@@ -1334,12 +1371,14 @@ export function createWorkAgent({directory, codexData = null, account = () => ''
       ? 'You are running inside the SNC Workspace app with full access (the user turned off your sandbox and the app\'s approvals): run commands, installs, network and Git yourself. Never change the system or do what cannot be undone (sudo, formatting disks, deleting outside the work folder, force push). The SNC tools (MCP server snc) also give you: run_command (dev servers in the background)'
       : 'You are running inside the SNC Workspace app. Your sandbox has no network and cannot write .git. The SNC tools (MCP server snc) do what it cannot: run_command (network, package installs, Git writes, dev servers in the background, with the user\'s approval where needed)') + ', serve_folder, e2e_test (Playwright in the SNC work browser, import from \'snc-e2e\'), the SNC work browser itself (browser_open, browser_read, browser_act) and browser_swarm (several Codex agents at once, each with its own tab and cursor, for independent parts), save_pdf (a PDF report in the SNC PDF template the user chose; use it whenever a PDF or report document is asked for), the team\'s knowledge bank (search_knowledge, read_knowledge: skills, 업무, 직원, 프로젝트, wiki, past work records) and the user\'s API/MCP connections (list_connections, call_connection).',
       'A word like @name or @"name with spaces" in the user\'s request names one of the user\'s connections (SNC 설정 › 연결, Nexus, MCP or API): call it with call_connection (key=value words right after it are its args).',
+      'Learn as you work (SNC 학습): when this work showed you something you or a teammate would otherwise have to find out again — how to build, run or test here, a rule or convention, a cause and its fix, where something lives, what the user prefers or corrected — save it with save_lesson before you finish (at most three per request, only what is reusable).',
       'PDFs and report documents: always make them with save_pdf, which lays them out in the PDF template the user chose in SNC (설정 › PDF 양식). Gather the content first (read files, run commands, call connections), then pass it as title, summary, facts and sections; give path when the user names a file. Never make a PDF yourself (no PDF skill or plugin of yours, reportlab, cairo, LaTeX, a browser\'s print, or a converter); if save_pdf fails, say why instead.',
       'Browser work and browser tests run only in the SNC work browser, which the app shows: use browser_open/browser_read/browser_act, browser_swarm, e2e_test, or run_command for a project\'s own Playwright (its launch connects to the work browser by itself). Never open the system browser (start, xdg-open, open, explorer, Start-Process, python -m webbrowser), never start a browser of your own (chrome/msedge --headless, a headed run, Selenium, Puppeteer launch) and do not run browser tests inside your sandbox.'];
   }
-  function codexRules(run, work) {
+  function codexRules(run, work, learned = []) {
     const notes = (work?.guides ?? []).filter(guide => guide.name !== 'AGENTS.md').map(guide => guide.text);
     return [...appRules(run),
+      learned.length ? 'Lessons from earlier work here (SNC 학습: saved by you or the user in earlier runs for this 업무·직원·프로젝트, this work folder or everywhere). Reuse them instead of finding the same thing out again; when one no longer matches the files, follow the files and save the corrected lesson:\n' + lessonsText(learned) : '',
       run.context ? `Work target of this request (SNC 업무·직원·프로젝트${run.route?.name ? `: ${run.route.name}, identified from the request` : ', chosen by the user for the session'}). Apply it as far as the request covers it, and name it when asked:\n` + clip(run.context, 4000) : '',
       notes.length ? 'Project instructions:\n' + notes.join('\n\n') : '',
       work?.map ? 'Project map (the analysed file and resource maps of this project; use it to find where things are, then read the files):\n' + work.map.brief : '',
@@ -1363,7 +1402,8 @@ export function createWorkAgent({directory, codexData = null, account = () => ''
       const stop = () => killTree(child);
       run.controller.signal.addEventListener('abort', stop, {once: true});
       let timedOut = false;
-      const timer = setTimeout(() => { timedOut = true; stop(); }, timeout);
+      // No timer without a budget: the turn runs until Codex ends it or the user stops it.
+      const timer = timeout ? setTimeout(() => { timedOut = true; stop(); }, timeout) : null;
       let buffer = '', stderr = '', failure = null, queue = Promise.resolve();
       const line = text => {
         if (!text.trim()) return;
@@ -1648,7 +1688,7 @@ export function createWorkAgent({directory, codexData = null, account = () => ''
     // integrations: the user's API/MCP connections for this run ({list(), writes(name), call({name, request, args}, signal)}).
     // minutes: a time budget (1–1440) the work is planned to and ends by; estimate: estimate the time before working.
     // attachments [{name, text}], images [{name, mime, base64}] and skills [id] go to Codex with the request.
-    start({sessionId, goal, mode = 'task', level, size, route, context = '', connection, script, language, integrations, minutes, estimate, attachments, images, skills, effort}) {
+    start({sessionId, goal, mode = 'task', level, size, route, target, context = '', connection, script, language, integrations, minutes, estimate, attachments, images, skills, effort}) {
       if (typeof sessionId !== 'string' || !/^[A-Za-z0-9-]{1,80}$/u.test(sessionId)) throw new Error('세션을 확인하세요.');
       if (typeof goal !== 'string' || !goal.trim() || goal.length > 8000) throw new Error('작업 내용을 확인하세요.');
       if (mode === 'script' && (typeof script !== 'string' || !script.trim() || script.length > 20000 || !scriptShells.test(String(language ?? ''))))
@@ -1668,7 +1708,9 @@ export function createWorkAgent({directory, codexData = null, account = () => ''
       const run = {id, sessionId, mode, level: levelOf(mode, level, size), ...(known ? {route: known} : {}), goal: goal.trim(), context: String(context ?? '').slice(0, 6000), connection, status: 'RUNNING', phase: 'READING',
         ...(mode === 'script' ? {script, language: String(language).toLowerCase()} : {}),
         steps: [], changes: [], plan: [], notes: [], backups: {}, after: {}, servers: [], services: [], controller: new AbortController(), started: Date.now(),
-        ...(integrations ? {integrations} : {}), ...(minutes ? {budget: minutes} : {}), ...(along ? {along} : {}), ...(effort ? {effort} : {})};
+        ...(integrations ? {integrations} : {}), ...(minutes ? {budget: minutes} : {}), ...(along ? {along} : {}), ...(effort ? {effort} : {}),
+        // The 업무·직원·프로젝트 the user chose for this work (its page, or the session's): lessons are saved and found for it.
+        ...(validScope(target) ? {target: validScope(target)} : {})};
       // The content a file had before this run first changed it, kept so the run can be undone.
       run.keep = async (name, before) => {
         if (Object.hasOwn(run.backups, name)) return;

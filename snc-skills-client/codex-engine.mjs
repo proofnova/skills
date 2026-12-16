@@ -12,6 +12,7 @@ import http from 'node:http';
 import {randomBytes, timingSafeEqual} from 'node:crypto';
 import {constants} from 'node:fs';
 import {access, mkdir, readdir, readFile, realpath, writeFile} from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {repairPatch} from './patch-text.mjs';
@@ -170,6 +171,22 @@ export async function codexCatalog({model, contextWindow = 131072}) {
   }]};
 }
 
+// On Windows, how Codex sandboxes commands ([windows] in the user's own Codex config, e.g. sandbox = "elevated" set up
+// once by the Codex app): the app's Codex home gets the same table, so the sandbox that works on this PC is used
+// (with the account mode this came from the user's config; without it Codex may try a sandbox this PC has not set up).
+export async function windowsSandboxSettings({env = process.env, platform = process.platform, home = os.homedir()} = {}) {
+  if (platform !== 'win32') return '';
+  const text = await readFile(path.join(env.CODEX_HOME || path.join(home, '.codex'), 'config.toml'), 'utf8').catch(() => '');
+  const lines = text.split(/\r?\n/u), out = [];
+  let inside = false;
+  for (const line of lines) {
+    const header = /^\s*\[([^\]]+)\]\s*(?:#.*)?$/u.exec(line);
+    if (header) inside = header[1].trim() === 'windows';
+    if (inside) out.push(line);
+  }
+  return out.length ? out.join('\n').trim() + '\n' : '';
+}
+
 // CODEX_HOME/config.toml: the model through the gateway (its address comes per run with -c), no approvals inside
 // the workspace-write sandbox (the work folder only, no network), no history file and no update check.
 export function codexConfig({model, effort, catalog, developer}) {
@@ -254,8 +271,25 @@ export function toServerRequest(body) {
     if (item?.type === 'custom_tool_call_output') return {type: 'function_call_output', call_id: item.call_id, output: textOf(item.output)};
     return item;
   }) : body?.input;
-  return {body: {...body, ...(tools ? {tools} : {}), ...(input ? {input} : {})}, custom, flat};
+  // client_metadata is Codex's own bookkeeping (this PC's installation id, thread and window ids): the internal
+  // model needs none of it, and a strict server refuses the unknown field.
+  const {client_metadata: _metadata, ...rest} = body ?? {};
+  return {body: {...rest, ...(tools ? {tools} : {}), ...(input ? {input} : {})}, custom, flat};
 }
+
+// Fields of a Responses request a server may not take: when one refuses a request naming one of them, it goes again
+// without it (and without it for the rest of the run).
+const optionalFields = ['include', 'prompt_cache_key', 'parallel_tool_calls', 'store', 'service_tier', 'text', 'tool_choice', 'reasoning'];
+export function refusedFields(detail, body) {
+  const text = String(detail ?? '');
+  let sent;
+  try { sent = JSON.parse(body); } catch { return []; }
+  return optionalFields.filter(field => field in sent && new RegExp(`["'\`\\s.(/]${field}["'\`\\s.)/:,]|^${field}\\b`, 'u').test(text));
+}
+const withoutFields = (body, fields) => {
+  if (!fields.size) return body;
+  try { const value = JSON.parse(body); for (const field of fields) delete value[field]; return JSON.stringify(value); } catch { return body; }
+};
 
 // The input of a function call made for a custom tool: {"input": "..."} as asked, or the raw text a model sent.
 function customInput(argumentsText) {
@@ -328,6 +362,7 @@ export function sseTransformer(state) {
 }
 
 const routes = new Set(['/responses', '/models']);
+const defaultWaits = {first: 2000, longest: 60_000, total: 15 * 60_000};
 // Reasoning levels: the ones every Responses server takes, and all the app's Codex knows (the command prompt offers
 // these; a server that refuses one above high gets high instead, see startCodexGateway).
 const standardEfforts = ['low', 'medium', 'high'];
@@ -340,8 +375,9 @@ const withEffort = (body, effort) => {
 
 // The gateway: http://127.0.0.1:<port>/v1 for one run. forward({route, method, headers, body, signal}) sends the
 // request to the AI API with the key and returns its fetch Response. onRequest(info) is told of each request.
-export async function startCodexGateway({forward, onRequest, mcp}) {
+export async function startCodexGateway({forward, onRequest, onWait, mcp, waits = defaultWaits}) {
   let clamped = false;
+  const dropped = new Set();
   const token = randomBytes(24).toString('base64url');
   const expected = Buffer.from('Bearer ' + token);
   const server = http.createServer(async (request, response) => {
@@ -378,18 +414,43 @@ export async function startCodexGateway({forward, onRequest, mcp}) {
     }
     onRequest?.({route, method: request.method, size});
     let upstream;
-    const send = text => forward({route, method: request.method, body: text, signal: controller.signal,
+    const once = text => forward({route, method: request.method, body: text, signal: controller.signal,
       headers: {'content-type': 'application/json', accept: String(request.headers.accept ?? 'application/json')}});
+    // The model server busy (429, 503) or briefly down (502, 504, no connection): waited out here, so the conversation
+    // does not break — Codex gives up on a 429 at once. The server's Retry-After, else 2 s doubling up to a minute;
+    // at most waits.total in all. Stopping the work stops the wait.
+    const send = async text => {
+      const started = Date.now();
+      for (let attempt = 0; ; attempt++) {
+        let response, failure;
+        try { response = await once(text); } catch (error) { if (controller.signal.aborted) throw error; failure = error; }
+        const busy = failure || [429, 502, 503, 504].includes(response.status);
+        if (!busy) return response;
+        const after = Number(response?.headers.get('retry-after'));
+        const wait = Math.min(waits.longest, Number.isFinite(after) && after > 0 ? after * 1000 : waits.first * 2 ** attempt);
+        if (Date.now() - started + wait > waits.total) { if (failure) throw failure; return response; }
+        await response?.body?.cancel().catch(() => {});
+        onWait?.({status: failure ? 'connection' : response.status, seconds: Math.round(wait / 1000), attempt: attempt + 1});
+        await new Promise((resolve, reject) => {
+          const timer = setTimeout(resolve, wait);
+          controller.signal.addEventListener('abort', () => { clearTimeout(timer); reject(new Error('stopped')); }, {once: true});
+        });
+      }
+    };
     try {
-      if (clamped && body && route === '/responses') body = withEffort(body, 'high');
+      const responses = Boolean(body) && route === '/responses';
+      if (responses) { if (clamped) body = withEffort(body, 'high'); body = withoutFields(body, dropped); }
       upstream = await send(body);
-      // A reasoning level above high (xhigh, max, ultra) that the AI API's server does not take: asked again at high,
-      // and from then on for the rest of this run.
-      const effort = body && route === '/responses' ? effortOf(body) : null;
-      if (effort && !standardEfforts.includes(effort) && [400, 422].includes(upstream.status)) {
+      // A refusal the request can do without (at most three tries): a reasoning level above high (xhigh, max, ultra)
+      // goes again at high, an optional field the server names goes again without it — and so for the rest of the run.
+      for (let attempt = 0; responses && attempt < 3 && [400, 422].includes(upstream.status); attempt++) {
         const detail = await upstream.text();
-        if (/effort|reasoning/iu.test(detail)) { clamped = true; body = withEffort(body, 'high'); upstream = await send(body); }
-        else upstream = new Response(detail, {status: upstream.status, headers: upstream.headers});
+        const effort = effortOf(body);
+        const fields = refusedFields(detail, body).filter(field => !(field === 'reasoning' && effort && !standardEfforts.includes(effort)));
+        if (effort && !standardEfforts.includes(effort) && /effort|reasoning/iu.test(detail)) { clamped = true; body = withEffort(body, 'high'); }
+        else if (fields.length) { for (const field of fields) dropped.add(field); body = withoutFields(body, dropped); }
+        else { upstream = new Response(detail, {status: upstream.status, headers: upstream.headers}); break; }
+        upstream = await send(body);
       }
     } catch (error) {
       return fail(502, 'AI API request failed: ' + (error?.cause?.code ?? error?.message ?? 'error'));

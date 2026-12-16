@@ -121,6 +121,14 @@ const maxImage = 8 * 1024 * 1024;
 export const imageType = name => imageTypes[path.extname(String(name)).toLowerCase()] ?? null;
 const sizeLimit = name => imageType(name) ? maxImage : maxFile;
 
+// Whether two paths are the same directory on disk (device and file id), however they are written.
+async function sameDirectory(a, b) {
+  try {
+    const [one, two] = await Promise.all([stat(a, {bigint: true}), stat(b, {bigint: true})]);
+    return one.isDirectory() && two.isDirectory() && one.dev === two.dev && one.ino === two.ino && one.ino !== 0n;
+  } catch { return false; }
+}
+
 async function localFile(root, name, limit = sizeLimit(name)) {
   const file = path.join(root, ...name.split('/'));
   let handle;
@@ -141,7 +149,8 @@ async function localFile(root, name, limit = sizeLimit(name)) {
     return offset > limit || offset !== opened.size ? {omitted:true} : buffer.subarray(0, offset);
   } catch (error) {
     if (['ENOENT','ENOTDIR'].includes(error.code)) return null;
-    if (['EACCES','EPERM','ELOOP'].includes(error.code)) return {omitted:true};
+    // Windows: a file another program holds open (EBUSY: Office's ~$ files, a running database) is left out, not an error.
+    if (['EACCES','EPERM','ELOOP','EBUSY','EIO','UNKNOWN'].includes(error.code)) return {omitted:true};
     throw error;
   } finally { await handle?.close(); }
 }
@@ -823,14 +832,24 @@ async function gitFilesByListing(directory, repository) {
 }
 
 const walkSkipped = new Set(['.git','node_modules','.venv','venv','__pycache__','.pytest_cache','.gradle','.next','.nuxt']);
+const unreadable = new Set(['EPERM','EACCES','EBUSY','ELOOP','ENOENT','ENOTDIR','EIO','UNKNOWN','EINVAL']);
 async function walk(root) {
   const names = [];
   let visited = 0;
   let limited = false;
   async function scan(relative) {
     const directory = path.join(root,relative);
-    if (await realpath(directory) !== directory) return;
-    const entries = await readdir(directory,{withFileTypes:true});
+    // A folder that cannot be read (Windows: access denied, a junction, a cloud placeholder; a link loop) is passed
+    // over instead of failing the whole folder — the work folder itself must be readable.
+    let entries;
+    try {
+      if (await realpath(directory) !== directory) return;
+      entries = await readdir(directory,{withFileTypes:true});
+    } catch (error) {
+      if (!relative || !unreadable.has(error.code)) throw error;
+      limited = true;
+      return;
+    }
     entries.sort((a,b)=>a.name.localeCompare(b.name));
     for (const entry of entries) {
       const name = relative ? `${relative}/${entry.name}` : entry.name;
@@ -1053,7 +1072,8 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
     latest = null;
     if (!state) return {folder:id ? null : selectedFolder ?? null,basis:null,files:[]};
     const {folder,repository,baseline} = state;
-    if (await realpath(folder) !== folder) throw new Error('작업 폴더의 위치가 변경되었습니다. 작업 폴더를 다시 선택하세요.');
+    const actual = await realpath(folder).catch(()=>null);
+    if (actual !== folder && !(actual && await sameDirectory(actual,folder))) throw new Error('작업 폴더의 위치가 변경되었습니다. 작업 폴더를 다시 선택하세요.');
     // In Git, one status gives the files, the branch, ahead/behind and the stash count (source.fast).
     const source = repository ? await gitFiles(folder,repository) : await walk(folder);
     const branch = repository ? (source.fast ? source.branch : await currentBranch(repository)) : null;
@@ -1520,7 +1540,9 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
       const state = await load(id);
       if (!state?.folder) return {folder:null};
       const root = await realpath(state.folder).catch(()=>null);
-      return {folder:root === state.folder ? root : null};
+      if (root === state.folder) return {folder:root};
+      // The same folder written another way (Windows: letter case, a mapped drive, 8.3 names): still this session's.
+      return {folder:root && await sameDirectory(root,state.folder) ? state.folder : null};
     }
     if (action === 'remove') {
       if (id) await unlink(statePath(id)).catch(error=>{if (error.code !== 'ENOENT') throw error;});

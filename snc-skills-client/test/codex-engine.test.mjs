@@ -83,6 +83,55 @@ test('the gateway takes only its token, adds the key on the app side and convert
 
 // xhigh, max and ultra go to the server as asked; a server that refuses such a level gets the request again at high,
 // and every later request of the run goes at high. Other refusals come back as they are.
+// A strict internal model server: Codex's own bookkeeping (client_metadata) is never sent, and an optional field the
+// server names in a refusal goes again without it for the rest of the run.
+test('the gateway leaves out client_metadata and retries without an optional field the server refuses', async t => {
+  const {windowsSandboxSettings} = await import('../codex-engine.mjs');
+  const sent = [];
+  const gateway = await startCodexGateway({forward: async request => {
+    const body = JSON.parse(request.body);
+    sent.push(Object.keys(body).sort().join(','));
+    if ('include' in body) return Response.json({error: {message: "1 validation error: 'include' is not supported"}}, {status: 400});
+    return Response.json({output: []});
+  }});
+  t.after(() => gateway.close());
+  const ask = () => fetch(gateway.url + '/responses', {method: 'POST', headers: {authorization: 'Bearer ' + gateway.token},
+    body: JSON.stringify({model: 'm', input: [], include: ['reasoning.encrypted_content'], prompt_cache_key: 'k', client_metadata: {installation_id: 'x'}})});
+  assert.equal((await ask()).status, 200);
+  assert.equal((await ask()).status, 200);
+  assert.deepEqual(sent, ['include,input,model,prompt_cache_key', 'input,model,prompt_cache_key', 'input,model,prompt_cache_key']);
+  // Windows: the [windows] table of the user's own Codex config goes into the app's (nothing elsewhere).
+  const home = await folder(t, 'snc-codex-winhome-');
+  await mkdir(path.join(home, '.codex'));
+  await writeFile(path.join(home, '.codex', 'config.toml'), 'model = "gpt"\n\n[windows]\nsandbox = "elevated"\n\n[tui]\ntheme = "x"\n');
+  assert.equal(await windowsSandboxSettings({platform: 'win32', home, env: {}}), '[windows]\nsandbox = "elevated"\n');
+  assert.equal(await windowsSandboxSettings({platform: 'linux', home, env: {}}), '');
+});
+
+// The model server busy (429 with Retry-After, 503) or not answering: the gateway waits and asks again, so Codex
+// (which gives up on a 429 at once) never sees it and the conversation does not break; past the total it answers.
+test('the gateway waits out 429 and brief outages of the model server instead of failing the conversation', async t => {
+  let calls = 0;
+  const waited = [];
+  const gateway = await startCodexGateway({waits: {first: 10, longest: 50, total: 2000}, onWait: info => waited.push(info), forward: async () => {
+    calls++;
+    if (calls === 1) return Response.json({error: {message: 'busy'}}, {status: 429, headers: {'retry-after': '0'}});
+    if (calls === 2) return Response.json({error: {message: 'unavailable'}}, {status: 503});
+    if (calls === 3) throw new TypeError('fetch failed');
+    return Response.json({output: []});
+  }});
+  t.after(() => gateway.close());
+  const ask = () => fetch(gateway.url + '/responses', {method: 'POST', headers: {authorization: 'Bearer ' + gateway.token}, body: JSON.stringify({model: 'm', input: []})});
+  assert.equal((await ask()).status, 200);
+  assert.equal(calls, 4);
+  assert.deepEqual(waited.map(item => item.status), [429, 503, 'connection']);
+  // Still busy after the total wait: the refusal goes to Codex as it is.
+  const busy = await startCodexGateway({waits: {first: 20, longest: 20, total: 100}, forward: async () => Response.json({error: {message: 'busy'}}, {status: 429})});
+  t.after(() => busy.close());
+  const refused = await fetch(busy.url + '/responses', {method: 'POST', headers: {authorization: 'Bearer ' + busy.token}, body: JSON.stringify({model: 'm', input: []})});
+  assert.equal(refused.status, 429);
+});
+
 test('a reasoning level above high that the server refuses is sent again at high', async t => {
   const efforts = [];
   const gateway = await startCodexGateway({forward: async request => {
@@ -403,7 +452,7 @@ test("with the Codex engine the app's tools (commands outside the sandbox, conne
   assert.equal(state.status, 'COMPLETED', state.error);
   assert.ok(approved);
   const report = JSON.parse(state.summary);
-  assert.deepEqual(report.names, ['run_command', 'background_output', 'serve_folder', 'e2e_test', 'browser_open', 'browser_read', 'browser_act', 'browser_swarm', 'save_pdf', 'search_knowledge', 'read_knowledge', 'list_connections', 'call_connection']);
+  assert.deepEqual(report.names, ['run_command', 'background_output', 'serve_folder', 'e2e_test', 'browser_open', 'browser_read', 'browser_act', 'browser_swarm', 'save_pdf', 'search_knowledge', 'read_knowledge', 'save_lesson', 'list_connections', 'call_connection']);
   assert.match(report.found, /^1\. 배포 가이드 \(kind: skill, id: deploy-guide\)\n   스테이징 먼저 배포/u);
   assert.equal(report.read, '# 배포 가이드\n\n1. 스테이징\n2. 운영');
   assert.deepEqual(searched, ['배포 절차']);
@@ -434,6 +483,37 @@ test('a Codex turn stops before the budget ends, leaving time to wrap up', async
   assert.equal(turnTimeout({total: 30 * 60000, used: 26 * 60000, budget: 30, wrapped: true}), 5 * 60000);
   assert.equal(turnTimeout({total: 20 * 60000, used: 0}), 20 * 60000);
   assert.equal(turnTimeout({total: 20 * 60000, used: 30 * 60000}), 30000);
+});
+
+// No work time limit: without a budget the user gave (/시간 …), a Codex turn gets no timer (it runs until Codex ends it
+// or 중지); with one, the turn is timed to it.
+test('without a time budget a Codex turn has no time limit; with one it is timed to the budget', async t => {
+  const root = await folder(t, 'snc-codex-nolimit-');
+  const store = await folder(t, 'snc-codex-nolimit-store-');
+  await mkdir(path.join(root, 'src'));
+  await writeFile(path.join(root, 'src/cart.js'), 'export const total = (sum, percent) => sum - sum * percent;\n');
+  const bin = path.join(store, 'codex');
+  await writeFile(bin, fakeCodex);
+  await chmod(bin, 0o755);
+  const previous = process.env.SNC_CODEX_BIN;
+  process.env.SNC_CODEX_BIN = bin;
+  const original = globalThis.setTimeout;
+  const delays = [];
+  globalThis.setTimeout = (callback, ms, ...rest) => { if (ms >= 25_000) delays.push(ms); return original(callback, ms, ...rest); };
+  t.after(() => { globalThis.setTimeout = original; if (previous === undefined) delete process.env.SNC_CODEX_BIN; else process.env.SNC_CODEX_BIN = previous; });
+  const model = {workEngine: {engine: 'codex', wire_api: 'responses', model: 'qwen3.6'}, forward: async () => new Response('{}')};
+  const agent = createWorkAgent({directory: store, folderOf: async () => root, retryDelay: 10});
+  const run = async input => {
+    const {id} = agent.start({connection: async () => model, ...input});
+    for (const deadline = Date.now() + 60000; Date.now() < deadline && agent.status({id}).status === 'RUNNING'; await delay(50));
+    return agent.status({id});
+  };
+  delays.length = 0;
+  assert.equal((await run({sessionId: 'n1', goal: '할인 계산을 고쳐줘', level: 1})).status, 'COMPLETED');
+  assert.deepEqual(delays, [], 'no turn timer without a budget (level 1 used to stop at 4 minutes)');
+  delays.length = 0;
+  assert.equal((await run({sessionId: 'n2', goal: '할인 계산을 고쳐줘', minutes: 10})).status, 'COMPLETED');
+  assert.ok(delays.some(ms => ms > 8 * 60000 && ms <= 10 * 60000), delays.join(','));
 });
 
 // 성능개선 요구사항 T11: Korean tool arguments split mid-character, a completed call sent again and another call cut off

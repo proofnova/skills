@@ -3,12 +3,14 @@ import {codexPin,codexSetup,prepareCodex} from './codex-install.mjs';
 import {randomUUID} from 'node:crypto';
 import {mkdir,readFile,rename,unlink,writeFile} from 'node:fs/promises';
 import path from 'node:path';
+import {fileURLToPath} from 'node:url';
 import * as tls from 'node:tls';
 import {clientRoot,createLocalSearch,localBank,localDocument} from './local-search.mjs';
 import {createFileChanges} from './file-changes.mjs';
 import {createAgentBrowser} from './agent-browser.mjs';
 import {directLoopback,writeEndpoint} from './browser-endpoint.mjs';
 import {createWorkAgent} from './work-agent.mjs';
+import {createLessons} from './lessons.mjs';
 import {createProjectMaps} from './project-maps.mjs';
 import {createClientRecords} from './client-records.mjs';
 import {createModelProvider} from './model-provider.mjs';
@@ -26,7 +28,7 @@ const localServer = /^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/u.test(process.env.SNC
 const files=new Map([
   ['/','index.html'],['/activation/','activation.html'],['/activation/style.css','activation.css'],
   ['/activation/form.js','activation.js'],
-  ...['app.js','loading.mjs','toast.mjs','prompt-history.mjs','console-view.mjs','file-changes-view.mjs','browser-view.mjs','report-view.mjs','report-templates.mjs','report-print.css','console.css','graph3d.js','organization.js','project-maps-view.mjs','organization.css','style.css','typography.css','workspace.css','theme.css','monitoring-command.mjs','file-proposals.mjs','work-command.mjs','integrations-view.mjs','integration-reference.mjs','integrations.css',
+  ...['app.js','loading.mjs','toast.mjs','lessons-view.mjs','prompt-history.mjs','console-view.mjs','file-changes-view.mjs','browser-view.mjs','report-view.mjs','report-templates.mjs','report-print.css','console.css','graph3d.js','organization.js','project-maps-view.mjs','organization.css','style.css','typography.css','workspace.css','theme.css','monitoring-command.mjs','file-proposals.mjs','work-command.mjs','integrations-view.mjs','integration-reference.mjs','integrations.css',
     'history-map.mjs','history-pipeline.mjs','history-map.css','model-provider-view.mjs',...reportTemplates.map(template=>`assets/report-${template.id}.png`),
     'assets/snc-ui-variable.woff2','assets/snc-heading-variable.woff2','assets/snc-sans-regular.woff2',
     'assets/snc-sans-bold.woff2','assets/snc-display.woff2','assets/snc-glass.webp'].map(name=>['/'+name,name]),
@@ -116,8 +118,13 @@ async function connectBrowsers(){
 // The work agent (Codex and its tools), created on first use: the work folders, the browser, the project maps and
 // the 지식 뱅크 (search_knowledge / read_knowledge) for the signed-in account.
 const codexData=()=>path.join(app.getPath('userData'),'codex');
+// 학습 (lessons.mjs): what work taught, per account, for the 업무·직원·프로젝트 pages and the next work.
+let lessonStore;
+const lessons=()=>lessonStore??=createLessons({directory:path.join(app.getPath('userData'),'lessons'),account:connectionIdentity});
 function agent(){
-  workAgent??=createWorkAgent({directory:path.join(app.getPath('userData'),'work-agent'),codexData:codexData(),account:connectionIdentity,
+  // Codex's settings and conversations (CODEX_HOME) live in the app folder's codex/home, beside the app's Codex, so they
+  // move with the app folder (codex-install.mjs codexHome).
+  workAgent??=createWorkAgent({directory:path.join(app.getPath('userData'),'work-agent'),codexData:codexData(),codexAppDir:path.dirname(fileURLToPath(import.meta.url)),account:connectionIdentity,lessons:lessons(),
     // Before Codex opens a work browser of its own: a registered 브라우저 원격 디버깅 browser that is running now.
     browser:async(name,value)=>{
       if(name==='start'){
@@ -301,6 +308,22 @@ async function serve(request){
         return json(agent().start({...input,connection:()=>modelConnection().connection(account),integrations:{
           list:()=>integrations().agentList(account),writes:name=>integrations().agentWrites(account,name),
           call:(call,signal)=>integrations().agentCall(account,call,signal)}}));
+      }
+      // 학습: the lessons of a 업무·직원·프로젝트 (or a folder), added, edited and removed by the user.
+      if(route.startsWith('/api/lessons/')){
+        const action=route.slice('/api/lessons/'.length);
+        if(!['list','add','update','remove'].includes(action))return json({},404);
+        if(request.method!=='POST')return json({},405);
+        const body=await request.text();
+        if(Buffer.byteLength(body)>16000)return json({error:'학습 요청이 너무 큽니다.'},413);
+        await records.prepare(settings);
+        const input=JSON.parse(body||'{}');
+        try{
+          if(action==='list')return json({lessons:await lessons().list({scope:input.scope,folder:input.folder})});
+          if(action==='add')return json(await lessons().add({text:input.text,scope:input.scope,folder:input.folder,by:'user'}));
+          if(action==='update')return json(await lessons().update({id:input.id,text:input.text}));
+          return json(await lessons().remove({id:input.id}));
+        }catch(error){return json({error:error.message},409);}
       }
       if(route.startsWith('/api/local-model/')){
         const action=route.slice('/api/local-model/'.length);
