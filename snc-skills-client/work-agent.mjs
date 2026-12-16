@@ -14,7 +14,7 @@ import {fileURLToPath} from 'node:url';
 import {createMouseSwarm, swarmReport, swarmTasks} from './mouse-swarm.mjs';
 import {gentle} from './background.mjs';
 import {repairPatch} from './patch-text.mjs';
-import {codexCatalog, codexConfig, exploration, findCodex, mcpResponder, overrideCodex, quietCodexNotice, shownCommand, startCodexGateway} from './codex-engine.mjs';
+import {codexCatalog, codexConfig, exploration, reasoningEfforts, findCodex, mcpResponder, overrideCodex, quietCodexNotice, shownCommand, startCodexGateway} from './codex-engine.mjs';
 import {codexPin, codexSetup, installedCodex, preparedCodex} from './codex-install.mjs';
 import {compareLines} from './web/file-changes-view.mjs';
 
@@ -22,7 +22,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 // estimate: how long the work would take, without doing it.
 const modes = ['task', 'goal', 'script', 'estimate'];
 // Reasoning levels the command prompt offers for one request (the levels the app's Codex model catalog declares).
-export const efforts = ['low', 'medium', 'high'];
+export const efforts = reasoningEfforts;
 // A task runs at its level (1–50): the higher, the more steps and time it may take, the more reviews it gets, and from
 // 31 it is planned from success criteria and reviewed until they are met. A goal runs at 50. Each level's limits lie
 // on smooth curves through these points, so every level is a little roomier than the one below. A level rises while

@@ -81,6 +81,31 @@ test('the gateway takes only its token, adds the key on the app side and convert
   assert.equal(JSON.parse(sent[0].body).tools[0].type, 'function');
 });
 
+// xhigh, max and ultra go to the server as asked; a server that refuses such a level gets the request again at high,
+// and every later request of the run goes at high. Other refusals come back as they are.
+test('a reasoning level above high that the server refuses is sent again at high', async t => {
+  const efforts = [];
+  const gateway = await startCodexGateway({forward: async request => {
+    const effort = JSON.parse(request.body).reasoning?.effort;
+    efforts.push(effort);
+    if (!['low', 'medium', 'high'].includes(effort)) return Response.json({error: {message: `reasoning.effort '${effort}' is not supported`}}, {status: 400});
+    return Response.json({output: []});
+  }});
+  t.after(() => gateway.close());
+  const ask = effort => fetch(gateway.url + '/responses', {method: 'POST', headers: {authorization: 'Bearer ' + gateway.token},
+    body: JSON.stringify({model: 'm', input: [], reasoning: {effort}})});
+  assert.equal((await ask('high')).status, 200);
+  assert.equal((await ask('ultra')).status, 200);
+  assert.equal((await ask('max')).status, 200);
+  assert.deepEqual(efforts, ['high', 'ultra', 'high', 'high']);
+  const other = await startCodexGateway({forward: async () => Response.json({error: {message: 'context too long'}}, {status: 400})});
+  t.after(() => other.close());
+  const refused = await fetch(other.url + '/responses', {method: 'POST', headers: {authorization: 'Bearer ' + other.token},
+    body: JSON.stringify({model: 'm', input: [], reasoning: {effort: 'xhigh'}})});
+  assert.equal(refused.status, 400);
+  assert.match(await refused.text(), /context too long/u);
+});
+
 test('Codex config, binary search and how its commands are shown', () => {
   const config = codexConfig({model: 'qwen "3.6"', effort: 'low', catalog: '/x/catalog.json', developer: 'Korean\nrules'});
   assert.match(config, /^model = "qwen \\"3\.6\\""$/mu);
@@ -234,7 +259,7 @@ test('even signed in to Codex on this PC, Codex runs only on the app\'s AI API (
   const model = {workEngine: {engine: 'codex', wire_api: 'responses', model: 'qwen3.6'}, forward: async () => new Response('{}'),
     agent: async () => { throw new Error('not used'); }, review: async () => { throw new Error('not used'); }};
   const agent = createWorkAgent({directory: store, folderOf: async () => root, retryDelay: 10});
-  assert.throws(() => agent.start({sessionId: 's0', goal: '할인', effort: 'xhigh', connection: async () => model}), /추론 수준/u);
+  assert.throws(() => agent.start({sessionId: 's0', goal: '할인', effort: 'extreme', connection: async () => model}), /추론 수준/u);
   const {id} = agent.start({sessionId: 's1', goal: '할인 계산을 고쳐줘', effort: 'low', connection: async () => model});
   for (const deadline = Date.now() + 60000; Date.now() < deadline && agent.status({id}).status === 'RUNNING'; await delay(50));
   const state = agent.status({id});

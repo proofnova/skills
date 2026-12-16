@@ -822,6 +822,7 @@ async function gitFilesByListing(directory, repository) {
   return {names:[...names],baseline,normalize,head,candidates};
 }
 
+const walkSkipped = new Set(['.git','node_modules','.venv','venv','__pycache__','.pytest_cache','.gradle','.next','.nuxt']);
 async function walk(root) {
   const names = [];
   let visited = 0;
@@ -834,6 +835,8 @@ async function walk(root) {
     for (const entry of entries) {
       const name = relative ? `${relative}/${entry.name}` : entry.name;
       if (!safeName(name)) continue;
+      // Git's own records and installed dependencies are never work to compare (and are most of a folder's files).
+      if (entry.isDirectory() && walkSkipped.has(entry.name)) continue;
       if (++visited > maxEntries) { limited = true; return; }
       if (entry.isDirectory()) await scan(name);
       if (entry.isFile()) names.push(name);
@@ -870,13 +873,26 @@ async function overview(root) {
   return {files,total};
 }
 
+// Reads files several at a time (one after another, a folder of thousands took seconds — longer still on Windows,
+// where each file opened is scanned); results come back in the order of names.
+const reading = 16;
+async function readAll(root, names) {
+  const files = new Array(names.length);
+  let next = 0;
+  await Promise.all(Array.from({length:Math.min(reading,names.length)},async()=>{
+    while (next < names.length) { const index = next++; files[index] = await localFile(root,names[index]); }
+  }));
+  return files;
+}
+
 async function snapshot(root) {
   const {names,limited} = await walk(root);
+  const read = await readAll(root,names);
   const entries = [];
   let bytes = 0;
   let omitted = Number(limited);
-  for (const name of names) {
-    const file = await localFile(root,name);
+  for (const [index,name] of names.entries()) {
+    const file = read[index];
     if (!file) continue;
     if (file.omitted || bytes + file.length > maxSnapshot) { entries.push([name,null]); omitted++; continue; }
     bytes += file.length;
@@ -1046,6 +1062,25 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
     const files = new Map();
     let omitted = repository ? 0 : baseline.omitted + Number(source.limited);
     let visited = 0;
+    // The files the loop below compares are read ahead, several at a time (in order of the loop).
+    const ahead = new Map(), queue = [];
+    for (const name of names) {
+      if (queue.length >= maxEntries) break;
+      if (repository && source.candidates && previous.get(name) !== undefined && !source.candidates.has(name)) continue;
+      if (safeName(name) && !isLog(name) && previous.get(name) !== null) queue.push(name);
+    }
+    let started = 0;
+    const startNext = () => {
+      if (started >= queue.length) return;
+      const name = queue[started++];
+      ahead.set(name, localFile(folder,name).catch(error=>({error})).finally(startNext));
+    };
+    for (let i = 0; i < reading; i++) startNext();
+    const readAhead = async name => {
+      const value = await (ahead.get(name) ?? localFile(folder,name));
+      if (value?.error) throw value.error;
+      return value;
+    };
     // An incomplete directory walk cannot prove that a missing path is new.
     for (const name of names) {
       const old = previous.get(name);
@@ -1066,7 +1101,7 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
       }
       if (old === null || (baseline?.limited && old === undefined)) continue;
       if (!repository && old === undefined && source.limited) continue;
-      const current = await localFile(folder,name);
+      const current = await readAhead(name);
       if (current?.omitted) { omitted++; continue; }
       if (!current && old === undefined) continue;
       if (current && old !== undefined) {
@@ -1494,7 +1529,9 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
     }
     let state = await load(id);
     if (action === 'choose') {
-      const selection = await pickFolder();
+      // The dialog opens where the last folder was chosen (this session's, else the last one on this PC).
+      const last = state?.folder ?? (await load(lastFolder).catch(()=>null))?.folder ?? selectedFolder ?? null;
+      const selection = await pickFolder(typeof last === 'string' && await realpath(last).catch(()=>null) === last ? last : undefined);
       if (!selection) return null;
       if (activeAccount !== account()) throw new Error('다시 연결한 뒤 작업 폴더를 선택하세요.');
       const folder = await realpath(selection);

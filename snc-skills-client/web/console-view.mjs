@@ -2332,16 +2332,16 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   // The reasoning level for the next requests (kept on this PC): 기본 is the AI API connection's setting.
   const effortKey = "snc.console.effort";
   const effortPicker = make("select", "", "console-model-picker console-effort-picker");
-  effortPicker.setAttribute("aria-label", "추론 수준");
-  effortPicker.title = "추론 수준 (낮을수록 빨리 답하고, 높을수록 오래 생각합니다)";
-  effortPicker.replaceChildren(...[["", "추론 기본"], ["low", "추론 낮음"], ["medium", "추론 보통"], ["high", "추론 높음"]]
+  effortPicker.setAttribute("aria-label", "Reasoning effort");
+  effortPicker.title = "Reasoning effort · 추론 수준 (낮을수록 빨리 답하고, 높을수록 오래 생각합니다)";
+  effortPicker.replaceChildren(...[["", "Default"], ["low", "Low"], ["medium", "Medium"], ["high", "High"], ["xhigh", "XHigh"], ["max", "Max"], ["ultra", "Ultra"]]
     .map(([value, label]) => Object.assign(make("option", label), { value })));
   try { effortPicker.value = window.localStorage.getItem(effortKey) ?? ""; } catch { effortPicker.value = ""; }
   if (effortPicker.selectedIndex < 0) effortPicker.value = "";
   function chosenEffort() { return effortPicker.value || undefined; }
   effortPicker.addEventListener("change", () => {
     try { window.localStorage.setItem(effortKey, effortPicker.value); } catch {}
-    msg(status, "다음 메시지부터 " + effortPicker.selectedOptions[0].textContent + "으로 보냅니다.");
+    msg(status, "다음 메시지부터 reasoning effort " + effortPicker.selectedOptions[0].textContent + "로 보냅니다.");
   });
   actions.append(addContext, folderButton, fileInput, imageInput, modelPicker, effortPicker, send, cancel);
   async function chooseFolder() {

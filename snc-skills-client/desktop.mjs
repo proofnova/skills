@@ -65,8 +65,9 @@ const connectionIdentity=()=>connection ? JSON.stringify([connection.server,conn
 const agentBrowser=createAgentBrowser({account:connectionIdentity,publishEndpoint:writeEndpoint,profileStore:()=>path.join(app.getPath('userData'),'work-browser-profile')});
 // The session work folders and their Git changes (file-changes.mjs), created on first use.
 function changes(){
-  fileChanges ??= createFileChanges(path.join(app.getPath('userData'),'file-changes'),async()=>{
-    const selection=await dialog.showOpenDialog(window,{title:'변경점을 확인할 작업 폴더 선택',properties:['openDirectory']});
+  fileChanges ??= createFileChanges(path.join(app.getPath('userData'),'file-changes'),async last=>{
+    // Opens in the folder chosen last (kept across restarts), so the same or a nearby folder is one click away.
+    const selection=await dialog.showOpenDialog(window,{title:'변경점을 확인할 작업 폴더 선택',properties:['openDirectory'],...(last?{defaultPath:last}:{})});
     return selection.canceled ? null : selection.filePaths[0];
   },{account:connectionIdentity,
     // PR/MR pages open in the system browser (PR/MR use this PC user's Git login; no token is kept).

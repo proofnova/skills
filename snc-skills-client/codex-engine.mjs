@@ -161,7 +161,7 @@ export async function codexCatalog({model, contextWindow = 131072}) {
   const instructions = await readFile(path.join(here, 'codex-instructions.md'), 'utf8');
   return {models: [{
     slug: model, display_name: model, description: 'SNC AI API', default_reasoning_level: 'medium',
-    supported_reasoning_levels: ['low', 'medium', 'high'].map(effort => ({effort, description: effort})),
+    supported_reasoning_levels: reasoningEfforts.map(effort => ({effort, description: effort})),
     shell_type: 'unified_exec', visibility: 'list', supported_in_api: true, priority: 1,
     apply_patch_tool_type: 'freeform', truncation_policy: {mode: 'tokens', limit: 10000},
     context_window: contextWindow, input_modalities: ['text'], experimental_supported_tools: [],
@@ -328,10 +328,20 @@ export function sseTransformer(state) {
 }
 
 const routes = new Set(['/responses', '/models']);
+// Reasoning levels: the ones every Responses server takes, and all the app's Codex knows (the command prompt offers
+// these; a server that refuses one above high gets high instead, see startCodexGateway).
+const standardEfforts = ['low', 'medium', 'high'];
+export const reasoningEfforts = [...standardEfforts, 'xhigh', 'max', 'ultra'];
+const effortOf = body => { try { return JSON.parse(body)?.reasoning?.effort ?? null; } catch { return null; } };
+const withEffort = (body, effort) => {
+  try { const value = JSON.parse(body); return value?.reasoning?.effort ? JSON.stringify({...value, reasoning: {...value.reasoning, effort}}) : body; }
+  catch { return body; }
+};
 
 // The gateway: http://127.0.0.1:<port>/v1 for one run. forward({route, method, headers, body, signal}) sends the
 // request to the AI API with the key and returns its fetch Response. onRequest(info) is told of each request.
 export async function startCodexGateway({forward, onRequest, mcp}) {
+  let clamped = false;
   const token = randomBytes(24).toString('base64url');
   const expected = Buffer.from('Bearer ' + token);
   const server = http.createServer(async (request, response) => {
@@ -368,9 +378,19 @@ export async function startCodexGateway({forward, onRequest, mcp}) {
     }
     onRequest?.({route, method: request.method, size});
     let upstream;
+    const send = text => forward({route, method: request.method, body: text, signal: controller.signal,
+      headers: {'content-type': 'application/json', accept: String(request.headers.accept ?? 'application/json')}});
     try {
-      upstream = await forward({route, method: request.method, body, signal: controller.signal,
-        headers: {'content-type': 'application/json', accept: String(request.headers.accept ?? 'application/json')}});
+      if (clamped && body && route === '/responses') body = withEffort(body, 'high');
+      upstream = await send(body);
+      // A reasoning level above high (xhigh, max, ultra) that the AI API's server does not take: asked again at high,
+      // and from then on for the rest of this run.
+      const effort = body && route === '/responses' ? effortOf(body) : null;
+      if (effort && !standardEfforts.includes(effort) && [400, 422].includes(upstream.status)) {
+        const detail = await upstream.text();
+        if (/effort|reasoning/iu.test(detail)) { clamped = true; body = withEffort(body, 'high'); upstream = await send(body); }
+        else upstream = new Response(detail, {status: upstream.status, headers: upstream.headers});
+      }
     } catch (error) {
       return fail(502, 'AI API request failed: ' + (error?.cause?.code ?? error?.message ?? 'error'));
     }

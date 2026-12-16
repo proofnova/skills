@@ -62,7 +62,7 @@ export function mountModelProvider(container,api){
   baseUrl.placeholder = "https://api.example.com/v1";
   baseUrl.required = timeout.required = maxTokens.required = true;
   replaceOptions(protocol, [["chat", "chat · Chat Completions"], ["responses", "responses · Responses"]]);
-  replaceOptions(reasoning, [["", "모델 기본값"], ["minimal", "minimal · 가장 빠름"], ["low", "low · 빠름"], ["medium", "medium"], ["high", "high · 깊게"], ["xhigh", "xhigh · 가장 깊게"]]);
+  replaceOptions(reasoning, [["", "모델 기본값"], ["minimal", "minimal · 가장 빠름"], ["low", "low · 빠름"], ["medium", "medium"], ["high", "high · 깊게"], ["xhigh", "xhigh · 더 깊게"], ["max", "max · 아주 깊게"], ["ultra", "ultra · 가장 깊게"]]);
   const keyStatus = make("p", "", "console-note"), configStatus = make("p", "", "console-note");
   configStatus.setAttribute("role", "status");
   const configSubmit = make("button", "설정 저장", "button primary");

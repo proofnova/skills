@@ -863,3 +863,37 @@ test('Pull goes through with uncommitted changes, says when it is up to date and
   const {version} = await changes('list');
   await assert.rejects(changes('commit',{version,expectedBranch:'main',message:'빈 Commit'}),/^Error: Commit할 변경이 없습니다\.$/u);
 });
+
+// Choosing a folder: the dialog opens at the folder chosen last (also for a new session and after a restart), and a
+// folder outside Git is compared without Git's records or installed dependencies (most of a folder's files).
+test('the folder dialog opens at the last folder chosen, and a plain folder leaves out .git and node_modules',async t=>{
+  const temp = await mkdtemp(path.join(os.tmpdir(),'snc-choose-'));
+  t.after(()=>rm(temp,{recursive:true,force:true}));
+  const first = path.join(temp,'first'), second = path.join(temp,'second');
+  for (const folder of [first,second]) await mkdir(folder);
+  await mkdir(path.join(first,'node_modules','pkg'),{recursive:true});
+  await writeFile(path.join(first,'node_modules','pkg','index.js'),'x\n');
+  await writeFile(path.join(first,'app.js'),'one\n');
+  const store = path.join(temp,'state');
+  const asked = [];
+  let answer = first;
+  const pick = async last=>{ asked.push(last); return answer; };
+  const session = '11111111-1111-4111-8111-111111111111', other = '22222222-2222-4222-8222-222222222222';
+  let changes = createFileChanges(store,pick);
+  await changes('choose',{id:session});
+  assert.deepEqual(asked,[undefined]);
+  // Changes after choosing: installed dependencies are not compared.
+  await writeFile(path.join(first,'app.js'),'two\n');
+  await writeFile(path.join(first,'node_modules','pkg','index.js'),'changed\n');
+  await writeFile(path.join(first,'node_modules','new.js'),'new\n');
+  const listed = JSON.stringify((await changes('list',{id:session})).files);
+  assert.match(listed,/app\.js/u);
+  assert.doesNotMatch(listed,/node_modules/u);
+  // Choosing again in the same session opens at its folder; another session (after a restart) at the last one chosen.
+  answer = second;
+  await changes('choose',{id:session});
+  assert.equal(asked[1],first);
+  changes = createFileChanges(store,pick);
+  await changes('choose',{id:other});
+  assert.equal(asked[2],second);
+});
