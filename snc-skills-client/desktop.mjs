@@ -1,4 +1,5 @@
-import {app,BrowserWindow,dialog,Menu,protocol,safeStorage,session,shell} from 'electron';
+import {app,BrowserWindow,dialog,Menu,net,protocol,safeStorage,session,shell} from 'electron';
+import {codexPin,codexSetup,prepareCodex} from './codex-install.mjs';
 import {randomUUID} from 'node:crypto';
 import {mkdir,readFile,rename,unlink,writeFile} from 'node:fs/promises';
 import path from 'node:path';
@@ -113,8 +114,9 @@ async function connectBrowsers(){
 
 // The work agent (Codex and its tools), created on first use: the work folders, the browser, the project maps and
 // the 지식 뱅크 (search_knowledge / read_knowledge) for the signed-in account.
+const codexData=()=>path.join(app.getPath('userData'),'codex');
 function agent(){
-  workAgent??=createWorkAgent({directory:path.join(app.getPath('userData'),'work-agent'),account:connectionIdentity,
+  workAgent??=createWorkAgent({directory:path.join(app.getPath('userData'),'work-agent'),codexData:codexData(),account:connectionIdentity,
     // Before Codex opens a work browser of its own: a registered 브라우저 원격 디버깅 browser that is running now.
     browser:async(name,value)=>{
       if(name==='start'){
@@ -440,6 +442,11 @@ else{
   app.on('second-instance',()=>{if(window?.isMinimized())window.restore();window?.focus();});
   app.whenReady().then(async()=>{
     void search.start();
+    // The app's pinned Codex: already in the app folder (installers) or the data folder, or installed there now in
+    // the background with the system's proxy and certificates (net.fetch), so the first message finds it ready.
+    void prepareCodex({dataDir:codexData(),fetch:url=>net.fetch(url)}).then(binary=>{
+      if(!binary&&codexSetup.error)console.error('Codex '+codexPin.version+' 설치 실패: '+codexSetup.error);
+    });
     connection=await loadSettings();
     // Registered 브라우저 원격 디버깅 browsers that are running join the work browsers shortly after the start.
     if(connection)setTimeout(()=>void connectBrowsers().catch(()=>{}),2000);

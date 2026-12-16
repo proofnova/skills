@@ -165,7 +165,23 @@ SNC 서버는 업무 처리와 명령 프롬프트 문맥(업무·직원·프로
 - 보낸 요청은 바로 대화에 나타나고, 업무 판별과 Codex 시작은 그 아래에서 진행된다. 작업 중에 보낸 지시는 Codex의 다음 차례로 같은 대화에 들어간다. 첨부가 있으면 입력창 위에 "대기 1, 2…"로 보였다가 지금 작업이 끝나면 이어서 들어간다(↑ 바로 보내기, 수정, 삭제 가능). 새 세션은 만들자마자 세션 목록에 나타난다.
 - `/예상 …`은 Codex가 작업 없이 예상 시간과 근거만 답한다.
 - **Codex 전체 허용**(설정 → AI API 연동, 기본 꺼짐): 켜면 Codex가 샌드박스 없이(`-s danger-full-access`) 실행되어 네트워크·Git·작업 폴더 밖 파일까지 직접 다루고, 앱의 승인 카드(명령·스크립트·데이터를 바꾸는 연결 호출)도 뜨지 않는다. `sudo`·디스크 포맷·강제 push 같은 위험 명령은 앱 도구에서 계속 막고 Codex에게도 하지 말라고 알리지만, Codex가 자기 셸에서 직접 실행하는 명령까지 막을 수는 없다. 작업 폴더 밖에서 바뀐 파일은 되돌리기에 잡히지 않는다. 다음 작업부터 적용된다. 멀티 커서의 에이전트는 켜져 있어도 읽기 전용으로 실행한다.
-- Codex 실행 파일은 `SNC_CODEX_BIN`, 앱에 포함된 파일, npm의 `@openai/codex`, PATH, ChatGPT 데스크톱 앱 안의 Codex 순서로 찾는다.
+- **앱의 Codex(고정 버전):** 앱은 `codex-version.json`에 적힌 한 버전(지금 0.178.0)의 Codex를 쓴다.
+  - **OS별 자동 선택:** 앱 폴더의 `codex/`에는 OS마다 폴더가 따로 있다(`codex/win32-x64`, `codex/linux-x64`). 앱은 실행 중인 OS의 폴더만 쓴다. 그래서 같은 앱 폴더를 Windows와 Ubuntu 어디로 옮겨도 각자 맞는 Codex로 바로 동작한다.
+  - **설치 파일:** Windows 설치 파일에는 `codex/win32-x64`, Ubuntu 패키지에는 `codex/linux-x64`만 들어 있다. 설치 후 따로 받을 것이 없다.
+  - **앱 폴더에 없을 때:** 그 OS의 폴더가 없으면 앱이 시작할 때 뒤에서 그 OS의 `@openai/codex` 플랫폼 패키지를 앱 데이터의 `codex/<버전>-<플랫폼>`에 설치한다.
+    - **오프라인 클론:** 클론에 들어 있는 `snc-skills-server/offline/codex-<버전>-<플랫폼>.tgz`(45MB 조각 `.001`…, bootstrap이 합침)를 쓴다. 네트워크가 필요 없다. 서버의 `bash packaging/build-offline-codex.sh`가 이 조각을 만든다.
+    - **그 밖의 경우(예: Mac, arm64):** npm 레지스트리에서 받는다. 시스템 프록시·인증서로 받는다.
+    - `codex-version.json`의 SHA-512와 맞지 않으면 설치하지 않는다.
+    - 음성 부분은 빼고 설치한다.
+    - Windows에서는 압축을 풀 때 Windows 기본 `tar.exe`를 쓴다.
+  - **소스 폴더에 미리 넣기:** `npm run codex:install`을 실행하면 Windows용과 Ubuntu용을 둘 다 넣는다. 한 OS만 넣으려면 `--platform win32-x64`처럼 지정한다.
+  - **버전 바꾸기:** `codex-version.json`의 버전과 플랫폼별 `dist.integrity`(`npm view @openai/codex@<버전>-<플랫폼> dist.integrity`)를 함께 바꾼다.
+- Codex 실행 파일을 고르는 순서:
+  1. `SNC_CODEX_BIN`
+  2. 앱의 고정 버전 Codex
+  3. 이 PC의 Codex: 전에 찾아 기억해 둔 경로(앱 데이터 `work-agent/codex-path.json`), npm의 `@openai/codex`(새 구조인 플랫폼 패키지 `vendor/<triple>/bin`과 예전 구조, PATH 옆 npm 폴더, nvm·fnm 버전 폴더), PATH, ChatGPT·Codex 데스크톱 앱 안의 Codex, 사용자 셸의 `command -v codex`
+  - PATH의 `codex`가 npm의 Node 실행 스크립트(`codex.js`)면 그 옆의 실제 실행 파일을 쓴다.
+  - 첫 실행에 고정 버전을 받는 중이면 이 PC의 다른 Codex로 먼저 진행한다. 아무것도 없을 때만 설치가 끝나기를 기다린다.
 - Codex 중계의 MCP 요청은 본문을 다 받은 뒤 한 번에 UTF-8로 읽는다. 그래서 나뉘어 온 한글 인자가 깨지지 않고, 중간에 끊긴 요청은 실행하지 않는다. 같은 호출(같은 id·도구·인자)이 다시 오면 다시 실행하지 않고 처음 결과를 돌려준다.
 
 에이전트가 실행하는 명령·테스트·빌드·Codex는 낮은 우선순위로 실행한다. 로컬 검색은 별도 프로세스 없이 앱 안의 SQLite로 처리한다. 그래서 작업 중에도 PC가 느려지지 않는다.

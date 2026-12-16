@@ -1,0 +1,509 @@
+// The Codex engine: Codex CLI (`codex exec --json`) does a task in the work folder, and the work agent shows its
+// events as the work's steps and holds the result to the same checks as its own (the project's tests once more,
+// the duplicate-code check and the independent review), sending Codex back with what is missing.
+//
+// Codex talks to the AI API set in 설정 only through a gateway on 127.0.0.1 inside the app: the gateway checks a
+// random per-run token, adds the real API key and sends the request with the app's own connection (its trusted
+// certificates). Codex never sees the key. The gateway also lets a server that only knows function tools serve
+// Codex's apply_patch (a "custom" freeform tool): it is offered as a function with one string argument, and the
+// server's calls are turned back into custom tool calls.
+import {execFile} from 'node:child_process';
+import http from 'node:http';
+import {randomBytes, timingSafeEqual} from 'node:crypto';
+import {constants} from 'node:fs';
+import {access, mkdir, readdir, readFile, realpath, writeFile} from 'node:fs/promises';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {repairPatch} from './patch-text.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+
+const triples = {
+  'linux-x64': 'x86_64-unknown-linux-musl', 'linux-arm64': 'aarch64-unknown-linux-musl',
+  'darwin-x64': 'x86_64-apple-darwin', 'darwin-arm64': 'aarch64-apple-darwin',
+  'win32-x64': 'x86_64-pc-windows-msvc', 'win32-arm64': 'aarch64-pc-windows-msvc',
+};
+const target = ({platform = process.platform, arch = process.arch} = {}) => ({platform, arch,
+  p: platform === 'win32' ? path.win32 : path.posix, exe: platform === 'win32' ? 'codex.exe' : 'codex', triple: triples[platform + '-' + arch]});
+
+// The binary of an npm install of @openai/codex in one node_modules folder. Newer packages ship it in a platform
+// package (@openai/codex-linux-x64 …, vendor/<triple>/bin/codex) installed beside the package or inside it; older ones
+// kept it in the package's own vendor/<triple>/codex/codex. The `codex` command npm puts on PATH is only a Node
+// script (bin/codex.js) that needs `node` on PATH, so the app runs the binary itself.
+function npmCodex(folder, {p, platform, arch, triple, exe}) {
+  if (!triple || !folder) return [];
+  const platformPackage = `codex-${platform}-${arch}`, own = p.join(folder, '@openai', 'codex');
+  return [p.join(folder, '@openai', platformPackage, 'vendor', triple, 'bin', exe),
+    p.join(own, 'node_modules', '@openai', platformPackage, 'vendor', triple, 'bin', exe),
+    p.join(own, 'vendor', triple, 'bin', exe), p.join(own, 'vendor', triple, 'codex', exe)];
+}
+// node_modules of an npm prefix: <prefix>\node_modules on Windows, <prefix>/lib/node_modules elsewhere.
+const prefixModules = (prefix, {p, platform}) => prefix ? platform === 'win32' ? p.join(prefix, 'node_modules') : p.join(prefix, 'lib', 'node_modules') : '';
+
+// Where a Codex binary may be: SNC_CODEX_BIN, one bundled with the app, the npm package (in the app, beside every
+// command folder on PATH, in the npm prefix and the usual per-user and system folders), PATH, and the copy that ships
+// inside the ChatGPT / Codex desktop apps.
+export function codexCandidates({env = process.env, platform = process.platform, arch = process.arch, resources} = {}) {
+  const t = target({platform, arch}), {p, exe} = t;
+  const npm = folder => npmCodex(folder, t);
+  const home = env.HOME || env.USERPROFILE || '';
+  const list = [];
+  if (env.SNC_CODEX_BIN) list.push(env.SNC_CODEX_BIN);
+  if (resources) list.push(p.join(resources, 'codex', exe));
+  list.push(...npm(p.join(here, 'node_modules')));
+  const delimiter = platform === 'win32' ? ';' : ':';
+  for (const folder of String(env.PATH ?? env.Path ?? '').split(delimiter).filter(Boolean))
+    list.push(p.join(folder, exe), ...npm(platform === 'win32' ? p.join(folder, 'node_modules') : prefixModules(p.dirname(folder), t)));
+  list.push(...npm(prefixModules(env.npm_config_prefix || env.NPM_CONFIG_PREFIX, t)));
+  if (platform === 'win32') {
+    if (env.APPDATA) list.push(...npm(p.join(env.APPDATA, 'npm', 'node_modules')));
+    for (const folder of [env.NVM_SYMLINK, env.ProgramFiles && p.join(env.ProgramFiles, 'nodejs')]) if (folder) list.push(...npm(p.join(folder, 'node_modules')));
+    if (env.LOCALAPPDATA) list.push(p.join(env.LOCALAPPDATA, 'Programs', 'ChatGPT', 'resources', exe), p.join(env.LOCALAPPDATA, 'Programs', 'Codex', 'resources', exe),
+      p.join(env.LOCALAPPDATA, 'Microsoft', 'WindowsApps', exe));
+    if (home) list.push(...npm(p.join(home, '.bun', 'install', 'global', 'node_modules')));
+  } else {
+    if (home) list.push(p.join(home, '.local', 'bin', exe), ...[['.npm-global', 'lib'], ['.local', 'lib'], ['.bun', 'install', 'global']]
+      .flatMap(parts => npm(p.join(home, ...parts, 'node_modules'))));
+    for (const folder of ['/usr/local/lib/node_modules', '/usr/lib/node_modules', '/opt/homebrew/lib/node_modules']) list.push(...npm(folder));
+    list.push('/usr/local/bin/codex', '/opt/homebrew/bin/codex');
+    if (platform === 'darwin') list.push('/Applications/ChatGPT.app/Contents/Resources/codex', '/Applications/Codex.app/Contents/Resources/codex');
+    else list.push('/usr/lib/chatgpt/resources/codex', '/opt/ChatGPT/resources/codex');
+  }
+  return [...new Set(list)];
+}
+
+// Node version managers keep one npm prefix per version (nvm, fnm, nvm-windows, Node unpacked under ~/.local/opt):
+// the newest version's global packages come first.
+async function managerCandidates({env = process.env, platform = process.platform, arch = process.arch} = {}) {
+  const t = target({platform, arch}), {p} = t;
+  const home = env.HOME || env.USERPROFILE || '';
+  const roots = platform === 'win32' ? [[env.NVM_HOME, version => p.join(version, 'node_modules')]]
+    : [[home && p.join(home, '.nvm', 'versions', 'node'), version => prefixModules(version, t)],
+      [home && p.join(home, '.local', 'share', 'fnm', 'node-versions'), version => prefixModules(p.join(version, 'installation'), t)],
+      [home && p.join(home, '.local', 'opt'), version => prefixModules(version, t)]];
+  const list = [];
+  for (const [root, modules] of roots) {
+    if (!root) continue;
+    const versions = await readdir(root).catch(() => []);
+    for (const name of versions.sort((a, b) => b.localeCompare(a, 'en', {numeric: true}))) list.push(...npmCodex(modules(p.join(root, name)), t));
+  }
+  return list;
+}
+
+// Asks the user's own shell where `codex` is (a login, interactive shell reads ~/.profile and ~/.bashrc, where nvm and
+// the like put their PATH; an app started from the desktop menu does not have it). The npm Node launcher is mapped
+// to its binary.
+function shellCodex({env = process.env, platform = process.platform, arch = process.arch} = {}) {
+  const t = target({platform, arch}), {p} = t;
+  const [file, args] = platform === 'win32' ? ['where.exe', ['codex']] : [env.SHELL || '/bin/sh', ['-lic', 'command -v codex']];
+  return new Promise(resolve => execFile(file, args, {timeout: 5000, windowsHide: true, env}, async (_error, stdout) => {
+    const list = [];
+    for (const line of String(stdout ?? '').split(/\r?\n/u).map(item => item.trim()).filter(item => p.isAbsolute(item))) {
+      const real = await realpath(line).catch(() => line);
+      if (/\.(?:cmd|ps1)$/iu.test(real)) list.push(...npmCodex(p.join(p.dirname(real), 'node_modules'), t));
+      else if (/\.[cm]?js$/u.test(real)) list.push(...npmCodex(p.resolve(real, '..', '..', '..', '..'), t));
+      else list.push(real);
+    }
+    resolve(list);
+  }));
+}
+
+// Whether this PC's Codex is signed in (its own ChatGPT or API key login). Then the Codex engine runs Codex with
+// the user's own account, model and settings (~/.codex), so it answers exactly as the Codex app does; otherwise it
+// runs through the app's AI API connection. SNC_CODEX_ACCOUNT=0 always uses the app's connection.
+// Whether Codex is signed in on this PC (`codex login status`, a Codex process of its own): the answer is reused for
+// 10 minutes, so each run does not start one more process before Codex itself.
+const signedIn = new Map();
+const signedInFor = 10 * 60 * 1000;
+export function codexSignedIn(binary, {env = process.env, now = Date.now} = {}) {
+  if (env.SNC_CODEX_ACCOUNT === '0') return Promise.resolve(false);
+  const kept = signedIn.get(binary);
+  if (kept && now() - kept.at < signedInFor) return kept.answer;
+  const answer = new Promise(resolve => {
+    execFile(binary, ['login', 'status'], {timeout: 10000, windowsHide: true, env}, (error, stdout, stderr) =>
+      resolve(!error && /logged in/iu.test(String(stdout) + String(stderr))));
+  });
+  signedIn.set(binary, {at: now(), answer});
+  return answer;
+}
+
+// A file that runs as Codex: executable and not a Node script (the npm launcher needs `node` on PATH).
+async function runnable(candidate) {
+  try {
+    await access(candidate, constants.X_OK);
+    return !/\.[cm]?js$/u.test(await realpath(candidate));
+  } catch { return false; }
+}
+
+// Finds Codex on this PC and, with `remember` (a file in the app's data), keeps where it was so the next start does
+// not look again: the app sets itself up the first time it runs. SNC_CODEX_BIN always wins; a remembered file that is
+// gone (Codex removed or updated to another folder) is looked for again.
+export async function findCodex({remember, ...options} = {}) {
+  const env = options.env ?? process.env;
+  if (env.SNC_CODEX_BIN && await runnable(env.SNC_CODEX_BIN)) return env.SNC_CODEX_BIN;
+  if (remember) {
+    const kept = await readFile(remember, 'utf8').then(text => JSON.parse(text).path, () => null);
+    if (typeof kept === 'string' && await runnable(kept)) return kept;
+  }
+  let found = null;
+  for (const look of [async () => codexCandidates(options), () => managerCandidates(options), () => shellCodex(options)]) {
+    for (const candidate of await look()) if (await runnable(candidate)) { found = candidate; break; }
+    if (found) break;
+  }
+  if (found && remember) {
+    await mkdir(path.dirname(remember), {recursive: true}).catch(() => {});
+    await writeFile(remember, JSON.stringify({path: found, found: new Date().toISOString()}) + '\n').catch(() => {});
+  }
+  return found;
+}
+
+// Codex features that only add tools a work task does not need (and a smaller model may misuse).
+export const codexDisabled = ['goals', 'image_generation', 'plugins', 'apps', 'browser_use', 'computer_use', 'tool_suggest', 'skill_search'];
+
+const toml = value => JSON.stringify(String(value));
+
+// The model entry Codex needs for a model it does not know: without it Codex falls back to metadata that offers no
+// apply_patch and no plan tool. The instructions are Codex's own (codex-instructions.md, from the open-source Codex
+// CLI, Apache-2.0).
+export async function codexCatalog({model, contextWindow = 131072}) {
+  const instructions = await readFile(path.join(here, 'codex-instructions.md'), 'utf8');
+  return {models: [{
+    slug: model, display_name: model, description: 'SNC AI API', default_reasoning_level: 'medium',
+    supported_reasoning_levels: ['low', 'medium', 'high'].map(effort => ({effort, description: effort})),
+    shell_type: 'unified_exec', visibility: 'list', supported_in_api: true, priority: 1,
+    apply_patch_tool_type: 'freeform', truncation_policy: {mode: 'tokens', limit: 10000},
+    context_window: contextWindow, input_modalities: ['text'], experimental_supported_tools: [],
+    supports_parallel_tool_calls: false, default_reasoning_summary: 'none', support_verbosity: false,
+    base_instructions: instructions,
+  }]};
+}
+
+// CODEX_HOME/config.toml: the model through the gateway (its address comes per run with -c), no approvals inside
+// the workspace-write sandbox (the work folder only, no network), no history file and no update check.
+export function codexConfig({model, effort, catalog, developer}) {
+  return [
+    `model = ${toml(model)}`,
+    'model_provider = "snc"',
+    `model_catalog_json = ${toml(catalog)}`,
+    ...(effort ? [`model_reasoning_effort = ${toml(effort)}`] : []),
+    'approval_policy = "never"',
+    'sandbox_mode = "workspace-write"',
+    'check_for_update_on_startup = false',
+    'web_search = "disabled"',
+    ...(developer ? [`developer_instructions = ${toml(developer)}`] : []),
+    '',
+    '[history]',
+    'persistence = "none"',
+    '',
+    '[features]',
+    ...codexDisabled.map(name => `${name} = false`),
+    '',
+    '[agents]',
+    'enabled = false',
+    '',
+    '[tools.update_plan]',
+    'enabled = true',
+    '',
+    // The app's own tools (commands outside the sandbox, the work browser, E2E, the user's API/MCP connections) as an
+    // MCP server on the same gateway; its address comes per run with -c, like the model's.
+    '[mcp_servers.snc]',
+    'url = "http://127.0.0.1:9/mcp"',
+    'bearer_token_env_var = "SNC_CODEX_TOKEN"',
+    'startup_timeout_sec = 20',
+    'tool_timeout_sec = 1800',
+    // The tools ask the user themselves (run_command, call_connection) through the app's approval card.
+    'default_tools_approval_mode = "approve"',
+    '',
+    '[model_providers.snc]',
+    'name = "SNC AI API"',
+    'base_url = "http://127.0.0.1:9/v1"',
+    'env_key = "SNC_CODEX_TOKEN"',
+    'wire_api = "responses"',
+    'request_max_retries = 4',
+    'stream_max_retries = 4',
+    'stream_idle_timeout_ms = 600000',
+    '',
+  ].join('\n');
+}
+
+const textOf = output => typeof output === 'string' ? output
+  : Array.isArray(output) ? output.map(part => part?.text ?? '').join('') : JSON.stringify(output ?? '');
+
+// A Responses request as Codex sent it, for a server without custom or namespace tools: custom tools become functions
+// with one string argument "input" (earlier custom calls and outputs become function calls and outputs), and the
+// tools of a namespace (an MCP server's, mcp__snc) become functions named namespace__tool. custom: the custom tool
+// names; flat: each flattened name with its namespace and tool name.
+export function toServerRequest(body) {
+  const custom = new Set(), flat = new Map();
+  const tools = Array.isArray(body?.tools) ? body.tools.flatMap(tool => {
+    if (tool?.type === 'namespace' && Array.isArray(tool.tools)) return tool.tools.map(inner => {
+      const name = `${tool.name}__${inner.name}`;
+      flat.set(name, {namespace: tool.name, name: inner.name});
+      return {...inner, name};
+    });
+    if (tool?.type !== 'custom') return [tool];
+    custom.add(tool.name);
+    return [{type: 'function', name: tool.name,
+      description: `${tool.description ?? ''}\nPut the whole text in "input" (for apply_patch: from *** Begin Patch to *** End Patch).` +
+        (tool.format?.definition ? `\nGrammar of input (lark):\n${tool.format.definition}` : ''),
+      parameters: {type: 'object', properties: {input: {type: 'string', description: 'The whole freeform text.'}}, required: ['input'], additionalProperties: false}}];
+  }) : body?.tools;
+  const input = Array.isArray(body?.input) ? body.input.map(item => {
+    if (item?.type === 'function_call' && item.namespace) {
+      const {namespace, ...rest} = item;
+      const name = `${namespace}__${item.name}`;
+      flat.set(name, {namespace, name: item.name});
+      return {...rest, name};
+    }
+    if (item?.type === 'custom_tool_call') {
+      custom.add(item.name);
+      return {type: 'function_call', call_id: item.call_id, name: item.name, arguments: JSON.stringify({input: item.input ?? ''})};
+    }
+    if (item?.type === 'custom_tool_call_output') return {type: 'function_call_output', call_id: item.call_id, output: textOf(item.output)};
+    return item;
+  }) : body?.input;
+  return {body: {...body, ...(tools ? {tools} : {}), ...(input ? {input} : {})}, custom, flat};
+}
+
+// The input of a function call made for a custom tool: {"input": "..."} as asked, or the raw text a model sent.
+function customInput(argumentsText) {
+  try {
+    const value = JSON.parse(argumentsText);
+    if (typeof value === 'string') return value;
+    if (typeof value?.input === 'string') return value.input;
+    if (typeof value?.patch === 'string') return value.patch;
+  } catch {}
+  return String(argumentsText ?? '');
+}
+
+// A model's apply_patch text is made strict first (missing Begin/End, diff-style hunk headers, lines without their
+// prefix), so a slip in the format does not cost Codex a turn.
+// A call of a flattened namespace tool goes back with its namespace.
+const fromServerItem = (item, {custom, flat}) => {
+  if (item?.type !== 'function_call') return item;
+  const nested = flat?.get(item.name);
+  if (nested) return {...item, name: nested.name, namespace: nested.namespace};
+  if (!custom.has(item.name)) return item;
+  const input = customInput(item.arguments);
+  return {type: 'custom_tool_call', ...(item.id ? {id: item.id} : {}), call_id: item.call_id, name: item.name,
+    input: item.name === 'apply_patch' && item.status !== 'in_progress' && input.trim() ? repairPatch(input) : input, status: item.status ?? 'completed'};
+};
+
+// One streamed event from the server, as Codex expects it: calls of custom tools as custom tool calls (their
+// argument deltas are dropped; the finished item carries the whole input). null drops the event.
+export function fromServerEvent(event, state) {
+  const {ids} = state;
+  if (!converts(state) || !event || typeof event !== 'object') return event;
+  if ((event.type === 'response.output_item.added' || event.type === 'response.output_item.done') && event.item) {
+    const item = fromServerItem(event.item, state);
+    if (item?.type === 'custom_tool_call' && event.item.id) ids.add(event.item.id);
+    return item === event.item ? event : {...event, item};
+  }
+  if (/^response\.function_call_arguments\.(?:delta|done)$/u.test(event.type) && ids.has(event.item_id)) return null;
+  if (event.response && Array.isArray(event.response.output))
+    return {...event, response: {...event.response, output: event.response.output.map(item => fromServerItem(item, state))}};
+  return event;
+}
+
+// Whether the server's answer needs converting back (the request had custom or namespace tools).
+const converts = state => Boolean(state.custom?.size || state.flat?.size);
+
+// Server-sent events through fromServerEvent, block by block.
+export function sseTransformer(state) {
+  let buffer = '';
+  const block = text => {
+    const data = text.split(/\r?\n/u).filter(line => line.startsWith('data:')).map(line => line.slice(5).replace(/^ /u, '')).join('\n');
+    if (!data || data === '[DONE]') return text + '\n\n';
+    let event;
+    try { event = JSON.parse(data); } catch { return text + '\n\n'; }
+    const next = fromServerEvent(event, state);
+    if (next === null) return '';
+    if (next === event) return text + '\n\n';
+    return `event: ${next.type}\ndata: ${JSON.stringify(next)}\n\n`;
+  };
+  return {
+    push(chunk) {
+      buffer += chunk;
+      let out = '', match;
+      while ((match = /\r?\n\r?\n/u.exec(buffer))) {
+        out += block(buffer.slice(0, match.index));
+        buffer = buffer.slice(match.index + match[0].length);
+      }
+      return out;
+    },
+    end() { const rest = buffer.trim() ? block(buffer) : ''; buffer = ''; return rest; },
+  };
+}
+
+const routes = new Set(['/responses', '/models']);
+
+// The gateway: http://127.0.0.1:<port>/v1 for one run. forward({route, method, headers, body, signal}) sends the
+// request to the AI API with the key and returns its fetch Response. onRequest(info) is told of each request.
+export async function startCodexGateway({forward, onRequest, mcp}) {
+  const token = randomBytes(24).toString('base64url');
+  const expected = Buffer.from('Bearer ' + token);
+  const server = http.createServer(async (request, response) => {
+    const fail = (status, message) => {
+      if (!response.headersSent) response.writeHead(status, {'content-type': 'application/json'});
+      response.end(JSON.stringify({error: {message, type: 'snc_gateway'}}));
+    };
+    const given = Buffer.from(String(request.headers.authorization ?? ''));
+    if (given.length !== expected.length || !timingSafeEqual(given, expected)) return fail(401, 'invalid token');
+    const url = new URL(request.url, 'http://127.0.0.1');
+    if (url.pathname === '/mcp') return serveMcp(request, response, mcp, fail);
+    const route = url.pathname.replace(/^\/v1(?=\/)/u, '');
+    if (!routes.has(route)) return fail(404, 'not available');
+    const controller = new AbortController();
+    response.on('close', () => { if (!response.writableFinished) controller.abort(); });
+    const chunks = [];
+    let size = 0;
+    try {
+      for await (const chunk of request) {
+        size += chunk.length;
+        if (size > 64 * 1024 * 1024) return fail(413, 'request too large');
+        chunks.push(chunk);
+      }
+    } catch { return; }
+    let body = request.method === 'POST' ? Buffer.concat(chunks).toString('utf8') : undefined;
+    const state = {custom: new Set(), flat: new Map(), ids: new Set()};
+    if (body && route === '/responses') {
+      try {
+        const converted = toServerRequest(JSON.parse(body));
+        state.custom = converted.custom;
+        state.flat = converted.flat;
+        body = JSON.stringify(converted.body);
+      } catch { return fail(400, 'invalid JSON'); }
+    }
+    onRequest?.({route, method: request.method, size});
+    let upstream;
+    try {
+      upstream = await forward({route, method: request.method, body, signal: controller.signal,
+        headers: {'content-type': 'application/json', accept: String(request.headers.accept ?? 'application/json')}});
+    } catch (error) {
+      return fail(502, 'AI API request failed: ' + (error?.cause?.code ?? error?.message ?? 'error'));
+    }
+    const type = upstream.headers.get('content-type') ?? 'application/json';
+    response.writeHead(upstream.status, {'content-type': type, 'cache-control': 'no-cache'});
+    if (!upstream.body) return response.end();
+    const decoder = new TextDecoder();
+    const stream = /event-stream/iu.test(type) && converts(state) ? sseTransformer(state) : null;
+    const whole = !stream && converts(state) && /json/iu.test(type);
+    let text = '';
+    try {
+      for await (const chunk of upstream.body) {
+        if (stream) { const out = stream.push(decoder.decode(chunk, {stream: true})); if (out) response.write(out); }
+        else if (whole) text += decoder.decode(chunk, {stream: true});
+        else response.write(chunk);
+      }
+      if (stream) response.write(stream.push(decoder.decode()) + stream.end());
+      if (whole) {
+        text += decoder.decode();
+        try {
+          const value = JSON.parse(text);
+          response.write(JSON.stringify(Array.isArray(value.output) ? {...value, output: value.output.map(item => fromServerItem(item, state))} : value));
+        } catch { response.write(text); }
+      }
+    } catch {}
+    response.end();
+  });
+  // A model answer or a tool call (a browser task, E2E) may take many minutes.
+  server.requestTimeout = 0;
+  server.headersTimeout = 60_000;
+  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
+  return {
+    url: `http://127.0.0.1:${server.address().port}/v1`, token,
+    close: () => new Promise(resolve => { server.closeAllConnections?.(); server.close(() => resolve()); }),
+  };
+}
+
+// The command Codex ran, without the shell it wraps it in (bash -lc '…', powershell -Command "…").
+export function shownCommand(command) {
+  const text = Array.isArray(command) ? command.join(' ') : String(command ?? '');
+  const wrapped = /^(?:\S*[\/\\])?(?:bash|zsh|sh)(?:\.exe)?\s+-l?c\s+(['"])([\s\S]*)\1$/u.exec(text)
+    ?? /^(?:\S*[\/\\])?(?:powershell|pwsh)(?:\.exe)?\s+(?:-\w+\s+)*-Command\s+(['"])([\s\S]*)\1$/iu.exec(text);
+  if (!wrapped) return text;
+  // Inside single quotes a quote is written '\'' or '"'"' (Codex uses the second).
+  return wrapped[1] === "'" ? wrapped[2].replace(/'\\''|'"'"'/gu, "'") : wrapped[2].replace(/\\(["\\$`])/gu, '$1');
+}
+
+// A command that only looks (reads a file, lists a folder, searches), shown grouped under 탐색함 like Codex does:
+// {action, target} or null.
+export function exploration(command) {
+  const line = command.trim();
+  if (/[;&|<>`$]|\n/u.test(line.replace(/\s2>\/dev\/null$/u, '').replace(/\s\|\s*head(?:\s+-n?\s*\d+)?$/u, ''))) return null;
+  const words = line.replace(/\s2>\/dev\/null$/u, '').replace(/\s\|\s*head(?:\s+-n?\s*\d+)?$/u, '').match(/'[^']*'|"[^"]*"|\S+/gu) ?? [];
+  const unquote = word => word.replace(/^(['"])([\s\S]*)\1$/u, '$2');
+  const [program, ...rest] = words.map(unquote);
+  // Options that take a value (rg -g '!.git', grep -e x, head -n 5): the value is not a file or a pattern.
+  const valued = /^(?:-[gtTemABCf]|--(?:glob|iglob|type|type-not|regexp|max-count|context|before-context|after-context|lines|file|max-depth|maxdepth))$/u;
+  const operands = rest.filter((word, index) => !word.startsWith('-') && !valued.test(rest[index - 1] ?? '') && !/^\d+(?:,\d+)?p?$/u.test(word));
+  if (/^(?:cat|nl|head|tail|less|bat|type|Get-Content)$/iu.test(program ?? '') || (program === 'sed' && rest.includes('-n')))
+    return operands.length ? {action: 'read', target: operands.join(', ')} : null;
+  if (/^(?:ls|dir|tree|Get-ChildItem)$/iu.test(program ?? '')) return {action: 'list', target: operands.join(' ') || '.'};
+  // find lists files under its first path, as Codex shows it ("목록 .").
+  if (program === 'find') return {action: 'list', target: rest.find(word => !word.startsWith('-')) ?? '.'};
+  // rg --files lists files; other rg/grep calls search for their pattern.
+  if (program === 'rg' && rest.includes('--files')) return {action: 'list', target: operands.join(' ') || '.'};
+  if (/^(?:rg|grep|ag|Select-String)$/iu.test(program ?? '')) return {action: 'search', target: operands.join(' ')};
+  return null;
+}
+
+const mcpVersions = ['2025-11-25', '2025-06-18', '2025-03-26'];
+
+// A small MCP server (JSON-RPC over Streamable HTTP, answered as JSON): tools is [{name, description, inputSchema,
+// annotations}], call(name, args) returns the tool's text or throws.
+export function mcpResponder({tools, call, name = 'snc', version = '1'}) {
+  const sent = new Map();
+  async function handle(message) {
+    if (!message || message.jsonrpc !== '2.0' || typeof message.method !== 'string') return {jsonrpc: '2.0', id: message?.id ?? null, error: {code: -32600, message: 'invalid request'}};
+    if (message.id === undefined || message.id === null) return null;
+    const reply = result => ({jsonrpc: '2.0', id: message.id, result});
+    if (message.method === 'initialize') {
+      const asked = message.params?.protocolVersion;
+      return reply({protocolVersion: mcpVersions.includes(asked) ? asked : mcpVersions[0], capabilities: {tools: {listChanged: false}}, serverInfo: {name, version}});
+    }
+    if (message.method === 'ping') return reply({});
+    // No resources: answered empty, so a model that looks for them is not shown an error.
+    if (message.method === 'resources/list') return reply({resources: []});
+    if (message.method === 'resources/templates/list') return reply({resourceTemplates: []});
+    if (message.method === 'tools/list') return reply({tools: tools.map(({name, description, inputSchema, annotations}) => ({name, description, inputSchema, ...(annotations ? {annotations} : {})}))});
+    if (message.method === 'tools/call') {
+      const tool = tools.find(item => item.name === message.params?.name);
+      if (!tool) return {jsonrpc: '2.0', id: message.id, error: {code: -32602, message: 'unknown tool: ' + message.params?.name}};
+      const args = message.params?.arguments ?? {};
+      if (!args || typeof args !== 'object' || Array.isArray(args)) return {jsonrpc: '2.0', id: message.id, error: {code: -32602, message: 'arguments must be an object'}};
+      // The same call sent again (same id, tool and arguments: a client that reconnected and resent it) gets the first
+      // call's result, waiting for it if it still runs, so a write never runs twice. Another id is a new call.
+      const key = JSON.stringify([message.id, tool.name, args]);
+      if (!sent.has(key)) {
+        sent.set(key, (async () => {
+          try { return {content: [{type: 'text', text: String(await call(tool.name, args))}]}; }
+          catch (error) { return {content: [{type: 'text', text: '실패: ' + (error?.message ?? error)}], isError: true}; }
+        })());
+        for (const old of sent.keys()) { if (sent.size <= 200) break; sent.delete(old); }
+      }
+      return reply(await sent.get(key));
+    }
+    return {jsonrpc: '2.0', id: message.id, error: {code: -32601, message: 'method not found: ' + message.method}};
+  }
+  return async message => Array.isArray(message) ? (await Promise.all(message.map(handle))).filter(Boolean) : handle(message);
+}
+
+async function serveMcp(request, response, mcp, fail) {
+  if (!mcp) return fail(404, 'not available');
+  if (request.method === 'DELETE') { response.writeHead(200); return response.end(); }
+  if (request.method !== 'POST') { response.writeHead(405, {allow: 'POST, DELETE'}); return response.end(); }
+  // The whole body first, decoded once: a Korean character split across two chunks stays whole, and a request cut off
+  // before its end is not valid JSON, so nothing in it runs.
+  const chunks = [];
+  let size = 0;
+  try {
+    for await (const chunk of request) { size += chunk.length; if (size > 4 * 1024 * 1024) return fail(413, 'request too large'); chunks.push(chunk); }
+  } catch { return; }
+  let message;
+  try { message = JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(Buffer.concat(chunks))); } catch { return fail(400, 'invalid JSON'); }
+  const answer = await mcp(message);
+  if (answer === null || (Array.isArray(answer) && !answer.length)) { response.writeHead(202); return response.end(); }
+  response.writeHead(200, {'content-type': 'application/json'});
+  response.end(JSON.stringify(answer));
+}

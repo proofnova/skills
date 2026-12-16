@@ -1,89 +1,56 @@
 # skills — 이번 반영
 
-이번 반영 내용은 세 가지입니다.
-- 공개 테스트(보는 사람 브라우저에서 테스트 진행)와 CDP 원격 브라우저 연결
-- 명령 프롬프트 로딩을 그 창에만 걸기, 새 로딩 아이콘
-- 업무·직원·프로젝트 통합(적은 종류로 같은 일, 중복 단계 제거)
+이번 반영 내용은 두 가지입니다.
+- 앱 전용 Codex(고정 버전 0.178.0): Windows는 Windows용, Ubuntu는 Ubuntu용을 자동으로 설치해 씁니다. 오프라인 묶음에 들어 있어 네트워크가 없어도 됩니다.
+- 스킬·업무 목록 검색칸에서 글자가 거꾸로 들어가던 문제 수정
 
-원본 커밋: snc-skills-client ebd5128..be2c96c · snc-skills-server d91a77e..9d53188(offline 포함) · ai-data-bank 06c4b4a..f1fd628
+원본: snc-skills-client be2c96c 이후 작업본(아직 원본 저장소에 커밋 전) · snc-skills-server 9d53188 이후 작업본(offline 포함, 커밋 전) · ai-data-bank 변경 없음(f1fd628)
 
 이 저장소에는 이번에 바뀐 파일과 `snc-skills-server/offline/` 전체만 있습니다. 직전 반영까지 적용한 폴더 위에 같은 경로로 덮어쓰세요. 이번에 지워진 파일은 없습니다.
 
 새로 생긴 파일:
-- `snc-skills-client/e2e-modules/snc-browser.cjs`
-- `snc-skills-client/e2e-modules/snc-cursor.js`
-- `snc-skills-client/knowledge/skills/snc-testing-public/SKILL.md`
-- `snc-skills-server/test/fixtures/organization-before-consolidation.json`
+- `snc-skills-client/codex-install.mjs`
+- `snc-skills-client/codex-version.json`
+- `snc-skills-client/scripts/install-codex.mjs`
+- `snc-skills-client/test/codex-install.test.mjs`
+- `snc-skills-server/packaging/build-offline-codex.sh`
+- `snc-skills-server/offline/codex-0.178.0-linux-x64.tgz.001`~`.004`
+- `snc-skills-server/offline/codex-0.178.0-win32-x64.tgz.001`~`.004`
 
 ## 바뀐 것
 
-### 브라우저 원격 디버깅(CDP) 연결 (`integrations.mjs`, `desktop.mjs`, `agent-browser.mjs`, `web/integrations-view.mjs`)
+### 앱 전용 Codex, OS별 자동 설치 (`codex-install.mjs`, `codex-version.json`, `codex-engine.mjs`, `work-agent.mjs`, `desktop.mjs`)
 
-- **MCP & API → 연결 형식 → 브라우저 원격 디버깅 (CDP):** 원격 디버깅 포트를 연 브라우저의 주소를 등록합니다. 예: `msedge.exe --remote-debugging-port=9222 --user-data-dir=C:\edge-debug`로 연 Edge의 `http://127.0.0.1:9222`. 이 PC 주소만 받습니다.
-- **작업 브라우저로 사용:** 켜 두면 앱 시작 때, 저장할 때, Codex가 브라우저가 필요할 때 그 브라우저가 작업 브라우저 목록에 연결됩니다. 브라우저 작업과 테스트는 그 브라우저의 로그인 상태에서 진행됩니다.
-- **연결 확인:** `/json/version`으로 응답하는 브라우저를 보여 줍니다.
-- **끄거나 지울 때:** 작업 브라우저 목록에서만 빠지고 브라우저는 그대로 켜져 있습니다.
+전에는 Codex 실행 파일을 못 찾아 작업이 시작되지 않는 경우가 있었습니다. 최근 Codex npm 패키지는 실행 파일 위치가 바뀌었는데, 앱은 예전 위치만 보고 있었기 때문입니다.
 
-### 공개 테스트: 보는 사람 브라우저에서 진행 (`integrations.mjs`, `work-agent.mjs`, `agent-browser.mjs`, `e2e-modules/*`, `playwright-fixture.mjs`)
+- **고정 버전:** `codex-version.json`에 적힌 Codex 0.178.0만 씁니다. 플랫폼마다 SHA-512도 함께 적혀 있습니다.
+- **OS별 자동 선택:** 앱은 실행 중인 OS 것만 고릅니다(Windows는 `win32-x64`, Ubuntu는 `linux-x64`).
+- **오프라인 설치:** 앱이 시작할 때 `snc-skills-server/offline/codex-0.178.0-<OS>.tgz`를 찾아, SHA-512를 확인한 뒤 앱 데이터 폴더에 설치합니다. 네트워크가 없어도 되며, 처음 한 번만 합니다.
+  - 파일은 45MB 조각(`.001`~`.004`)으로 나뉘어 있습니다. GitHub가 100MB가 넘는 파일을 받지 않기 때문입니다.
+  - bootstrap이 조각을 합쳐 둡니다. 합치기 전이라도 앱이 조각을 그대로 읽습니다.
+- **같은 앱 폴더를 두 OS에서:** 앱 폴더의 `codex/win32-x64`와 `codex/linux-x64`를 함께 둘 수 있습니다. `npm run codex:install`이 둘 다 넣습니다(git에는 올리지 않음).
+- **설치 파일:** Windows 설치 파일에는 Windows용만, Ubuntu 패키지에는 Ubuntu용만 들어갑니다(`packaging/build.sh`, `packaging/deb_from_zip.py`).
+- **고르는 순서:** `SNC_CODEX_BIN` → 앱의 고정 버전 → 이 PC에 이미 있는 Codex
+  - 이 PC의 Codex는 새 npm 구조, nvm·fnm, 사용자 셸에서 찾은 경로까지 보고, 찾은 경로를 기억합니다.
+  - 고정 버전을 설치하는 동안에는 이 PC의 다른 Codex로 먼저 진행합니다.
 
-**연결 등록**
-- **MCP & API → 새 연결 → 공개 테스트 (보는 사람 브라우저)**에 보는 사람마다 한 줄씩 `http://IP:포트`를 넣습니다. 최대 20개, IP 주소만 받습니다.
-- **보는 사람이 할 일(Windows):**
-  1. Edge를 `--remote-debugging-port=9222 --user-data-dir=C:\snc-view`로 엽니다.
-  2. 관리자 명령 창에서 `netsh interface portproxy add v4tov4 listenaddress=0.0.0.0 listenport=9223 connectaddress=127.0.0.1 connectport=9222`를 실행합니다.
-  3. 방화벽에서 9223 포트를 열고 자기 주소를 알려 줍니다.
-  4. 끝나면 portproxy를 지웁니다.
-  - 같은 안내가 연결 화면에도 나옵니다.
-- **연결 확인:** 주소마다 응답한 브라우저를 "공개 테스트 브라우저 n/m개 응답"으로 보여 줍니다.
+### 목록 검색칸 (`web/app.js`)
 
-**테스트 진행**
-- **주소 수만큼 동시 실행:** `e2e_test`는 연결된 공개 브라우저마다 같은 테스트를 동시에 돌립니다. 결과는 "공개 테스트 i/n · 주소 · 통과/실패"로 나눠 보여 줍니다.
-- **사람 속도:**
-  - Playwright는 `slowMo` 450ms로 진행합니다.
-  - `browser_act` 동작은 마우스를 대상까지 부드럽게 옮긴 뒤 누르고, 글자를 한 자씩 입력하고, 동작 사이에 화면을 볼 시간을 둡니다.
-- **마우스 표시:** 페이지마다 파란 화살표 커서(`e2e-modules/snc-cursor.js`)가 마우스를 따라갑니다. 누르면 물결이 퍼지고, 페이지가 바뀌어도 다시 붙습니다.
-- **담당:** 따로 업무·직원을 두지 않습니다. 테스트 업무의 브라우저 검증 단계(스킬 `snc-testing-public`)와 민서가 맡습니다. 공개 테스트 연결이 없으면 그 조각은 건너뜁니다.
+- **원인:** 한 글자마다 화면을 다시 그리면서 검색칸도 새로 만들었고, 새 칸은 커서가 맨 앞에 있었습니다. 그래서 "abc"가 "cba"로 들어갔고, 한글은 조합 중간에 칸이 바뀌어 깨졌습니다.
+- **수정:** 입력 중인 칸은 그대로 두고, 한글은 글자가 완성된 뒤에 목록을 거릅니다.
 
-### 명령 프롬프트 로딩 (`web/loading.mjs`, `web/console-view.mjs`, `web/style.css`)
+### 오프라인 묶음 (`snc-skills-server/offline/`, `packaging/build-offline-codex.sh`)
 
-- **덮는 범위:** 명령 프롬프트 창 안에서 한 일(보내기, 세션 고르기 등)은 그 창만 로딩으로 덮습니다. 왼쪽 메뉴와 아래 Git·브라우저 패널은 그동안에도 쓸 수 있습니다.
-- **아이콘:** 배경은 투명하고, 꼬리가 흐려지는 고리가 계속 돕니다.
-
-### 업무·직원·프로젝트 통합 (`scripts/organization-defaults.mjs`, `scripts/organization-store.mjs`, `config/workflows.json`)
-
-**적은 종류로 같은 일:** 업무 17개, 직원 12명, 프로젝트 6개입니다.
-
-| 바뀐 것 | 이유 |
-|---|---|
-| 서윤(기획) → 도윤이 요구 정리부터 맡음 | 개발 업무의 첫 단계가 요구 정리라 같은 일을 두 번 했음 |
-| 지후 → 시우가 코드·기술 근거·운영 준비 검토를 함께 맡음 | 둘이 맡은 업무가 똑같았음 |
-| 공개 테스트 → 테스트 업무 안의 한 단계 | 앱이 공개 브라우저로 자동 실행하므로 별도 업무가 필요 없음 |
-
-**프로젝트 중복 단계 제거:**
-- **제품:** 요구 정리·개발(도윤) → 독립 테스트(민서) → 운영 인계(시우), 3단계
-- **분석:** 질문 합의·자료 분석(하은) → 독립 검토(시우·민서) → 결론·권고 인계(하은), 3단계. 실행 단계 48개 → 36개
-- **ESH:** 배정 6개 → 5개
-
-**기존 설치:** 서버가 시작할 때 한 번만 옮깁니다.
-- 배포한 그대로인 기본 직원·프로젝트는 새 기본으로 바뀝니다.
-- 서윤·지후가 배정된 사용자 프로젝트는 도윤·시우가 이어받습니다. 서윤만 맡은 단계는 다음 단계 지시 앞에 합칩니다.
-- 사용자가 내용을 바꾼 직원·프로젝트는 그대로 둡니다.
-- 이벤트 `organization.consolidated`가 남습니다.
-
-### 업무 자동 식별 (`src/command-router.mjs`)
-
-- **프로젝트 선택:** 줄에 "프로젝트·과제·플젝"이 있을 때만 프로젝트를 고릅니다.
-  - 프로젝트 이름이 업무 이름과 겹쳐서, 예전에는 "지난달 데이터 업무 분석 부탁해"가 여러 직원이 이어 가는 무거운 프로젝트로 넘어갔습니다. 이제는 분석 업무 하나로 바로 진행합니다.
-- **공개 테스트 지시:** "공개 테스트 진행해줘", "보는 사람 브라우저에서 시연해줘"는 테스트 업무로 갑니다.
-- **판별 사례:** 2,148개를 모두 맞힙니다.
-
-### ai-data-bank
-
-- 테스트 업무에 공개 테스트 스킬을 넣은 레지스트리(`registry/*.json`), 업무 문서(`workflows/*.md`), 그래프, 목록을 다시 만들었습니다.
+- `parts.txt`와 `.gitignore`에 Codex 두 묶음을 추가했습니다. 실행 환경·검색 묶음은 그대로입니다.
+- `build-offline-codex.sh`는 npm에서 고정 버전을 받습니다. `codex-version.json`의 SHA-512로 확인한 뒤 조각으로 나눕니다.
 
 ## 확인
 
-- 서버 테스트: 99개 통과.
-- 클라이언트 테스트: 176개 통과.
-- ai-data-bank: `bank.py check` OK, 단위 테스트 통과.
-- 통합 업그레이드: 이 PC의 실제 조직 데이터 사본으로 실행해 위 구성으로 옮겨지는 것을 확인했습니다.
+- 클라이언트 테스트 183개, 서버 테스트 99개가 통과했습니다.
+- 오프라인 조각만으로 네트워크 없이 설치되는 것을 확인했습니다.
+  - Ubuntu용은 `codex-cli 0.178.0`으로 실행됐습니다.
+  - Windows용은 64비트 Windows 실행 파일(PE32+)인 것을 확인했습니다.
+- 실행 중인 앱의 검색칸에 입력해 확인했습니다. "abc"는 "abc"로, 한글 "스킬"은 "스킬"로 들어갔습니다.
+- 확인하지 못한 것:
+  - 실제 Windows PC에서 실행해 보지는 않았습니다.
+  - 설치 파일(.exe/.deb)도 빌드해 보지 않았습니다.

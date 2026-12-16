@@ -15,6 +15,7 @@ import {createMouseSwarm, swarmReport, swarmTasks} from './mouse-swarm.mjs';
 import {gentle} from './background.mjs';
 import {repairPatch} from './patch-text.mjs';
 import {codexCatalog, codexConfig, codexSignedIn, exploration, findCodex, mcpResponder, shownCommand, startCodexGateway} from './codex-engine.mjs';
+import {codexPin, codexSetup, installedCodex, preparedCodex} from './codex-install.mjs';
 import {compareLines} from './web/file-changes-view.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -600,7 +601,8 @@ export function lineDiff(before, after, context = 2) {
 // projectMap(folder): the analysed file and resource maps of the project that holds the folder, as a summary
 // ({brief}) or null (project-maps.mjs briefForFolder).
 // knowledge: the 지식 뱅크 (skills, workflows, 업무·직원·프로젝트 documents, the user's records) as {search(query), read(kind, id)}.
-export function createWorkAgent({directory, account = () => '', browser, renderPdf = null, folderOf, projectMap = async () => null, knowledge = null, retries = 4, retryDelay = 8000}) {
+// codexData: where the app installs its pinned Codex when the app folder has none (see codex-install.mjs).
+export function createWorkAgent({directory, codexData = null, account = () => '', browser, renderPdf = null, folderOf, projectMap = async () => null, knowledge = null, retries = 4, retryDelay = 8000}) {
   const runs = new Map();
   const trusted = new Set();
   const mouseSwarm = browser ? createMouseSwarm({browser}) : null;
@@ -1088,8 +1090,12 @@ export function createWorkAgent({directory, account = () => '', browser, renderP
   // Throws, saying why, when Codex cannot run.
   async function codexLaunch(model, {developer, mcp, sandbox = 'workspace-write'}) {
     const descriptor = model.workEngine ?? {};
-    const binary = await findCodex({resources: process.resourcesPath});
-    if (!binary) throw new Error('Codex 실행 파일을 찾지 못했습니다. Codex CLI를 설치하거나 SNC_CODEX_BIN에 경로를 지정하세요.');
+    // The app's pinned Codex first (SNC_CODEX_BIN still wins); while the first start is still installing it, any
+    // Codex on this PC; only with none at all does the run wait for that install.
+    const pinned = process.env.SNC_CODEX_BIN ? null : await installedCodex({dataDir: codexData});
+    const binary = pinned ?? await findCodex({resources: process.resourcesPath, remember: path.join(directory, 'codex-path.json')}) ?? await preparedCodex();
+    if (!binary) throw new Error('Codex 실행 파일을 찾지 못했습니다.' + (codexSetup.error ? ` 앱의 Codex ${codexPin.version} 설치 실패: ${codexSetup.error}` : '') +
+      ' 네트워크를 확인하고 앱을 다시 시작하거나, Codex CLI를 설치하거나 SNC_CODEX_BIN에 경로를 지정하세요.');
     const own = await codexSignedIn(binary);
     if (!own && descriptor.wire_api !== 'responses') throw new Error('Codex는 Responses API로만 동작합니다. 설정 › AI API 연동에서 wire_api를 responses로 바꾸거나 이 PC에서 codex login으로 로그인하세요.');
     if (!own && typeof model.forward !== 'function') throw new Error('이 AI API 연결은 Codex를 지원하지 않습니다.');
