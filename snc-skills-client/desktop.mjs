@@ -22,7 +22,10 @@ import {reportTemplates} from './web/report-templates.mjs';
 // Before any connection pool exists: the work browser and local server never go through a proxy.
 directLoopback();
 const address='snc-client://workspace';
-const partition='snc-client';
+// The app window's storage is kept on disk (persist:), so what the screens remember survives a restart: 화면 테마·글꼴,
+// 명령 이력, 추론 수준, 세션 폴더 표시, 목표, 메뉴 접힘 (an in-memory partition lost them all on every restart).
+// The app's files are served with no-store, so nothing of the app itself is kept stale.
+const partition='persist:snc-client';
 const activationToken=randomUUID();
 const localServer = /^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/u.test(process.env.SNC_CLIENT_DEFAULT_SERVER || '')
   ? process.env.SNC_CLIENT_DEFAULT_SERVER : '';

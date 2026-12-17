@@ -736,8 +736,32 @@ await scenario('세션이 많으면 목록이 느림 (12-17)', '세션 목록: 3
 });
 
 console.log('\n[재시작]');
+// What the screens remember, chosen as a person does before the restart: 설정 › 화면 (Dracula, D2Coding, 코드 글꼴
+// JetBrains Mono, Material 아이콘), 추론 수준 Low, a 명령 이력 entry.
+await c.ev(`location.hash = '#settings'`);
+await c.until(`!!document.querySelector('.appearance-settings [data-theme-id="dracula"]')`, '설정 › 화면', 10000);
+await c.ev(`(() => { const box = document.querySelector('.appearance-settings');
+  box.querySelector('[data-theme-id="dracula"]').click(); box.querySelector('[data-icons="material"]').click();
+  for (const [sel, value] of [['[data-font]', 'd2coding'], ['[data-code-font]', 'jetbrains-mono']]) { const s = box.querySelector(sel); s.value = value; s.dispatchEvent(new Event('change')); } })()`);
+await toConsole(c);
+await c.ev(`(() => { const s = document.querySelector('.console-effort-picker'); s.value = 'low'; s.dispatchEvent(new Event('change')); })()`);
 c.close();
 c = await launch();
+await scenario('테마·폰트가 껐다 켜면 저장 안 됨 (12-17)', '재시작 뒤 테마·아이콘·화면/코드 글꼴·추론 수준 유지', async () => {
+  const kept = await c.ev(`(() => { const root = document.documentElement, style = getComputedStyle(document.body);
+    return {theme: root.dataset.theme, icons: root.dataset.icons, font: root.style.getPropertyValue('--font-ui'), code: root.style.getPropertyValue('--font-code'), body: style.fontFamily}; })()`);
+  expect(kept.theme === 'dracula' && kept.icons === 'material', `테마 ${kept.theme}, 아이콘 ${kept.icons}`);
+  expect(/D2Coding/u.test(kept.font) && /D2Coding/u.test(kept.body) && /JetBrains Mono/u.test(kept.code), `화면 글꼴 ${kept.font} (본문 ${kept.body}), 코드 글꼴 ${kept.code}`);
+  // The fonts are drawn from the app's files (loaded), not only named.
+  await c.until(`document.fonts.ready.then(() => [...document.fonts].some(f => f.family.replace(/"/g, '') === 'D2Coding' && f.status === 'loaded'))`, 'D2Coding 글꼴 파일', 10000);
+  await toConsole(c);
+  const effort = await c.ev(`document.querySelector('.console-effort-picker').value`);
+  expect(effort === 'low', '추론 수준 ' + effort);
+  // Back to the app's own look for what follows.
+  await c.ev(`(() => { const s = document.querySelector('.console-effort-picker'); s.value = ''; s.dispatchEvent(new Event('change')); })()`);
+  await c.ev(`import('/appearance.mjs').then(m => { m.saveAppearance(m.defaults); m.applyAppearance(m.defaults); })`);
+  return 'Dracula · Material 아이콘 · D2Coding(파일로 그림) · JetBrains Mono · Low 유지';
+});
 await scenario('앱을 껐다 켜면 폴더 선택이 날아감 (12-16)', '재시작 뒤 새 세션·세션 폴더 유지', async () => {
   await toConsole(c);
   const draft = await folderShown(c);
