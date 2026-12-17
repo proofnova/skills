@@ -212,7 +212,7 @@ function placeGraph(flat,canvas,options){
   const source=data.knowledgeMaps?.sources.wiki?.graph;
   if(source&&typeof source==='object'&&!graphIds.has(source))graphIds.set(source,++graphCount);
   const key=[options.mode,source&&typeof source==='object'?graphIds.get(source):0,domain,knowledgeScopeId,
-    getComputedStyle(canvas).getPropertyValue('--theme-inset').trim(),options.graph.nodes.length,options.graph.edges.length].join('|');
+    getComputedStyle(canvas).getPropertyValue('--map-bg').trim(),getComputedStyle(canvas).getPropertyValue('--map-ink').trim(),options.graph.nodes.length,options.graph.edges.length].join('|');
   if(keptGraph?.key===key&&keptGraph.view.attach?.(canvas,options)){const view=keptGraph.view;keptGraph=null;graphKey=key;return view;}
   keptGraph?.view.dispose();keptGraph=null;
   const view=createGraph3D(canvas,options);

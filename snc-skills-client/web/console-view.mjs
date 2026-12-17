@@ -815,6 +815,8 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   // same save icon as the session title.
   // The Clipboard API refuses when the window is not focused; a selected hidden text area is the fallback.
   async function copyText(value) {
+    // The app's clipboard first (the page's own may be refused when the window is not focused or not allowed).
+    try { if ((await post("/api/clipboard/write", { text: value }))?.copied === true) return true; } catch {}
     try { await window.navigator.clipboard.writeText(value); return true; } catch {}
     const area = make("textarea");
     area.value = value;
@@ -1200,7 +1202,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
         }
         if (workLogs.get(turn.id)?.plan.length) result.append(stepListView(modelSteps(turn.id), workLogs.get(turn.id).openSteps));
         const copy = iconButton("copy", "응답 복사", () => void run(async () => {
-          await window.navigator.clipboard.writeText(turn.output);
+          if (!await copyText(turn.output)) throw new Error("응답을 복사하지 못했습니다.");
           copy.replaceChildren(svgIcon("done"));
           msg(status, "응답을 복사했습니다.");
           window.setTimeout(() => copy.replaceChildren(svgIcon("copy")), 1200);

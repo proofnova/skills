@@ -105,6 +105,8 @@ export function changeBlocks(groups) {
 
 // Line icons drawn like the app's other icons (24px grid, current color), so a button reads as an icon, not a character.
 const linePaths = {refresh: ['M20 11a8 8 0 1 0-2.3 5.7', 'M20 4v7h-7'], back: ['M15 5l-7 7 7 7'], forward: ['M9 5l7 7-7 7'],
+  // 변경 파일 목록 복사: two sheets.
+  copy: ['M9 9h10v11H9z', 'M5 15V4h10'],
   // 전체 파일 (unfold: chevrons apart) and 변경점만 (fold: chevrons together).
   unfold: ['M7 9l5-5 5 5', 'M7 15l5 5 5-5'], fold: ['M7 4l5 5 5-5', 'M7 20l5-5 5 5']};
 function lineIcon(document, name) {
@@ -125,6 +127,37 @@ const byteSize = bytes => bytes >= 1048576 ? (bytes / 1048576).toFixed(1) + ' MB
 // onFolder(folder) reports the work folder of the shown session whenever it is listed or chosen.
 const kindNames = {added:'추가',modified:'수정',deleted:'삭제'};
 
+// The paths of changed files, one per line (folder/name.ext, as the list shows them), for a PR/MR description.
+export const pathList = names => [...new Set(names.filter(name => typeof name === 'string' && name))].join('\n');
+async function copyPaths(document,names,what,post) {
+  const text = pathList(names);
+  if (!text) { toast('복사할 파일이 없습니다.'); return false; }
+  let done = false;
+  // The app's clipboard first (the page's own may be refused), then the page's, then a selected text box.
+  try { done = (await post('/api/clipboard/write',{text}))?.copied === true; } catch {}
+  if (!done) try { await document.defaultView.navigator.clipboard.writeText(text); done = true; }
+  catch {
+    // Without clipboard access: a hidden text box copied the old way.
+    const box = document.createElement('textarea');
+    box.value = text; box.setAttribute('readonly',''); box.style.position = 'fixed'; box.style.opacity = '0';
+    document.body.append(box); box.select();
+    try { done = document.execCommand('copy'); } catch {}
+    box.remove();
+  }
+  toast(done ? `${what} ${text.split('\n').length}개의 경로를 복사했습니다.` : '복사하지 못했습니다.');
+  return done;
+}
+const copyButton = (document,label,names,post) => {
+  const control = document.createElement('button');
+  control.type = 'button';
+  control.className = 'console-change-button console-copy-paths';
+  control.title = label + ' (경로/파일명.확장자, 한 줄에 하나)';
+  control.setAttribute('aria-label',label);
+  control.append(lineIcon(document,'copy'));
+  control.addEventListener('click',event=>{ event.preventDefault(); event.stopPropagation(); void copyPaths(document,names(),'변경 파일',post); });
+  return control;
+};
+
 export function createFileChangesView({document,post,onFolder = () => {}}) {
   const make = (tag,value,cls) => {
     const node = document.createElement(tag);
@@ -139,7 +172,10 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
   titleIcon.setAttribute('aria-hidden','true');
   const count = make('span',null,'console-change-count');
   count.setAttribute('aria-live','polite');
-  title.append(titleIcon,make('h3','Git 및 파일 변경점'),count);
+  // 변경 파일 목록 복사: every file of the list (changed, added, deleted) as path/name.ext, one per line.
+  const copyChanges = copyButton(document,'변경 파일 목록 복사',()=>summary?.files ?? [],post);
+  copyChanges.hidden = true;
+  title.append(titleIcon,make('h3','Git 및 파일 변경점'),count,copyChanges);
   // Branch (opens the branch manager), whether a Pull or Push is due, Commit and refresh, on the right of the title.
   const branch = make('button',null,'console-change-branch');
   // Pull (commits on the remote) and Push (commits here), each with its count; a click does it with the branch's upstream.
@@ -175,8 +211,110 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
   authorEmail.placeholder = '작성자 이메일'; authorEmail.type = 'email'; authorEmail.maxLength = 200; authorEmail.setAttribute('aria-label','Commit 작성자 이메일');
   authorFields.append(authorName,authorEmail);
   authorFields.hidden = true;
-  commitForm.append(commitMessage,authorFields,commitButton);
+  // What the commit takes: every change, or the files picked in the list (선택 Commit).
+  const commitScope = make('p',null,'console-commit-scope');
+  let commitPicked = null;
+  const openCommit = (names = null) => {
+    commitPicked = names?.length ? [...names] : null;
+    commitScope.textContent = commitPicked ? `고른 파일 ${commitPicked.length}개만 Commit합니다.` : '변경 전부를 Commit합니다.';
+    commitButton.textContent = commitPicked ? `선택 Commit (${commitPicked.length})` : 'Commit';
+    commitForm.hidden = false;
+    commitMessage.focus();
+  };
+  commitForm.append(commitScope,commitMessage,authorFields,commitButton);
   commitForm.hidden = true;
+  // After a commit: Push now? (asked in a popup; 나중에 leaves it for the Push button).
+  const pushAsk = make('dialog',null,'console-picker console-delete-dialog console-push-ask');
+  pushAsk.setAttribute('aria-label','Push 확인');
+  const pushAskText = make('p',null,'console-note');
+  const pushAskHeader = make('header',null,'console-picker-header');
+  pushAskHeader.append(make('h2','Push 할까요?'));
+  const pushAskBody = make('div',null,'console-delete-body');
+  // The commits not on the remote yet, newest first: a pick is "up to" a commit (Git sends a commit with the ones
+  // before it), so checking one checks the older ones and unchecking one unchecks the newer ones.
+  const pushCommits = make('ol',null,'console-push-commits');
+  pushAskBody.append(pushAskText,pushCommits);
+  const pushAskActions = make('footer',null,'console-picker-actions');
+  const pushLater = make('button','나중에','button quiet');
+  const pushYes = make('button','Push','button primary');
+  pushLater.type = pushYes.type = 'button';
+  let pushList = [];
+  const pushChecks = () => [...pushCommits.querySelectorAll('input[type=checkbox]')];
+  const pushCount = () => {
+    const count = pushChecks().filter(box=>box.checked).length;
+    pushYes.disabled = pushList.length > 0 && !count;
+    pushYes.textContent = !pushList.length ? 'Push' : count === pushList.length ? `Commit ${count}개 모두 Push` : `Commit ${count}개 Push`;
+    return count;
+  };
+  pushLater.addEventListener('click',()=>pushAsk.close());
+  pushYes.addEventListener('click',()=>{
+    const count = pushCount();
+    pushAsk.close();
+    // All of them: the branch itself; fewer: up to the newest one checked (the oldest `count` commits).
+    void syncWith('push',pushList.length && count < pushList.length ? {upTo:pushList[pushList.length - count].oid} : {});
+  });
+  pushAskActions.append(pushLater,pushYes);
+  pushAsk.append(pushAskHeader,pushAskBody,pushAskActions);
+  async function askPush(message = '',branch = summary?.branch ?? null) {
+    pushAskText.textContent = `${message ? message + '\n' : ''}${branch ? `${branch} 브랜치를` : '이 브랜치를'} 원격 저장소에 Push 할까요?`;
+    pushList = [];
+    pushCommits.replaceChildren(make('li','올릴 Commit을 읽는 중…','console-note'));
+    if (!pushAsk.isConnected) element.append(pushAsk);
+    pushAsk.showModal();
+    pushYes.focus();
+    pushCount();
+    try {
+      const info = await call('unpushed',{id:session,version});
+      pushList = info.commits ?? [];
+      if (!pushList.length) { pushCommits.replaceChildren(make('li','원격에 없는 Commit이 없습니다.','console-note')); pushCount(); return; }
+      pushCommits.replaceChildren(...pushList.map((commit,index)=>{
+        const row = make('li',null,'console-push-commit');
+        const box = make('input');
+        box.type = 'checkbox'; box.checked = true;
+        box.setAttribute('aria-label',`${commit.subject} Push`);
+        box.addEventListener('change',()=>{
+          // Checked: it and every older one; unchecked: it and every newer one.
+          pushChecks().forEach((other,at)=>{ if (box.checked ? at > index : at < index) other.checked = box.checked; });
+          pushCount();
+        });
+        const label = make('label');
+        label.append(box,make('code',commit.oid.slice(0,7)),make('span',commit.subject),make('small',`${commit.author} · ${new Date(commit.time).toLocaleString('ko-KR')}`));
+        // What the commit changed, read when opened (the files and their lines).
+        const filesToggle = make('button','바뀐 파일 보기','console-change-button console-change-file-action console-push-files-toggle');
+        filesToggle.type = 'button';
+        filesToggle.setAttribute('aria-expanded','false');
+        const files = make('div',null,'console-push-files');
+        files.hidden = true;
+        filesToggle.addEventListener('click',async()=>{
+          files.hidden = !files.hidden;
+          filesToggle.setAttribute('aria-expanded',String(!files.hidden));
+          filesToggle.textContent = files.hidden ? '바뀐 파일 보기' : '바뀐 파일 닫기';
+          if (files.hidden || files.dataset.loaded) return;
+          files.replaceChildren(make('p','바뀐 파일을 읽는 중…','console-stash-note'));
+          try {
+            const info = await call('unpushed-files',{id:session,version,oid:commit.oid});
+            const added = info.files.reduce((sum,file)=>sum + (file.added ?? 0),0), deleted = info.files.reduce((sum,file)=>sum + (file.deleted ?? 0),0);
+            const list = make('ul',null,'console-history-files');
+            for (const file of info.files) {
+              const item = make('li');
+              const kind = make('span',statusNames[file.status] ?? file.status,'console-change-chip console-change-chip-'+({A:'added',D:'deleted'}[file.status] ?? 'modified'));
+              const name = make('code',file.from ? `${file.from} → ${file.path}` : file.path);
+              name.title = name.textContent;
+              item.append(kind,name,make('small',file.binary ? '바이너리' : `+${file.added ?? 0} −${file.deleted ?? 0}`,'console-history-lines'));
+              list.append(item);
+            }
+            if (!info.files.length) list.append(make('li','바뀐 파일이 없습니다.'));
+            const body = info.message.split('\n').slice(1).join('\n').trim();
+            files.replaceChildren(make('p',`바뀐 파일 ${info.total}개 · +${added} −${deleted}`,'console-stash-note'),...(body ? [make('pre',body,'console-history-message')] : []),list);
+            files.dataset.loaded = 'true';
+          } catch (error) { files.replaceChildren(make('p',error.message,'console-stash-note')); }
+        });
+        row.append(label,filesToggle,files);
+        return row;
+      }));
+      pushCount();
+    } catch (error) { pushCommits.replaceChildren(make('li',error.message,'console-note')); pushList = []; pushCount(); }
+  }
   // The work folder is chosen with the command prompt's folder button; this panel has no button of its own for it.
   // Stash: changes put aside for a while (and back), with the number kept.
   const stashToggle = make('button',null,'console-change-button console-stash-toggle');
@@ -225,13 +363,18 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
   searchForm.append(query,mode,searchButton,clear);
   searchForm.hidden = true;
   const list = make('div',null,'console-file-changes-list');
+  // 선택 폐기 · 전부 폐기 (drawDiscardBar): the files picked, what the list can discard, and the list's version.
+  const discardBar = make('div',null,'console-discard-bar');
+  discardBar.hidden = true;
+  const selected = new Set();
+  let discardable = new Map(), discardStamp = null, discardGit = false;
   // Several Git repositories inside the work folder: one switch per repository (its branch and number of changes);
   // the chosen one is shown below.
   const repositories = make('div',null,'console-change-repos');
   repositories.setAttribute('role','radiogroup');
   repositories.setAttribute('aria-label','Git 저장소 선택');
   repositories.hidden = true;
-  element.append(heading,repositories,status,commitForm,stashPanel,reviewPanel,ignorePanel,searchForm,list);
+  element.append(heading,repositories,status,commitForm,stashPanel,reviewPanel,ignorePanel,searchForm,discardBar,list);
   let session = null;
   let sequence = 0;
   let searchSequence = 0;
@@ -431,6 +574,7 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
     const skip = filter?.skipped ? ` · 코드 검색 미확인 ${filter.skipped}개` : '';
     const omitted = result?.omitted ? ` · 확인 범위 밖 ${result.omitted}개` : '';
     count.hidden = !ready;
+    copyChanges.hidden = !ready || !result?.files.length;
     count.textContent = filtered ? `${names.length} / ${result.files.length}` : `${names.length}개`;
     branch.hidden = !git;
     commitToggle.hidden = !git || !result?.files.length;
@@ -513,6 +657,21 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
         lines.append(make('ins',`+${change.added ?? 0}`),make('del',`−${change.removed ?? 0}`));
         file.append(lines);
       }
+      // 선택 폐기: a box to pick the file (a toggle, not a checkbox: a click inside the summary would open the file).
+      if (change?.kind && !change.log) {
+        const pick = make('button',null,'console-change-select');
+        pick.type = 'button';
+        pick.setAttribute('role','checkbox');
+        pick.setAttribute('aria-checked',String(selected.has(name)));
+        pick.setAttribute('aria-label',`${name} 선택`);
+        pick.addEventListener('click',event=>{
+          event.preventDefault(); event.stopPropagation();
+          if (selected.has(name)) selected.delete(name); else selected.add(name);
+          pick.setAttribute('aria-checked',String(selected.has(name)));
+          drawDiscardBar();
+        });
+        file.prepend(pick);
+      }
       // At the right end: 삭제 for a new file, 폐기 for a changed one (back to the last Commit), asked once more first.
       if ((change?.kind === 'added' || change?.kind === 'modified') && !change.log) file.append(fileAction(name,change.kind,stamp));
       details.append(file,body);
@@ -523,9 +682,59 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
       fragment.append(details);
     }
     list.replaceChildren(fragment);
+    // What can be discarded now: the files of this list (a pick of a file no longer listed is dropped).
+    discardable = new Map(names.map(name => [name, result.changes?.[name]]).filter(([, change]) => change?.kind && !change.log));
+    for (const name of [...selected]) if (!discardable.has(name)) selected.delete(name);
+    discardStamp = stamp;
+    discardGit = git;
+    drawDiscardBar();
   }
 
   const openFiles = () => new Set([...list.querySelectorAll('details[open]')].map(item=>item.dataset.name));
+
+  // 선택 폐기 · 전부 폐기: added files are deleted, changed ones go back to the basis, deleted ones come back; asked once
+  // more first (it cannot be undone).
+  function drawDiscardBar() {
+    const total = discardable.size, picked = selected.size;
+    discardBar.hidden = !total;
+    if (!total) { discardBar.replaceChildren(); return; }
+    const button = (label,title,handler,cls = '') => { const control = make('button',label,'console-change-button console-change-file-action ' + cls); control.type = 'button'; control.title = title; control.addEventListener('click',handler); return control; };
+    const all = button(picked === total ? '선택 해제' : '전체 선택','목록의 파일을 모두 고르거나 풉니다.',()=>{
+      if (picked === total) selected.clear(); else for (const name of discardable.keys()) selected.add(name);
+      for (const pick of list.querySelectorAll('.console-change-select')) pick.setAttribute('aria-checked',String(selected.has(pick.closest('details').dataset.name)));
+      drawDiscardBar();
+    });
+    const ask = names => {
+      const count = names ? names.length : total;
+      const added = (names ?? [...discardable.keys()]).filter(name => discardable.get(name)?.kind === 'added').length;
+      const yes = button(`${count}개 폐기 확인`,'되돌릴 수 없습니다.',()=>void discardMany(names,[yes,no]),'console-change-danger');
+      const no = button('취소','',()=>drawDiscardBar());
+      discardBar.replaceChildren(make('span',`${names ? '고른' : '목록의'} 파일 ${count}개의 변경을 버립니다${added ? ` (추가된 파일 ${added}개는 삭제)` : ''}. 되돌릴 수 없습니다.`,'console-discard-note'),no,yes);
+      yes.focus();
+    };
+    const some = button(`선택 폐기${picked ? ` (${picked})` : ''}`,'고른 파일의 변경을 버립니다. 추가된 파일은 삭제합니다.',()=>ask([...selected]));
+    some.disabled = !picked;
+    const every = button(`전부 폐기 (${total})`,'목록의 모든 변경을 버립니다. 추가된 파일은 삭제합니다.',()=>ask(null),'console-change-danger');
+    // 선택 Commit · 전체 Commit (a Git folder): the commit form, for the files picked or every change.
+    const commits = discardGit ? [
+      button(`선택 Commit${picked ? ` (${picked})` : ''}`,'고른 파일만 Commit합니다.',()=>openCommit([...selected]),'console-change-primary'),
+      button('전체 Commit','변경 전부를 Commit합니다.',()=>openCommit(null)),
+    ] : [];
+    if (commits.length) commits[0].disabled = !picked;
+    discardBar.replaceChildren(all,...commits,make('span',null,'console-discard-gap'),some,every);
+  }
+  async function discardMany(names,controls) {
+    for (const control of controls) control.disabled = true;
+    try {
+      const result = await call('discard-all',{id:session,version:discardStamp,...(names ? {names} : {})});
+      selected.clear();
+      await update();
+      announce(status,result.message);
+    } catch (error) {
+      announce(status,error.message);
+      drawDiscardBar();
+    }
+  }
 
   function fileAction(name,kind,stamp) {
     const label = kind === 'added' ? '삭제' : '폐기';
@@ -970,7 +1179,9 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
       for (const [body,{change,name}] of opened) { body.replaceChildren(); drawText(body,change,{name,toggle:false}); }
     });
     drawMode();
-    top.append(fold,mode);
+    // 변경 파일 목록 복사 for the PR/MR: every file of the comparison (not only the 300 shown).
+    let reviewPaths = [];
+    top.append(fold,copyButton(document,'PR/MR 변경 파일 목록 복사',()=>reviewPaths,post),mode);
     const list = make('div',null,'console-review-files');
     box.append(top,list);
     let loaded = false;
@@ -980,6 +1191,7 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
       let result;
       try { result = await call('review-changes',{id:session,version,base,...(head ? {head} : {})}); }
       catch (error) { totals.textContent = ''; list.replaceChildren(make('p',error.message,'console-stash-intro')); loaded = false; return; }
+      reviewPaths = result.paths ?? result.files.map(file=>file.path);
       totals.replaceChildren(make('span',`Commit ${result.commits}개 · 파일 ${result.total}개`),
         make('span',`+${result.added}`,'console-change-chip console-change-chip-plus'),make('span',`−${result.removed}`,'console-change-chip console-change-chip-minus'));
       list.replaceChildren(...result.files.map(file=>{
@@ -1178,8 +1390,8 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
   }
 
   commitToggle.addEventListener('click',()=>{
-    commitForm.hidden = !commitForm.hidden;
-    if (!commitForm.hidden) commitMessage.focus();
+    if (!commitForm.hidden && !commitPicked) { commitForm.hidden = true; return; }
+    openCommit(null);
   });
   commitForm.addEventListener('submit',event=>{
     event.preventDefault();
@@ -1190,12 +1402,16 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
       status.textContent = 'Commit 중…';
       try {
         const result = await call('commit',{id:session,version,message,expectedBranch:summary?.branch ?? null,
+          ...(commitPicked ? {names:commitPicked} : {}),
           ...(authorFields.hidden ? {} : {authorName:authorName.value,authorEmail:authorEmail.value})});
         authorFields.hidden = true;
         commitMessage.value = '';
         commitForm.hidden = true;
+        if (commitPicked) for (const name of commitPicked) selected.delete(name);
+        commitPicked = null;
         await update();
         announce(status,result.message);
+        void askPush(result.message,result.branch);
       } catch (error) {
         announce(status,error.message);
         if (/작성자/u.test(error.message)) { authorFields.hidden = false; (authorName.value ? authorEmail : authorName).focus(); }
@@ -1210,8 +1426,9 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
   refresh.addEventListener('click',()=>void update('list',{},{all:true}));
   branch.addEventListener('click',()=>void manager.open());
   // Pull or Push the current branch with its upstream at once. What needs a choice or an answer (no upstream, a
-  // conflict to finish, a Commit author to enter) goes on in the branch manager.
-  async function syncWith(action) {
+  // conflict to finish, a Commit author to enter) is told in the notice; the branch manager is not opened for it (the
+  // user opens it with the 브랜치 button when they want to).
+  async function syncWith(action,extra = {}) {
     const marker = sequence;
     pullNow.disabled = pushNow.disabled = true;
     status.textContent = action === 'pull' ? 'Pull 하는 중…' : 'Push 하는 중…';
@@ -1223,21 +1440,25 @@ export function createFileChangesView({document,post,onFolder = () => {}}) {
       const only = info.remotes.includes('origin') ? 'origin' : info.remotes.length === 1 ? info.remotes[0] : null;
       if (!target && action === 'push' && active && only) target = {remoteName:only,name:active.name};
       if (!target) {
-        announce(status,info.remotes.length ? '연결된 원격 브랜치가 없습니다. 브랜치 관리에서 고르세요.' : '원격 저장소(remote)가 없습니다.');
-        if (info.remotes.length) await manager.open();
+        announce(status,info.remotes.length ? '연결된 원격 브랜치가 없습니다. 브랜치 버튼에서 원격 브랜치를 고르세요.' : '원격 저장소(remote)가 없습니다.');
         pullNow.disabled = pushNow.disabled = false;
         return;
       }
-      const result = await call(action,{id:session,version,...target,expectedBranch:info.branch});
+      const result = await call(action,{id:session,version,...target,...extra,expectedBranch:info.branch});
       await update();
       announce(status,result.message);
     } catch (error) {
-      if (marker === sequence) { pullNow.disabled = pushNow.disabled = false; announce(status,error.message); }
-      if (/작성자|충돌|Continue|Abort|진행 중/u.test(error.message)) await manager.open();
+      if (marker === sequence) {
+        pullNow.disabled = pushNow.disabled = false;
+        // What to do next is said with the error (the branch manager is where a conflict is finished, if wanted).
+        const next = /작성자|충돌|Continue|Abort|진행 중/u.test(error.message) && !/브랜치 버튼/u.test(error.message) ? ' 브랜치 버튼에서 이어서 처리할 수 있습니다.' : '';
+        announce(status,error.message + next);
+      }
     }
   }
   pullNow.addEventListener('click',()=>void syncWith('pull'));
-  pushNow.addEventListener('click',()=>void syncWith('push'));
+  // Push asks first (a popup with the commits to send).
+  pushNow.addEventListener('click',()=>void askPush());
   searchForm.addEventListener('submit',event=>{event.preventDefault();void search();});
   query.addEventListener('input',()=>{if (!query.value && filter) void search();});
   clear.addEventListener('click',()=>{query.value='';void search();query.focus();});

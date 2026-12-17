@@ -53,3 +53,18 @@ svg.material-icon { width: 14px; height: 14px; flex: 0 0 auto; }
 .font-preview { margin-top: 10px; padding: 10px 12px; border: 1px dashed var(--line); border-radius: 10px; font-size: 14px; line-height: 1.7; }
 .font-preview code { display: block; font-size: 13px; }
 .appearance-status { min-height: 1.4em; margin-top: 8px; color: var(--muted); font-size: 12px; }
+
+/* The step number chip of the light look: a pale tint of the accent (the dark base's translucent navy chip made it
+   hard to read on a light page, more so with a light theme accent). */
+:root[data-theme-mode="light"] .step-no { background: color-mix(in srgb, var(--theme-accent) 12%, var(--panel)); color: color-mix(in srgb, var(--theme-accent) 82%, #000); }
+
+/* While a theme is applied the screen changes at once (no color transitions half way). */
+:root[data-theming] *, :root[data-theming] *::before, :root[data-theming] *::after { transition: none !important; }
+
+/* The list a select box opens (모델 선택, 추론 수준 and the rest) in the theme's colors, not the system's white or
+   black list. */
+select option, select optgroup { background-color: var(--option-bg, #ffffff); color: var(--option-ink, #182a41); }
+select option:checked { background-color: var(--option-pick, #dbe8fb); color: var(--option-ink, #182a41); }
+
+/* 설정: the 화면 box keeps the same space below it as the other boxes. */
+.settings-card.appearance-settings { margin-bottom: 18px; }

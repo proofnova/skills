@@ -105,16 +105,40 @@ const clamp = (value, low = 0, high = 1) => Math.min(high, Math.max(low, value))
 const byte = value => Math.round(clamp(value) * 255).toString(16).padStart(2, '0');
 const hexOf = ({r, g, b}, a = 1) => '#' + byte(r) + byte(g) + byte(b) + (a < 1 ? byte(a) : '');
 
+// Relative luminance (WCAG), and the lightness at which a hue and saturation reach a luminance.
+const channel = v => v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4;
+export const luminance = ({r, g, b}) => .2126 * channel(r) + .7152 * channel(g) + .0722 * channel(b);
+function withLuminance(h, s, target) {
+  let low = 0, high = 1;
+  for (let step = 0; step < 24; step++) { const middle = (low + high) / 2; if (luminance(fromHsl(h, s, middle)) < target) low = middle; else high = middle; }
+  return fromHsl(h, s, (low + high) / 2);
+}
+// The app's accents (the light layer's and the dark base's), which the theme's accent replaces.
+const accentReference = Object.fromEntries([['light', '#235fc1'], ['dark', '#3478ee']].map(([mode, hex]) => [mode, {lum: luminance(parseHex(hex)), s: toHsl(parseHex(hex)).s}]));
 // The app's own colors: blue-gray neutrals (hue 190–260, low chroma, or gray) and blue accents.
 const blue = h => h >= 190 && h <= 260;
 // Where the app's backgrounds sit (darkest of the dark base, lightest page of the light layer) and its accent lightness.
 const base = {dark: {bg: .06, accent: .56}, light: {bg: .965, accent: .45}};
-export function themeColor(color, theme) {
-  const {h, s, l, c} = toHsl(color);
+// invert: a color of a sheet written for the light look only (it has no dark counterpart), shown in a dark theme:
+// its lightness is turned around first (white panels become dark panels, dark text light text).
+export function themeColor(color, theme, invert = false) {
+  let {h, s, l, c} = toHsl(color);
   const accent = theme.accentHsl ??= toHsl(parseHex(theme.accent));
   const ref = base[theme.mode];
-  if (c >= .3 && blue(h)) return fromHsl(accent.h, accent.s, clamp(accent.l + (l - ref.accent) * .8, .05, .95));
+  if (c >= .3 && blue(h)) {
+    // The app's accent itself becomes the theme's accent; its lighter and darker shades keep their own brightness
+    // (luminance, not HSL lightness: a cyan or green is far brighter than a blue of the same lightness), so text and
+    // marks drawn in them stay as readable as before.
+    const reference = accentReference[invert ? 'light' : theme.mode];
+    const themeLum = theme.accentLum ??= luminance(parseHex(theme.accent));
+    if (invert) return withLuminance(accent.h, accent.s, themeLum);
+    const own = luminance(color);
+    const near = Math.max(0, 1 - Math.abs(Math.log((own + .05) / (reference.lum + .05))) / 1.2);
+    const target = Math.exp(Math.log(own + .05) + near * (Math.log(themeLum + .05) - Math.log(reference.lum + .05))) - .05;
+    return withLuminance(accent.h, clamp(accent.s * s / reference.s), clamp(target));
+  }
   if (c >= .3 || (!blue(h) && s > .12 && c > .03)) return null;
+  if (invert) l = clamp(1.14 - l);
   const [hue, saturation] = theme.neutral;
   let lightness;
   if (theme.mode === 'dark') lightness = l + (theme.bg - ref.bg) * (1 - l) / (1 - ref.bg);
@@ -123,15 +147,20 @@ export function themeColor(color, theme) {
   const background = theme.mode === 'dark' ? 1 - lightness : lightness;
   return fromHsl(hue, saturation * background ** 2, clamp(lightness));
 }
-export function recolorValue(value, theme) {
+// SNC 다크 keeps the dark base as it is; a light-only sheet still needs turning dark in it.
+const sncDark = {mode: 'dark', neutral: [217, .42], bg: .06, accent: '#3478ee'};
+export function recolorValue(value, theme, invert = false) {
+  invert &&= theme?.mode === 'dark';
+  if (invert && !theme.neutral) theme = sncDark;
   if (!theme?.neutral) return value;
-  return value.replace(hexColor, text => {
+  // white and black written by name (input backgrounds, button text) are colors like any other.
+  return value.replace(/(?<![\w-])(white|black)(?![\w-])/giu, name => name.toLowerCase() === 'white' ? '#ffffff' : '#000000').replace(hexColor, text => {
     const color = parseHex(text);
-    const next = themeColor(color, theme);
+    const next = themeColor(color, theme, invert);
     return next ? hexOf(next, color.a) : text;
   }).replace(rgbColor, (text, r, g, b, a) => {
     const alpha = a === undefined ? 1 : Number(a);
-    const next = themeColor({r: r / 255, g: g / 255, b: b / 255}, theme);
+    const next = themeColor({r: r / 255, g: g / 255, b: b / 255}, theme, invert);
     return next ? hexOf(next, alpha) : text;
   });
 }
@@ -147,6 +176,8 @@ export function refontValue(value, choice) {
 // ── Applying ──
 // The app's sheets that take a theme (the print sheet of PDF reports keeps its own colors and fonts).
 const appSheet = sheet => /\/(?:style|organization|typography|console|workspace|theme|integrations|history-map)\.css$/u.test(sheet.href ?? '');
+// Sheets written for the light look only (loaded after the light layer, with no dark base of their own).
+const lightOnly = sheet => /\/integrations\.css$/u.test(sheet.href ?? '');
 const originals = new WeakMap();
 let current = null;
 function eachStyle(rules, visit) {
@@ -159,6 +190,7 @@ function eachStyle(rules, visit) {
 function restyle(document, choice, theme) {
   for (const sheet of document.styleSheets) {
     if (!appSheet(sheet)) continue;
+    const invert = lightOnly(sheet);
     let rules;
     try { rules = sheet.cssRules; } catch { continue; }
     eachStyle(rules, style => {
@@ -167,8 +199,8 @@ function restyle(document, choice, theme) {
         const property = style[index];
         const value = kept?.[property] ?? style.getPropertyValue(property);
         const font = property === 'font-family';
-        if (!font && !/#|rgb/iu.test(value)) continue;
-        const next = font ? refontValue(value, choice) : recolorValue(value, theme);
+        if (!font && !/#|rgb|(?<![\w-])(?:white|black)(?![\w-])/iu.test(value)) continue;
+        const next = font ? refontValue(value, choice) : recolorValue(value, theme, invert);
         if (next === style.getPropertyValue(property)) continue;
         if (!kept) originals.set(style, kept = {});
         kept[property] ??= value;
@@ -198,7 +230,22 @@ export function applyAppearance(choice, document = globalThis.document) {
   const layer = document.querySelector('link[href="/theme.css"]');
   if (layer?.sheet) layer.sheet.disabled = theme.mode === 'dark';
   current = {document, choice, theme};
+  // The whole screen changes at once: no color transitions while the theme is applied (two frames).
+  root.dataset.theming = '';
+  const view = document.defaultView;
+  view?.requestAnimationFrame?.(() => view.requestAnimationFrame(() => { delete root.dataset.theming; }));
   restyle(document, choice, theme);
+  // The 3D knowledge map draws on a canvas: its background and label colors, as the theme has them.
+  const dark = theme.mode === 'dark';
+  const paint = value => recolorValue(value, dark && !theme.neutral ? sncDark : theme);
+  const inset = dark ? null : getComputedStyle(root).getPropertyValue('--theme-inset').trim();
+  root.style.setProperty('--map-bg', dark ? paint('#0b1220') : inset || paint('#edf4fb'));
+  root.style.setProperty('--map-ink', dark ? paint('#e3ecf8') : paint('#182a41'));
+  root.style.setProperty('--map-halo', dark ? '#000000' : '#ffffff');
+  // The list a select box opens (모델·추론 수준 and every other select): the theme's panel and text colors.
+  root.style.setProperty('--option-bg', dark ? paint('#101a2a') : paint('#ffffff'));
+  root.style.setProperty('--option-ink', dark ? paint('#e3ecf8') : paint('#182a41'));
+  root.style.setProperty('--option-pick', dark ? paint('#1f3a62') : paint('#dbe8fb'));
   // A sheet still loading is themed once it has loaded, with the choice made last.
   for (const link of document.querySelectorAll('link[rel=stylesheet]'))
     if (!link.sheet && !link.dataset.themeWait) {

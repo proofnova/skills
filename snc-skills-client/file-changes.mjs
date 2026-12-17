@@ -442,6 +442,22 @@ function gitError(error) {
   return new Error(details ? `${reason ?? 'Git 작업을 완료하지 못했습니다.'}\n${details.slice(0,900)}` : 'Git 작업에 실패했습니다. 저장소 접근 권한과 Git 설정을 확인하세요.');
 }
 
+// The commits of the current branch not on its remote yet (newest first, at most 200): what a Push sends. Without an
+// upstream, the commits on no remote branch.
+async function unpushedCommits(repository, info) {
+  const active = info.local.find(item=>item.name === info.branch);
+  if (!active) return {branch:info.branch ?? null,upstream:null,commits:[]};
+  const tracked = active.upstream && active.upstreamBranch ? `refs/remotes/${active.upstream}/${active.upstreamBranch}` : null;
+  const known = tracked && await git(repository,['rev-parse','--verify','-q',tracked]).then(()=>true,()=>false);
+  const range = known ? [`${tracked}..refs/heads/${info.branch}`] : [`refs/heads/${info.branch}`,'--not','--remotes'];
+  const out = String(await git(repository,['log','--max-count=200','--format=%H%x1f%s%x1f%an%x1f%at%x1e',...range,'--']));
+  const commits = out.split('\x1e').map(row=>row.trim()).filter(Boolean).map(row=>{
+    const [oid,subject,author,at] = row.split('\x1f');
+    return {oid,subject,author,time:Number(at) * 1000};
+  });
+  return {branch:info.branch,upstream:known ? `${active.upstream}/${active.upstreamBranch}` : null,commits};
+}
+
 async function applyGit(repository, action, input, info) {
   const {branch,remotes,local,remote} = info;
   const {name,remoteName,oid,expectedBranch} = input;
@@ -473,6 +489,20 @@ async function applyGit(repository, action, input, info) {
       if (!active) throw new Error('Commit이 있는 로컬 브랜치로 전환하세요.');
       const destination=active.upstream === remoteName && active.upstreamBranch ? active.upstreamBranch : branch;
       if (name !== destination) throw new Error('Push 대상 브랜치가 변경되었습니다. 정보를 다시 확인하세요.');
+      // upTo: Push only up to this commit (it and the older commits not on the remote; the newer ones stay here). Git
+      // sends a commit with everything before it, so a pick is always "up to" one.
+      if (input.upTo !== undefined) {
+        const upTo = String(input.upTo);
+        if (!/^[0-9a-f]{40,64}$/u.test(upTo) || !(await unpushedCommits(repository,{...info,remotes})).commits.some(item=>item.oid === upTo))
+          throw new Error('Push할 Commit 목록이 바뀌었습니다. 다시 열어 고르세요.');
+        if (upTo !== active.oid) {
+          try {
+            await git(repository,['push','--no-follow-tags','--recurse-submodules=no','--',remoteName,`${upTo}:refs/heads/${destination}`],2*1024*1024,networkTimeout);
+            if (!active.upstream) await git(repository,['branch',`--set-upstream-to=${remoteName}/${destination}`,'--',branch]).catch(()=>{});
+          } catch (error) { throw gitError(error); }
+          return `${remoteName}/${destination}에 ${upTo.slice(0,7)}까지 푸시했습니다. 그 뒤 Commit은 이 PC에만 있습니다.`;
+        }
+      }
       args=['push','--no-follow-tags','--recurse-submodules=no',...(!active.upstream ? ['--set-upstream'] : []),'--',remoteName,`refs/heads/${branch}:refs/heads/${destination}`];
       message=`${remoteName}/${destination}에 푸시했습니다.`;
       break;
@@ -1490,6 +1520,38 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
     return {message:entry.kind === 'added' ? `${name} 파일을 삭제했습니다.` : `${name} 변경을 폐기했습니다.`};
   }
 
+  // 변경점 전부 폐기: every listed change goes back to the basis (the last Commit, or the session's start without Git):
+  // added files are deleted, changed files restored, deleted files brought back. Files left alone are named (a large
+  // log, a file changed again since the list was read, a deleted file whose content was not kept).
+  async function discardAll(view, names = null) {
+    if (view.repository && await integrationState(view.repository)) throw new Error('진행 중인 Git 작업을 먼저 마치세요.');
+    const done = {added:0,modified:0,deleted:0}, skipped = [];
+    for (const [name,entry] of names ? names.map(item => [item, view.files.get(item)]) : view.files) {
+      try {
+        if (entry.kind === 'deleted') await restoreDeleted(view,name,entry);
+        else await discardFile(view,name);
+        done[entry.kind] = (done[entry.kind] ?? 0) + 1;
+      } catch (error) { skipped.push(`${name}: ${error.message}`); }
+    }
+    const parts = [done.modified && `변경 ${done.modified}개 폐기`, done.added && `추가 파일 ${done.added}개 삭제`, done.deleted && `지운 파일 ${done.deleted}개 복원`].filter(Boolean);
+    const message = (parts.length ? parts.join(' · ') + '했습니다.' : '폐기한 변경이 없습니다.') + (skipped.length ? ` 그대로 둔 파일 ${skipped.length}개: ${skipped.slice(0,3).join(' / ')}${skipped.length > 3 ? ' …' : ''}` : '');
+    return {message,done,skipped};
+  }
+  async function restoreDeleted(view,name,entry) {
+    const {repository,folder,head} = view;
+    const file = path.join(folder,...name.split('/'));
+    if (await localFile(folder,name)) throw new Error('파일이 목록을 읽은 뒤 다시 생겼습니다. 새로고침 후 다시 확인하세요.');
+    if (repository) {
+      if (await gitRoot(folder) !== repository || await gitHead(repository) !== head) throw new Error('Git 기준이 변경되었습니다. 새로고침 후 다시 확인하세요.');
+      const scope = path.relative(repository,file).split(path.sep).join('/');
+      try { await git(repository,['checkout','HEAD','--',scope]); } catch (error) { throw error.code ? gitError(error) : error; }
+      return;
+    }
+    if (typeof entry.old?.text !== 'string') throw new Error('세션 기준 비교에서는 이 파일의 이전 내용을 보관하지 않아 되살릴 수 없습니다.');
+    await mkdir(path.dirname(file),{recursive:true});
+    await writeFile(file,entry.old.text);
+  }
+
   async function undoBlock(view,name,input) {
     if (!view.files.has(name) || !Number.isSafeInteger(input.block) || input.block < 0)
       throw new Error('변경 목록에서 되돌릴 블록을 선택하세요.');
@@ -1579,7 +1641,7 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
   async function dispatch(action,input = {}) {
     const {id = null,name,version} = input;
     if (id !== null && (typeof id !== 'string' || !sessionId.test(id))) throw new Error('세션을 확인하세요.');
-    if (['file','undo','discard','search','branches','commits','history','history-files','stashes','stash-files',...reviewActions,...ignoreActions,'commit',...gitOperations,...integrationOperations,...stashOperations,...historyOperations].includes(action)) {
+    if (['file','undo','discard','discard-all','search','branches','commits','history','history-files','stashes','stash-files',...reviewActions,...ignoreActions,'commit','unpushed','unpushed-files',...gitOperations,...integrationOperations,...stashOperations,...historyOperations].includes(action)) {
       const view = viewOf(id);
       if (!view || view.id !== id || view.account !== account() || view.version !== version)
         throw new Error('변경 목록을 새로고침하세요.');
@@ -1600,6 +1662,14 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
         forget(view.repository ?? view.folder);
         return result;
       }
+      if (action === 'discard-all') {
+        // names: 선택 폐기 (those files only); without it, every listed change (전부 폐기).
+        const names = input.names === undefined ? null : Array.isArray(input.names) ? input.names : [];
+        if (names && (!names.length || names.length > 5000 || names.some(item => typeof item !== 'string' || !view.files.has(item))))
+          throw new Error('변경 목록에서 폐기할 파일을 고르세요. 목록이 바뀌었으면 새로고침하세요.');
+        try { return await discardAll(view, names); }
+        finally { forget(view.repository ?? view.folder); }
+      }
       if (action === 'search') return searchChanges(view,input.query,input.mode);
       const {repository,folder} = view;
       if (!hasGit()) throw new Error('이 PC에서 Git을 찾지 못해 Git 작업을 할 수 없습니다. Git을 설치하세요(설치하면 1분 안에 쓸 수 있습니다).');
@@ -1619,17 +1689,32 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
         if (input.expectedBranch !== info.branch) throw new Error('현재 브랜치가 변경되었습니다. 새로고침하세요.');
         if (!await saveAuthor(repository,input)) throw new Error('Commit 작성자 이름과 이메일을 입력하세요. 이 저장소의 Git 설정에 저장됩니다.');
         const relative = path.relative(repository,folder).split(path.sep).join('/');
+        // names: 선택 Commit (those files of the list only); without it, every change of the work folder.
+        const picked = input.names === undefined ? null : Array.isArray(input.names) ? input.names : [];
+        if (picked && (!picked.length || picked.length > 2000 || picked.some(item => typeof item !== 'string' || !view.files.has(item))))
+          throw new Error('변경 목록에서 Commit할 파일을 고르세요. 목록이 바뀌었으면 새로고침하세요.');
+        const specs = picked ? picked.map(item => path.relative(repository,path.join(folder,...item.split('/'))).split(path.sep).join('/')) : [relative || '.'];
         try {
-          await git(repository,['add','-A','--',relative || '.']);
+          await git(repository,['add','-A','--',...specs]);
           // Nothing staged (git says so on stdout, so its error would read as a failure of access).
-          if (!(await git(repository,['diff','--cached','--name-only','-z'])).length && (await git(repository,['rev-parse','--verify','-q','HEAD']).then(()=>true,()=>false)))
+          if (!(await git(repository,['diff','--cached','--name-only','-z','--',...(picked ? specs : [])])).length && (await git(repository,['rev-parse','--verify','-q','HEAD']).then(()=>true,()=>false)))
             throw new Error('Commit할 변경이 없습니다.');
-          await git(repository,['commit','-m',text],1024*1024,60000);
+          // Only the files picked go into the commit (what else was staged stays staged).
+          await git(repository,['commit','-m',text,...(picked ? ['--',...specs] : [])],1024*1024,60000);
         } catch (error) { throw error.stderr === undefined && error.message === 'Commit할 변경이 없습니다.' ? error : gitError(error); }
         forget(repository);
-        return {message:`${info.branch ?? 'HEAD'}에 Commit했습니다: ${text.split('\n')[0].slice(0,80)}`};
+        return {message:`${info.branch ?? 'HEAD'}에 ${picked ? `고른 파일 ${picked.length}개를 ` : ''}Commit했습니다: ${text.split('\n')[0].slice(0,80)}`,
+          branch:info.branch ?? null};
       }
       if (action === 'branches') return info;
+      if (action === 'unpushed') return unpushedCommits(repository,info);
+      // Push 확인: what a commit to be pushed changed (only a commit not on the remote yet).
+      if (action === 'unpushed-files') {
+        const commit = (await unpushedCommits(repository,info)).commits.find(item=>item.oid === input.oid);
+        if (!commit) throw new Error('Push할 Commit 목록이 바뀌었습니다. 다시 열어 확인하세요.');
+        const root = !(await git(repository,['rev-parse','--verify','-q',`${commit.oid}^1`]).then(()=>true,()=>false));
+        return commitDetails(repository,{oid:commit.oid,root});
+      }
       if (ignoreActions.includes(action)) return ignoreAction(repository,input);
       if (action === 'reviews') return reviews.status(repository,info,git);
       if (action === 'review-changes') return reviews.changes(repository,info,git,input.base,input.head);
@@ -1842,7 +1927,7 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
   const gateOf = key => { let gate = sessionGates.get(key); if (!gate) sessionGates.set(key, gate = createGate()); return gate; };
   const reading = new Set(['list','repositories','file','search','folder','find-paths','pick-paths','overview','read','branches','commits',
     'history','history-files','stashes','stash-files','reviews','review-changes','review-file','review-open']);
-  const changingGit = new Set(['undo','discard','commit','write','review-create',...ignoreActions,...gitOperations,...integrationOperations,
+  const changingGit = new Set(['undo','discard','discard-all','commit','write','review-create',...ignoreActions,...gitOperations,...integrationOperations,
     ...stashOperations,...historyOperations]);
   // Git changes in progress or just made, so a list of the same folder read meanwhile (by another session) is not
   // kept as the basis for the next action: it may show the folder half way through the change.
@@ -1857,7 +1942,7 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
     }
   }
   return (action,input) => {
-    if (!['list','repositories','choose','start','select-repository','file','undo','discard','remove','search','read','write','folders','folder','use-paths','find-paths','pick-paths','overview','commit','branches','commits','history','history-files','stashes','stash-files',...reviewActions,...ignoreActions,...gitOperations,...integrationOperations,...stashOperations,...historyOperations].includes(action)) throw new Error('파일 변경 요청을 확인하세요.');
+    if (!['list','repositories','choose','start','select-repository','file','undo','discard','discard-all','remove','search','read','write','folders','folder','use-paths','find-paths','pick-paths','overview','commit','unpushed','unpushed-files','branches','commits','history','history-files','stashes','stash-files',...reviewActions,...ignoreActions,...gitOperations,...integrationOperations,...stashOperations,...historyOperations].includes(action)) throw new Error('파일 변경 요청을 확인하세요.');
     const owner = account();
     const key = typeof input?.id === 'string' ? input.id : '';
     const run = async () => {

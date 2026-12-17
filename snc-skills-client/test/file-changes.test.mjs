@@ -5,7 +5,12 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {createFileChanges,freshenUpstream,gitReaders} from '../file-changes.mjs';
-import {compareLines} from '../web/file-changes-view.mjs';
+import {compareLines,pathList} from '../web/file-changes-view.mjs';
+
+test('변경 파일 목록 복사는 경로/파일명.확장자를 한 줄에 하나씩, 중복 없이 만든다', () => {
+  assert.equal(pathList(['src/test.java','docs/guide.md','src/test.java','','README.md']),['src/test.java','docs/guide.md','README.md'].join('\n'));
+  assert.equal(pathList([]),'');
+});
 
 async function setup(t) {
   const temp = await mkdtemp(path.join(os.tmpdir(),'snc-changes-'));
@@ -1178,4 +1183,117 @@ test('background fetches run three at a time, and the repository shown goes ahea
   assert.ok(order.indexOf('r5') < order.indexOf('r4'),order.join(' '));
   // Three at a time: r4 started only after r1 and then r5 were done (all at once, it was done after 0.3 seconds).
   assert.ok(done.find(([name])=>name === 'r4')[2] >= 850,JSON.stringify(done));
+});
+
+// 선택 폐기 · 전부 폐기: added files deleted, changed ones back to the last Commit, deleted ones back; only the files
+// picked; a file changed again after the list was read is left alone and named.
+test('선택 폐기는 고른 파일만, 전부 폐기는 목록 전체를 기준으로 되돌리고 추가된 파일은 삭제한다', async t => {
+  const {root,changes} = await setup(t);
+  const run = (...args) => execFileSync('git',['-C',root,...args]).toString();
+  run('init','-q','-b','main'); run('config','user.email','t@example.test'); run('config','user.name','T');
+  for (const name of ['a.txt','b.txt','gone.txt']) await writeFile(path.join(root,name),'원래 '+name+'\n');
+  run('add','-A'); run('commit','-qm','init');
+  await writeFile(path.join(root,'a.txt'),'바뀜\n');
+  await writeFile(path.join(root,'b.txt'),'바뀜\n');
+  await writeFile(path.join(root,'new.txt'),'새 파일\n');
+  await mkdir(path.join(root,'sub'));
+  await writeFile(path.join(root,'sub','staged.txt'),'스테이징한 새 파일\n');
+  run('add','sub/staged.txt');
+  await rm(path.join(root,'gone.txt'));
+  let listed = await changes('choose',{id:'discard-many'});
+  assert.deepEqual(listed.files,['a.txt','b.txt','gone.txt','new.txt','sub/staged.txt']);
+  // Only the files picked.
+  const some = await changes('discard-all',{id:'discard-many',version:listed.version,names:['a.txt','new.txt']});
+  assert.match(some.message,/변경 1개 폐기 · 추가 파일 1개 삭제했습니다/u);
+  assert.equal(await readFile(path.join(root,'a.txt'),'utf8'),'원래 a.txt\n');
+  await assert.rejects(readFile(path.join(root,'new.txt')));
+  assert.equal(await readFile(path.join(root,'b.txt'),'utf8'),'바뀜\n');
+  // A name not in the list, or an old list, is refused.
+  listed = await changes('list',{id:'discard-many'});
+  await assert.rejects(changes('discard-all',{id:'discard-many',version:listed.version,names:['nope.txt']}),/폐기할 파일을 고르세요/u);
+  await assert.rejects(changes('discard-all',{id:'discard-many',version:listed.version,names:[]}),/폐기할 파일을 고르세요/u);
+  // Everything left; a file changed again since the list was read stays as it is and is named.
+  await writeFile(path.join(root,'b.txt'),'더 바뀜\n');
+  const every = await changes('discard-all',{id:'discard-many',version:listed.version});
+  assert.match(every.message,/추가 파일 1개 삭제 · 지운 파일 1개 복원했습니다\. 그대로 둔 파일 1개: b\.txt/u);
+  assert.equal(await readFile(path.join(root,'gone.txt'),'utf8'),'원래 gone.txt\n');
+  await assert.rejects(readFile(path.join(root,'sub','staged.txt')));
+  assert.equal(await readFile(path.join(root,'b.txt'),'utf8'),'더 바뀜\n');
+  listed = await changes('list',{id:'discard-many'});
+  assert.match((await changes('discard-all',{id:'discard-many',version:listed.version})).message,/변경 1개 폐기했습니다/u);
+  assert.deepEqual((await changes('list',{id:'discard-many'})).files,[]);
+  assert.equal(run('status','--porcelain'),'');
+});
+
+test('Git이 없는 폴더에서도 전부 폐기는 세션 시작 때로 되돌린다(추가 삭제, 변경·삭제 복원)', async t => {
+  const {root,changes} = await setup(t);
+  await writeFile(path.join(root,'keep.txt'),'처음\n');
+  await writeFile(path.join(root,'gone.txt'),'처음 gone\n');
+  await changes('choose',{id:'plain-discard'});
+  await writeFile(path.join(root,'keep.txt'),'바뀜\n');
+  await writeFile(path.join(root,'added.txt'),'새로\n');
+  await rm(path.join(root,'gone.txt'));
+  let listed;
+  for (let i = 0; i < 50; i++) { listed = await changes('list',{id:'plain-discard'}); if (listed.basis && listed.files.length === 3) break; await new Promise(r => setTimeout(r,100)); }
+  assert.deepEqual(listed.files,['added.txt','gone.txt','keep.txt']);
+  const result = await changes('discard-all',{id:'plain-discard',version:listed.version});
+  assert.match(result.message,/변경 1개 폐기 · 추가 파일 1개 삭제 · 지운 파일 1개 복원했습니다/u, result.message);
+  assert.equal(await readFile(path.join(root,'keep.txt'),'utf8'),'처음\n');
+  assert.equal(await readFile(path.join(root,'gone.txt'),'utf8'),'처음 gone\n');
+  await assert.rejects(readFile(path.join(root,'added.txt')));
+});
+
+test('선택 Commit은 고른 파일만 Commit하고 나머지 변경과 스테이징은 그대로 둔다', async t => {
+  const {root,changes} = await setup(t);
+  const run = (...args) => execFileSync('git',['-C',root,...args]).toString();
+  run('init','-q','-b','main'); run('config','user.email','t@example.test'); run('config','user.name','T');
+  for (const name of ['a.txt','b.txt','gone.txt']) await writeFile(path.join(root,name),'원래\n');
+  run('add','-A'); run('commit','-qm','init');
+  await writeFile(path.join(root,'a.txt'),'바뀜\n');
+  await writeFile(path.join(root,'b.txt'),'바뀜\n');
+  await writeFile(path.join(root,'new.txt'),'새 파일\n');
+  await rm(path.join(root,'gone.txt'));
+  let listed = await changes('choose',{id:'commit-some'});
+  const result = await changes('commit',{id:'commit-some',version:listed.version,message:'고른 것만',expectedBranch:'main',names:['a.txt','new.txt','gone.txt']});
+  assert.match(result.message,/main에 고른 파일 3개를 Commit했습니다: 고른 것만/u);
+  assert.equal(result.branch,'main');
+  assert.deepEqual(run('show','--name-only','--format=','HEAD').trim().split('\n').sort(),['a.txt','gone.txt','new.txt']);
+  assert.equal(run('status','--porcelain').trim(),'M b.txt');
+  // A name not in the list is refused; without names every change goes in.
+  listed = await changes('list',{id:'commit-some'});
+  await assert.rejects(changes('commit',{id:'commit-some',version:listed.version,message:'x',expectedBranch:'main',names:['nope.txt']}),/Commit할 파일을 고르세요/u);
+  await changes('commit',{id:'commit-some',version:listed.version,message:'나머지',expectedBranch:'main'});
+  assert.equal(run('status','--porcelain'),'');
+});
+
+test('Push 확인: 원격에 없는 Commit을 최신순으로 보여 주고, 고른 Commit까지만 Push하면 그 뒤 Commit은 남는다', async t => {
+  const {root,changes} = await setup(t);
+  const remote = root + '-remote.git';
+  t.after(()=>rm(remote,{recursive:true,force:true}));
+  execFileSync('git',['init','-q','--bare','-b','main',remote]);
+  const run = (...args) => execFileSync('git',['-C',root,...args]).toString();
+  run('init','-q','-b','main'); run('config','user.email','t@example.test'); run('config','user.name','T');
+  await writeFile(path.join(root,'a.txt'),'0\n'); run('add','-A'); run('commit','-qm','시작');
+  run('remote','add','origin',remote); run('push','-q','-u','origin','main');
+  for (const n of [1,2,3]) { await writeFile(path.join(root,'a.txt'),`${n}\n`); run('commit','-qam',`변경 ${n}`); }
+  let listed = await changes('choose',{id:'push-pick'});
+  const list = await changes('unpushed',{id:'push-pick',version:listed.version});
+  assert.equal(list.upstream,'origin/main');
+  assert.deepEqual(list.commits.map(item=>item.subject),['변경 3','변경 2','변경 1']);
+  // What a commit to be pushed changed can be seen first; a commit already on the remote is not read.
+  const files = await changes('unpushed-files',{id:'push-pick',version:listed.version,oid:list.commits[0].oid});
+  assert.deepEqual(files.files.map(file=>[file.status,file.path,file.added,file.deleted]),[['M','a.txt',1,1]]);
+  await assert.rejects(changes('unpushed-files',{id:'push-pick',version:listed.version,oid:run('rev-parse','HEAD~3').trim()}),/Commit 목록이 바뀌었습니다/u);
+  // Up to 변경 2: 변경 1 and 2 go, 변경 3 stays here.
+  const upTo = list.commits[1].oid;
+  const pushed = await changes('push',{id:'push-pick',version:listed.version,remoteName:'origin',name:'main',expectedBranch:'main',upTo});
+  assert.match(pushed.message,/까지 푸시했습니다/u);
+  assert.equal(execFileSync('git',['-C',remote,'rev-parse','main']).toString().trim(),upTo);
+  listed = await changes('list',{id:'push-pick'});
+  run('fetch','-q','origin');
+  assert.deepEqual((await changes('unpushed',{id:'push-pick',version:listed.version})).commits.map(item=>item.subject),['변경 3']);
+  // A commit not in the list (already pushed) is refused; without upTo the branch goes.
+  await assert.rejects(changes('push',{id:'push-pick',version:listed.version,remoteName:'origin',name:'main',expectedBranch:'main',upTo}),/Commit 목록이 바뀌었습니다/u);
+  await changes('push',{id:'push-pick',version:listed.version,remoteName:'origin',name:'main',expectedBranch:'main'});
+  assert.equal(execFileSync('git',['-C',remote,'rev-parse','main']).toString().trim(),run('rev-parse','HEAD').trim());
 });

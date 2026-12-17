@@ -45,6 +45,19 @@ test('테마 색: 앱의 파란 회색은 테마의 바탕색으로, 파란 강�
   // The SNC themes are the app's own colors.
   assert.equal(recolorValue('#080d16', theme('snc-dark')), '#080d16');
   assert.equal(recolorValue('#235fc1', theme('snc-light')), '#235fc1');
+  // A sheet written for the light look only (MCP & API) turns dark in a dark theme, SNC 다크 included: white panels
+  // become dark, its dark text light; white written by name too.
+  for (const id of ['dracula', 'snc-dark', 'material-default']) {
+    const panel = recolorValue('#f9fbff', theme(id), true), text = recolorValue('#27445e', theme(id), true);
+    assert.ok(lightness(panel) < .3 && lightness(text) > .7, `${id}: ${panel} ${text}`);
+    assert.ok(lightness(recolorValue('background: white', theme(id), true).slice(-7)) < .3, id);
+  }
+  assert.equal(recolorValue('#f9fbff', theme('github-light'), true), recolorValue('#f9fbff', theme('github-light')), 'light themes do not turn it');
+  // A light accent shade keeps its brightness in a theme whose accent is green or cyan (readable as before).
+  const luminanceOf = hex => { const f = v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }; const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)); return .2126 * f(r) + .7152 * f(g) + .0722 * f(b); };
+  for (const shade of ['#5aa9ff', '#8ab4ff', '#1d4f9e'])
+    assert.ok(Math.abs(luminanceOf(recolorValue(shade, theme('material-lighter'))) - luminanceOf(shade)) < .08, shade);
+  assert.equal(recolorValue('#235fc1', theme('material-lighter')), theme('material-lighter').accent);
   // A light theme keeps text dark and the page light.
   const lighter = theme('github-light');
   assert.ok(lightness(recolorValue('#182a41', lighter)) < .25);

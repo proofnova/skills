@@ -186,8 +186,14 @@ async function openSession(c, title) {
   await sleep(1200);
 }
 // How long the loading cover hides the command prompt (or the window) while fn runs.
+// Only what the reader sees counts: the cover appears 150 ms after it is put up (style.css: page-loading-in .15s), so
+// the moment a screen change blocks input while it is drawn (a frame or two) is not a loading screen.
 async function covered(c, fn) {
-  await c.ev(`window.__covered = 0; window.__coverWatch = setInterval(() => { if (document.querySelector('.page-loading:not([hidden]):not(.page-loading-area), [data-loading-scope] .page-loading-area:not([hidden])')) window.__covered += 20; }, 20)`);
+  await c.ev(`window.__covered = 0; window.__coverSince = 0; window.__coverWatch = setInterval(() => {
+    const up = document.querySelector('.page-loading:not([hidden]):not(.page-loading-area), [data-loading-scope] .page-loading-area:not([hidden])');
+    if (!up) { window.__coverSince = 0; return; }
+    window.__coverSince ||= performance.now();
+    if (performance.now() - window.__coverSince >= 150) window.__covered += 20; }, 20)`);
   const value = await fn();
   return {value, ms: await c.ev(`(clearInterval(window.__coverWatch), window.__covered)`)};
 }
@@ -247,8 +253,9 @@ await scenario('목록 검색칸에 한글이 거꾸로 입력됨 (12-16)', '검
 await scenario('화면·세션 전환마다 로딩 화면이 뜨고 느림 (12-16)', '화면 전환에 로딩 화면 없음', async () => {
   for (const page of ['#projects', '#employees', '#workflows', '#console']) { await c.ev(`location.hash = '${page}'`); await sleep(1200); }
   const {ms} = await covered(c, async () => { for (const page of ['#projects', '#employees', '#workflows', '#console']) { await c.ev(`location.hash = '${page}'`); await sleep(700); } });
-  expect(ms <= 200, `로딩 화면 ${ms}ms`);
-  return `두 번째 방문부터 로딩 화면 ${ms}ms`;
+  // A loading screen the reader sees (up longer than 150 ms): none on a second visit.
+  expect(ms === 0, `보이는 로딩 화면 ${ms}ms`);
+  return `두 번째 방문부터 보이는 로딩 화면 ${ms}ms`;
 });
 await scenario('추론 수준을 영어로, "추론" 없이 (12-16)', '추론 수준 표시', async () => {
   await toConsole(c);
@@ -267,7 +274,7 @@ await scenario('폴더 선택이 느리고 화면을 막음 (12-16)', '큰 폴�
     await c.until(`document.querySelector('.console-folder-name')?.textContent === ${JSON.stringify(path.basename(folders.big))}`, '폴더 표시', 10000);
   });
   const shown = Date.now() - t;
-  expect(shown < 1000 && ms <= 60, `표시 ${shown}ms, 로딩 화면 ${ms}ms`);
+  expect(shown < 1000 && ms === 0, `표시 ${shown}ms, 보이는 로딩 화면 ${ms}ms`);
   return `표시 ${shown}ms · 로딩 화면 ${ms}ms (파일 1500개 + 저장소)`;
 });
 await scenario('폴더를 골랐는데 "폴더를 선택하세요" (12-16)', '고른 폴더로 바로 작업', async () => {
@@ -450,6 +457,125 @@ await scenario('결과·오류를 상단 팝업으로 (12-16)', '알림 팝업',
   await c.ev(`(() => { const s = document.querySelector('.console-effort-picker'); s.value = ''; s.dispatchEvent(new Event('change')); })()`);
   return '추론 수준 변경 팝업';
 });
+// Git 패널: 선택 폐기 · 전부 폐기, and a Pull that cannot go on (no upstream) told without opening the branch manager.
+await scenario('변경점 선택·전부 폐기, Pull 오류에 브랜치 창 안 뜸 (12-17)', '선택 폐기 → 고른 파일만, 전부 폐기 → 추가 파일 삭제, Pull 오류는 알림만', async () => {
+  const repo = path.join(work, '폐기 저장소');
+  mkdirSync(repo, {recursive: true});
+  const git = (...a) => execFileSync('git', ['-C', repo, ...a], {stdio: 'pipe'}).toString();
+  for (const name of ['a.txt', 'b.txt']) writeFileSync(path.join(repo, name), '원래\n');
+  git('init', '-q', '-b', 'main'); git('add', '-A'); git('-c', 'user.name=R', '-c', 'user.email=r@example.test', '-c', 'commit.gpgSign=false', 'commit', '-qm', 'init');
+  // A remote the branch does not track: Pull cannot go on.
+  const remote = path.join(work, '폐기 원격.git');
+  execFileSync('git', ['init', '-q', '--bare', remote]); git('remote', 'add', 'origin', remote);
+  writeFileSync(path.join(repo, 'a.txt'), '바뀜\n'); writeFileSync(path.join(repo, 'b.txt'), '바뀜\n'); writeFileSync(path.join(repo, 'new.txt'), '새 파일\n');
+  await toConsole(c); await newSession(c); await chooseFolder(c, repo);
+  await c.until(`document.querySelectorAll('#snc-console .console-change-select').length === 3`, '폐기 선택 상자', 15000);
+  await c.ev(`[...document.querySelectorAll('#snc-console details')].find(d => d.dataset.name === 'a.txt').querySelector('.console-change-select').click()`);
+  const press = label => c.ev(`[...document.querySelectorAll('#snc-console .console-discard-bar button')].find(b => b.textContent.startsWith(${JSON.stringify(label)})).click()`);
+  await press('선택 폐기'); await press('1개 폐기 확인');
+  await c.until(`document.querySelectorAll('#snc-console .console-change-select').length === 2`, '선택 폐기 반영', 10000);
+  expect(readFileSync(path.join(repo, 'a.txt'), 'utf8') === '원래\n' && readFileSync(path.join(repo, 'b.txt'), 'utf8') === '바뀜\n', '선택 폐기가 고른 파일만이 아님');
+  await press('전부 폐기'); await press('2개 폐기 확인');
+  await c.until(`!document.querySelectorAll('#snc-console .console-change-select').length`, '전부 폐기 반영', 10000);
+  expect(readFileSync(path.join(repo, 'b.txt'), 'utf8') === '원래\n' && !existsSync(path.join(repo, 'new.txt')), '전부 폐기 후 파일이 남음');
+  // Pull: told in the notice, the branch manager stays closed.
+  await c.until(`!!document.querySelector('#snc-console .console-change-sync:not([hidden])') || true`, 'Pull 버튼', 3000);
+  const pulled = await c.ev(`(async () => { const b = [...document.querySelectorAll('#snc-console button')].find(x => x.textContent.startsWith('Pull') && !x.hidden && !x.closest('dialog')); if (!b) return 'no-button'; b.click(); await new Promise(r => setTimeout(r, 2500));
+    return (document.querySelector('dialog[open]') ? 'dialog ' : '') + (document.querySelector('#snc-console .console-file-changes-status')?.parentElement?.innerText ?? '') + ' ' + [...document.querySelectorAll('.app-toast')].map(t => t.innerText).join(' '); })()`);
+  expect(pulled !== 'no-button', 'Pull 버튼이 없음');
+  expect(!/^dialog /u.test(pulled), 'Pull 오류에 브랜치 창이 뜸');
+  expect(/연결된 원격 브랜치가 없습니다/u.test(pulled), 'Pull 오류 안내가 없음: ' + pulled.slice(0, 200));
+  return '선택 폐기 1개 · 전부 폐기(추가 파일 삭제) · Pull 오류는 브랜치 창 없이 알림';
+});
+await scenario('Commit 기능·Push 확인·Commit 골라 Push (12-17)', '선택 Commit → Push 할까요? 팝업 → 고른 Commit까지만 Push, Push 버튼도 팝업', async () => {
+  const repo = path.join(work, 'Commit 저장소'), remote = path.join(work, 'Commit 원격.git');
+  mkdirSync(repo, {recursive: true});
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', remote]);
+  const git = (...a) => execFileSync('git', ['-C', repo, ...a], {stdio: 'pipe'}).toString();
+  for (const name of ['a.txt', 'b.txt']) writeFileSync(path.join(repo, name), '원래\n');
+  git('init', '-q', '-b', 'main'); git('config', 'user.name', 'R'); git('config', 'user.email', 'r@example.test'); git('config', 'commit.gpgSign', 'false');
+  git('add', '-A'); git('commit', '-qm', 'init'); git('remote', 'add', 'origin', remote); git('push', '-q', '-u', 'origin', 'main');
+  writeFileSync(path.join(repo, 'a.txt'), '바뀜\n'); writeFileSync(path.join(repo, 'b.txt'), '바뀜\n');
+  await toConsole(c); await newSession(c); await chooseFolder(c, repo);
+  await c.until(`document.querySelectorAll('#snc-console .console-change-select').length === 2`, '변경 목록', 15000);
+  // 변경 파일 목록 복사 (icon button): path/name.ext, one per line, on the clipboard.
+  await c.ev(`document.querySelector('#snc-console .console-copy-paths:not([hidden])').click()`);
+  await c.until(`[...document.querySelectorAll('.app-toast')].some(t => t.innerText.includes('변경 파일 2개의 경로를 복사했습니다'))`, '복사 알림', 5000);
+  // What was copied, pasted into the prompt (Ctrl+V).
+  await c.ev(`(() => { const p = document.querySelector('#snc-console textarea'); p.value = ''; p.focus(); })()`);
+  await c.send('Input.dispatchKeyEvent', {type: 'keyDown', modifiers: 2, key: 'v', code: 'KeyV', windowsVirtualKeyCode: 86, commands: ['paste']});
+  await c.send('Input.dispatchKeyEvent', {type: 'keyUp', modifiers: 2, key: 'v', code: 'KeyV', windowsVirtualKeyCode: 86});
+  await sleep(400);
+  const copied = await c.ev(`(() => { const p = document.querySelector('#snc-console textarea'); const v = p.value; p.value = ''; p.dispatchEvent(new Event('input', {bubbles: true})); return v; })()`);
+  expect(copied === 'a.txt\nb.txt', '복사한 내용: ' + JSON.stringify(copied));
+  // The search box and the bar below it are apart.
+  const space = await c.ev(`(() => { const bar = document.querySelector('#snc-console .console-discard-bar'); const before = [...bar.parentElement.children].slice(0, [...bar.parentElement.children].indexOf(bar)).filter(e => !e.hidden && e.getBoundingClientRect().height > 0).at(-1);
+    return Math.round(bar.getBoundingClientRect().top - before.getBoundingClientRect().bottom); })()`);
+  expect(space >= 10, `검색칸과 버튼 간격 ${space}px`);
+  // 선택 Commit (a.txt only) → asked to Push → 나중에.
+  await c.ev(`[...document.querySelectorAll('#snc-console details')].find(d => d.dataset.name === 'a.txt').querySelector('.console-change-select').click()`);
+  const press = label => c.ev(`[...document.querySelectorAll('#snc-console .console-discard-bar button')].find(b => b.textContent.startsWith(${JSON.stringify(label)})).click()`);
+  const commit = async text => { await c.ev(`(() => { const t = document.querySelector('#snc-console .console-commit-form textarea'); t.value = ${JSON.stringify(text)}; document.querySelector('#snc-console .console-commit-form').requestSubmit(); })()`); };
+  await press('선택 Commit');
+  expect(/고른 파일 1개만/u.test(await c.ev(`document.querySelector('#snc-console .console-commit-scope').textContent`)), '선택 Commit 안내가 없음');
+  await commit('a만 Commit');
+  await c.until(`!!document.querySelector('dialog.console-push-ask[open] .console-push-commit')`, 'Push 확인 팝업', 10000);
+  expect(git('show', '--name-only', '--format=', 'HEAD').trim() === 'a.txt' && /M b\.txt/u.test(git('status', '--porcelain')), '선택 Commit이 고른 파일만이 아님');
+  await c.ev(`[...document.querySelectorAll('dialog.console-push-ask[open] button')].find(b => b.textContent === '나중에').click()`);
+  // 전체 Commit → the popup lists 2 commits; the newest unchecked → only the first goes.
+  await c.until(`document.querySelectorAll('#snc-console .console-change-select').length === 1`, '남은 변경', 10000);
+  await press('전체 Commit'); await commit('b Commit');
+  await c.until(`document.querySelectorAll('dialog.console-push-ask[open] .console-push-commit').length === 2`, 'Commit 2개 목록', 10000);
+  // Which commits go and what they changed can be seen in the popup.
+  await c.ev(`document.querySelector('dialog.console-push-ask[open] .console-push-files-toggle').click()`);
+  await c.until(`/b\\.txt/.test(document.querySelector('dialog.console-push-ask[open] .console-push-files')?.innerText ?? '')`, 'Commit의 바뀐 파일', 10000);
+  const shown = await c.ev(`[...document.querySelectorAll('dialog.console-push-ask[open] .console-push-commit label span')].map(e => e.textContent)`);
+  expect(shown.join('|') === 'b Commit|a만 Commit', 'Push 목록: ' + shown.join('|'));
+  await c.ev(`(() => { const box = document.querySelector('dialog.console-push-ask[open] .console-push-commit input'); box.checked = false; box.dispatchEvent(new Event('change')); })()`);
+  const label = await c.ev(`[...document.querySelectorAll('dialog.console-push-ask[open] button')].find(b => b.textContent.startsWith('Commit')).textContent`);
+  expect(label === 'Commit 1개 Push', '버튼 ' + label);
+  await c.ev(`[...document.querySelectorAll('dialog.console-push-ask[open] button')].find(b => b.textContent.startsWith('Commit')).click()`);
+  const first = git('rev-parse', 'HEAD~1').trim();
+  for (let i = 0; i < 50 && execFileSync('git', ['-C', remote, 'rev-parse', 'main']).toString().trim() !== first; i++) await sleep(200);
+  expect(execFileSync('git', ['-C', remote, 'rev-parse', 'main']).toString().trim() === first, '고른 Commit까지만 Push되지 않음');
+  // The Push button asks too, with the one left.
+  await sleep(800);
+  await c.ev(`document.querySelector('#snc-console .console-change-sync[data-kind=push]').click()`);
+  await c.until(`document.querySelectorAll('dialog.console-push-ask[open] .console-push-commit').length === 1`, 'Push 버튼 팝업', 10000);
+  await c.ev(`[...document.querySelectorAll('dialog.console-push-ask[open] button')].find(b => b.textContent.startsWith('Commit')).click()`);
+  const head = git('rev-parse', 'HEAD').trim();
+  for (let i = 0; i < 50 && execFileSync('git', ['-C', remote, 'rev-parse', 'main']).toString().trim() !== head; i++) await sleep(200);
+  expect(execFileSync('git', ['-C', remote, 'rev-parse', 'main']).toString().trim() === head, 'Push 버튼으로 나머지가 Push되지 않음');
+  return `간격 ${space}px · 선택 Commit → 팝업 · 2개 중 1개만 Push · Push 버튼 팝업으로 나머지`;
+});
+// 테마: every screen in dark and light themes — nothing left bright in a dark theme, no text harder to read than in
+// the app's own look (SNC 라이트), the 3D map's background following the theme, and back to the app's colors after.
+await scenario('테마가 MCP & API·지식 지도에 안 맞음 (12-17)', '모든 화면 × 테마: 밝게 남은 영역·안 읽히는 글자 없음', async () => {
+  const {pageAudit, lowText} = await import('./theme-audit.mjs');
+  const apply = theme => c.ev(`import('/appearance.mjs').then(async m => { m.applyAppearance({theme: '${theme}', icons: 'material', font: 'default', codeFont: 'default'}); await new Promise(r => setTimeout(r, 120)); return getComputedStyle(document.documentElement).getPropertyValue('--map-bg').trim(); })`);
+  const pages = ['overview', 'projects', 'employees', 'workflows', 'console', 'skills', 'knowledge', 'integrations', 'tasks', 'settings'];
+  const themes = ['snc-dark', 'dracula', 'material-default', 'slack-dark', 'solarized-dark', 'github-light', 'slack-aubergine', 'slack-hoth', 'solarized-light', 'material-lighter'];
+  const problems = [];
+  let checked = 0;
+  for (const page of pages) {
+    await c.ev(`location.hash = '#${page}'`); await sleep(1300);
+    await apply('snc-light');
+    const own = new Set((await c.ev(pageAudit)).low.map(lowText));
+    for (const theme of themes) {
+      const mapBg = await apply(theme);
+      if (/^#?$/u.test(mapBg)) problems.push(`${page}/${theme}: 지도 배경 없음`);
+      const {bright, low} = await c.ev(pageAudit);
+      checked++;
+      for (const item of bright) problems.push(`${page}/${theme}: 밝게 남음 ${item}`);
+      for (const item of low.filter(entry => !own.has(lowText(entry)))) problems.push(`${page}/${theme}: 안 읽힘 ${item}`);
+    }
+  }
+  await c.ev(`import('/appearance.mjs').then(m => m.applyAppearance(m.defaults))`);
+  const back = await c.ev(`getComputedStyle(document.documentElement).getPropertyValue('--theme-accent').trim()`);
+  expect(back === '#235fc1', 'SNC 라이트로 돌아오지 않음: ' + back);
+  expect(!problems.length, problems.slice(0, 8).join(' / '));
+  return `${pages.length}개 화면 × ${themes.length}개 테마 = ${checked}가지 문제 없음`;
+});
 // 명령 프롬프트에서만 업무·직원·프로젝트를 고르고, 스킬은 @로도 고른다.
 const typeAt = (text) => c.ev(`(() => { const p = document.querySelector('#snc-console textarea'); p.focus(); p.value = ${JSON.stringify(text)}; p.setSelectionRange(p.value.length, p.value.length); p.dispatchEvent(new Event('input', {bubbles: true})); })()`);
 const pickOption = (match) => c.ev(`(() => { const p = document.querySelector('#snc-console textarea'); const i = [...document.querySelectorAll('#snc-console-integration-options [role=option]')].findIndex(o => ${match});
@@ -525,6 +651,10 @@ await stop();
     const state = JSON.parse(readFileSync(file, 'utf8'));
     const id = crypto.randomUUID(), now = Date.now();
     state.console.sessions.push({id, title: '긴 대화 세션', target: 'null', archived: 0, favorite: 0, updated: now});
+    // Many sessions (the list is read 30 at a time): 75 with no target, 40 for 분석 업무; newer numbers are newer.
+    for (let n = 0; n < 75; n++) state.console.sessions.push({id: crypto.randomUUID(), title: `목록 세션 ${String(n).padStart(2, '0')}`, target: 'null', archived: 0, favorite: 0, updated: now - 600000 + n * 1000});
+    for (let n = 0; n < 40; n++) state.console.sessions.push({id: crypto.randomUUID(), title: `분석 세션 ${String(n).padStart(2, '0')}`,
+      target: JSON.stringify({type: 'business', id: 'snc-analysis'}), archived: 0, favorite: 0, updated: now - 900000 + n * 1000});
     const answer = n => `## 답변 ${n}\n\n` + Array.from({length: 12}, (_, k) => `긴 대화 ${n}번째 답의 ${k}번째 문단입니다. 결제 취소 흐름과 검증 단계를 설명합니다.`).join('\n\n');
     for (let n = 0; n < 70; n++) state.console.turns.push({id: crypto.randomUUID(), session: id, request: `긴대화 요청 ${n}번`, attachments: '[]', skills: '[]', source_files: '[]',
       context_evidence: '{}', route: 'null', usage: '{}', provider: 'model', status: 'COMPLETED', output: answer(n), error: null, started: now - (70 - n) * 60000, expires: now + 3600000});
@@ -568,6 +698,41 @@ await scenario('긴 대화의 세션을 열 때 전체를 읽어 느림 (12-17)'
   const all = await c.ev(turns);
   expect(all.length === 70 && all[0] === '긴대화 요청 0번' && new Set(all).size === 70, `끝까지 ${all.length}개 · ${all[0]}`);
   return `열기 ${opened}ms · 처음 20개(50–69번) · 위로 올리면 30–69번(제자리) · 끝까지 70개`;
+});
+await scenario('세션이 많으면 목록이 느림 (12-17)', '세션 목록: 30개씩 최신순, 아래로 내리면 이어 읽음 (명령 프롬프트·업무 화면)', async () => {
+  const titles = `[...document.querySelectorAll('#snc-console .console-session')].map(e => e.textContent.trim())`;
+  const count = `document.querySelectorAll('#snc-console .console-session').length`;
+  const scrollDown = `(() => { const l = document.querySelector('#snc-console .console-session-list'); l.scrollTop = l.scrollHeight; l.dispatchEvent(new Event('scroll')); })()`;
+  async function readAll(label) {
+    await c.until(`${count} > 0`, label + ' 목록', 10000); await sleep(600);
+    const first = await c.ev(count);
+    let seen = first;
+    for (let i = 0; i < 12; i++) {
+      await c.ev(scrollDown);
+      const before = seen;
+      await c.until(`${count} > ${before}`, label + ' 다음 페이지', 4000).catch(() => {});
+      seen = await c.ev(count);
+      if (seen === before) break;
+    }
+    const all = await c.ev(titles);
+    return {first, all};
+  }
+  // 명령 프롬프트: every session, newest first.
+  await toConsole(c);
+  const general = await readAll('명령 프롬프트');
+  const listed = general.all.filter(t => /^목록 세션 \d\d/u.test(t));
+  expect(general.first === 30, `처음에 ${general.first}개`);
+  expect(listed.length === 75 && new Set(general.all).size === general.all.length, `목록 세션 ${listed.length}개, 중복 ${general.all.length - new Set(general.all).size}`);
+  expect(listed.every((t, i) => i === 0 || t < listed[i - 1]), '최신순이 아님: ' + listed.slice(0, 5).join(', '));
+  // 업무 화면 (분석 업무): its sessions only, newest first, 30 at a time too.
+  await c.ev(`location.hash = '#workflows'`); await sleep(1500);
+  await c.ev(`document.querySelector('[data-flow="snc-analysis"]')?.click()`);
+  await c.until(`/분석 업무/.test(document.querySelector('#snc-console form')?.innerText ?? '')`, '분석 업무 선택', 10000);
+  const business = await readAll('업무 화면');
+  const analysis = business.all.filter(t => /^분석 세션 \d\d/u.test(t));
+  expect(business.first === 30 && analysis.length === 40 && !business.all.some(t => /^목록 세션/u.test(t)), `업무 화면 처음 ${business.first}개, 분석 세션 ${analysis.length}개`);
+  expect(analysis.every((t, i) => i === 0 || t < analysis[i - 1]), '업무 화면 최신순이 아님');
+  return `명령 프롬프트 30개 → ${general.all.length}개(최신순) · 업무 화면 30개 → ${business.all.length}개`;
 });
 
 console.log('\n[재시작]');

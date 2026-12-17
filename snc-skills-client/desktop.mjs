@@ -1,4 +1,4 @@
-import {app,BrowserWindow,dialog,Menu,net,protocol,safeStorage,session,shell} from 'electron';
+import {app,BrowserWindow,clipboard,dialog,Menu,net,protocol,safeStorage,session,shell} from 'electron';
 import {codexPin,codexSetup,prepareCodex} from './codex-install.mjs';
 import {randomUUID} from 'node:crypto';
 import {mkdir,readFile,rename,unlink,writeFile} from 'node:fs/promises';
@@ -392,6 +392,16 @@ async function serve(request){
         const body=await request.text();
         if(Buffer.byteLength(body)>65536)return json({error:'프로젝트 지도 요청이 너무 큽니다.'},413);
         return json(await projectMaps(route.slice('/api/project-maps/'.length),JSON.parse(body)));
+      }
+      // 복사 (변경 파일 목록, 답변·코드): the app's own clipboard, which works whether or not the page may use it.
+      if(route==='/api/clipboard/write'){
+        if(request.method!=='POST')return json({},405);
+        const body=await request.text();
+        if(Buffer.byteLength(body)>4*1024*1024)return json({error:'복사할 내용이 너무 큽니다.'},413);
+        const {text}=JSON.parse(body||'{}');
+        if(typeof text!=='string')return json({error:'복사할 내용을 확인하세요.'},400);
+        clipboard.writeText(text);
+        return json({copied:true});
       }
       if(route.startsWith('/api/local-changes/')){
         if(request.method!=='POST')return json({},405);

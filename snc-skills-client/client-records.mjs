@@ -64,14 +64,26 @@ function recordsFor(state,route,method,input){
   return {};
 }
 
+// The session list (command prompt, 업무·직원·프로젝트 pages) is read a page at a time as it is scrolled down: newest
+// first (starred ones on top), as the server orders it. Only that page (and one more row, so the server can tell a next
+// page exists) goes with the request, not every session of the account.
+export const sessionListSize=30;
+export function sessionListPage(rows,{target=null,cursor=null}={}){
+  const order=(a,b)=>Number(b.favorite)-Number(a.favorite)||Number(b.updated)-Number(a.updated)||(a.id<b.id?1:a.id>b.id?-1:0);
+  const after=row=>!cursor||Number(row.favorite)<Number(cursor.favorite)||(Number(row.favorite)===Number(cursor.favorite)&&
+    (Number(row.updated)<cursor.updated||(Number(row.updated)===cursor.updated&&row.id<cursor.id)));
+  return rows.filter(row=>{
+    if(Number(row.archived))return false;
+    if(!target)return true;
+    const value=typeof row.target==='string'?JSON.parse(row.target):row.target;
+    return value?.id===target.id && value?.type===target.type;
+  }).filter(after).sort(order).slice(0,sessionListSize+1);
+}
+
 function consoleFor(all,action,input){
   if(!action)return {};
   const id=input.sessionId||input.id;
-  if(action==='sessions')return {sessions:all.sessions.filter(row=>{
-    if(!input.target)return true;
-    const target=JSON.parse(row.target);
-    return target?.id===input.target.id && target?.type===input.target.type;
-  })};
+  if(action==='sessions')return {sessions:sessionListPage(all.sessions,input)};
   const sessions=action==='create-session'?[]:all.sessions.filter(row=>row.id===id);
   if(action==='create-session')return {sessionCount:all.sessions.length};
   const turns=all.turns.filter(turn=>turn.session===id);
