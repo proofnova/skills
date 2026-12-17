@@ -1665,8 +1665,10 @@ export function createWorkAgent({directory, codexData = null, codexAppDir = null
       ...(paths.length ? ['첨부 파일 (사용자가 보낸 파일, 읽기만):', ...paths.map(file => '- ' + file)] : []),
       ...(images.length ? ['첨부 이미지 (함께 보냄):', ...images.map(file => '- ' + file)] : []),
       ...(skills.length ? ['적용할 스킬 (지식 뱅크, read_knowledge로 kind "skill"과 id로 읽어 따르세요): ' + skills.join(', ')] : []),
-      ...(references.length ? ['사용자가 태그로 지정한 파일·폴더 (요청이 가리키는 대상이니 먼저 직접 읽어 보세요):',
-        ...references.map(item => `- ${item.kind === 'folder' ? '폴더' : '파일'}: ${tagPath(run.folder, item.path)}`)] : []),
+      // A real model looked for a tag outside the work folder inside it and then skipped it as out of scope: the note
+      // says the user chose these, that the path is exact (quoted: names may have spaces) and may be outside.
+      ...(references.length ? ['사용자가 태그로 직접 고른 파일·폴더 (요청이 가리키는 대상입니다. 아래 경로를 그대로 써서 먼저 읽으세요. 작업 폴더 밖의 경로도 사용자가 고른 것이니 읽어도 됩니다):',
+        ...references.map(item => `- ${item.kind === 'folder' ? '폴더' : '파일'}: "${tagPath(run.folder, item.path)}"`)] : []),
     ];
     return {images, note: lines.join('\n')};
   }

@@ -3,6 +3,7 @@ import {gitProgram,hasGit} from './git-program.mjs';
 import {gentle} from './background.mjs';
 import {createHash,randomUUID} from 'node:crypto';
 import {lstat,mkdir,open,readFile,readdir,realpath,rename,stat,unlink,writeFile} from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {changeBlocks,compareLines} from './web/file-changes-view.mjs';
@@ -189,14 +190,45 @@ async function upstreamGap(repository) {
 }
 // The upstream's remote is fetched in the background now and then (at most every 3 minutes per repository), so a
 // Pull that is due shows without fetching by hand. It never asks for a password or a login window.
+// A few fetches run at a time (a folder of 30 repositories started 30 fetches, each with its own network and login
+// helper processes, at once); first: the repository shown goes ahead of those waiting.
 const fetchedAt = new Map();
-export function freshenUpstream(repository, {every = 180000, onDone = () => {}} = {}) {
-  if (Date.now() - (fetchedAt.get(repository) ?? 0) < every) return false;
+const fetchQueue = [];
+const fetchesAtOnce = 3;
+let fetchesRunning = 0;
+export function freshenUpstream(repository, {every = 180000, onDone = () => {}, first = false} = {}) {
+  if (Date.now() - (fetchedAt.get(repository) ?? 0) < every) {
+    const waiting = first ? fetchQueue.findIndex(item=>item.repository === repository) : -1;
+    if (waiting > 0) fetchQueue.unshift(...fetchQueue.splice(waiting,1));
+    return waiting >= 0;
+  }
   fetchedAt.set(repository, Date.now());
-  void git(repository,['-c','credential.interactive=never','fetch','--quiet','--no-tags','--no-recurse-submodules'],1024*1024,20000,
-    {GCM_INTERACTIVE:'never',SSH_ASKPASS_REQUIRE:'never'}).then(()=>onDone(true),()=>onDone(false));
+  fetchQueue[first ? 'unshift' : 'push']({repository,onDone});
+  nextFetch();
   return true;
 }
+function nextFetch() {
+  while (fetchesRunning < fetchesAtOnce && fetchQueue.length) {
+    const {repository,onDone} = fetchQueue.shift();
+    fetchesRunning++;
+    void git(repository,['-c','credential.interactive=never','fetch','--quiet','--no-tags','--no-recurse-submodules'],1024*1024,20000,
+      {GCM_INTERACTIVE:'never',SSH_ASKPASS_REQUIRE:'never'}).then(()=>true,()=>false)
+      .then(done=>{ fetchesRunning--; nextFetch(); onDone(done); });
+  }
+}
+
+// fn over items, at most `limit` at a time; results in the order of items.
+async function mapLimit(items, limit, fn) {
+  const results = new Array(items.length);
+  let next = 0;
+  await Promise.all(Array.from({length:Math.min(limit,items.length)},async()=>{
+    while (next < items.length) { const index = next++; results[index] = await fn(items[index],index); }
+  }));
+  return results;
+}
+// Git processes the panel starts side by side for a list of repositories: enough to use the PC, not so many that
+// they crowd each other (and the user's programs) out.
+const gitReads = Math.max(4, Math.min(8, os.availableParallelism?.() ?? os.cpus().length));
 
 async function currentBranch(repository) {
   try {
@@ -658,9 +690,11 @@ export async function findRepositories(folder, {depth = 3, limit = 30} = {}) {
     const entries = await readdir(path.join(folder, relative), {withFileTypes:true}).catch(()=>[]);
     const folders = entries.filter(entry=>entry.isDirectory() && !excluded.test(entry.name) && !entry.name.startsWith('.'))
       .sort((a,b)=>a.name.localeCompare(b.name));
-    for (const entry of folders) {
-      const child = relative ? relative + '/' + entry.name : entry.name;
-      const marker = await lstat(path.join(folder, child, '.git')).catch(()=>null);
+    // Whether each subfolder has a .git, looked up together (one after another, a folder of many projects took long).
+    const children = folders.map(entry=>relative ? relative + '/' + entry.name : entry.name);
+    const markers = await Promise.all(children.map(child=>lstat(path.join(folder, child, '.git')).catch(()=>null)));
+    for (const [index,child] of children.entries()) {
+      const marker = markers[index];
       if (marker && (marker.isDirectory() || marker.isFile())) { found.push(child); if (found.length >= limit) return; }
       if (level < depth) await scan(child, level + 1);
     }
@@ -693,6 +727,35 @@ async function repositorySummary(repository, scope = '') {
   } catch {
     return {branch:await currentBranch(repository).catch(()=>null),changes:await changeCount(repository,scope),upstream:await upstreamGap(repository)};
   }
+}
+
+// A stamp of a repository's Git records that change with every Commit, checkout, reset, Pull, Stash, staged change and
+// a Fetch that moved the current branch's upstream (also made outside the app), read without starting Git; null when
+// there is none to read. Only the upstream's own ref is looked at: every fetch rewrites FETCH_HEAD and touches the
+// refs/remotes folders, also when nothing came.
+async function gitStamp(root) {
+  let directory = path.join(root,'.git');
+  const info = await lstat(directory).catch(()=>null);
+  if (!info) return null;
+  if (info.isFile()) {
+    const pointer = /^gitdir:\s*(.+)$/mu.exec(await readFile(directory,'utf8').catch(()=>''));
+    if (!pointer) return null;
+    directory = path.resolve(root, pointer[1].trim());
+  }
+  // A worktree keeps its HEAD, index and reflog; the config and the refs are in the common folder.
+  const common = await readFile(path.join(directory,'commondir'),'utf8').then(text=>path.resolve(directory,text.trim()),()=>directory);
+  const [head,config] = await Promise.all([readFile(path.join(directory,'HEAD'),'utf8').catch(()=>''),readFile(path.join(common,'config'),'utf8').catch(()=>'')]);
+  const branch = /^ref: refs\/heads\/(.+)$/mu.exec(head)?.[1];
+  let upstream = null;
+  if (branch) {
+    const section = config.split(/^\s*\[/mu).find(part=>part.startsWith(`branch "${branch}"]`)) ?? '';
+    const remote = /^\s*remote\s*=\s*(.+?)\s*$/mu.exec(section)?.[1], merge = /^\s*merge\s*=\s*refs\/heads\/(.+?)\s*$/mu.exec(section)?.[1];
+    if (remote && merge && !/(?:^|\/)\.\.(?:\/|$)/u.test(remote + '/' + merge)) upstream = path.join(common,'refs','remotes',...remote.split('/'),...merge.split('/'));
+  }
+  const of = file => file ? stat(file).then(item=>`${item.mtimeMs}:${item.size}`,()=>'-') : '-';
+  const parts = await Promise.all([path.join(directory,'index'),path.join(directory,'logs','HEAD'),path.join(common,'packed-refs'),
+    path.join(common,'logs','refs','stash'),path.join(common,'config'),upstream].map(of));
+  return [head.trim(),...parts].join('|');
 }
 
 async function gitHead(repository) {
@@ -1048,8 +1111,23 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
   // Pull requests (GitHub) and merge requests (GitLab): review-requests.mjs.
   const reviews = createReviewRequests({store, ...reviewOptions});
   let selectedFolder, selectedRepository, selectedRepo, restored = false;
-  let latest;
-  let pending = Promise.resolve();
+  // What the panel last listed, per session ('' without one): the files with their Git or session basis, checked by
+  // version before a file is opened or Git is changed. A list started later replaces it; one that ends later than a
+  // newer one does not.
+  const views = new Map();
+  const listing = new Map();
+  const changeLog = [];
+  let changeCount = 0;
+  const viewOf = id => views.get(id ?? '');
+  function keepView(id, view) {
+    views.delete(id ?? '');
+    views.set(id ?? '', view);
+    if (views.size > 16) views.delete(views.keys().next().value);
+  }
+  // A change made through the panel (Commit, Pull, a file put back …) makes every list of that folder out of date.
+  function forget(target) {
+    for (const [key,view] of views) if (inside(view.folder,target) || inside(target,view.folder)) views.delete(key);
+  }
   let activeAccount;
   const statePath = id => path.join(store,`${createHash('sha256').update(activeAccount).digest('hex')}-${id}.json`);
 
@@ -1128,7 +1206,44 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
   // A work folder holding several Git repositories (a folder of projects, each its own repository): they are listed
   // with their branch and number of changes, and the one chosen (state.repo; '' is the folder itself) is shown with
   // its own Git status, branches and commits. Without nested repositories the folder is shown as before.
-  async function list(id, state) {
+  // A work folder of several repositories, as the panel opens it (later): only the repository shown is read (the one
+  // last chosen for the session, else the folder's own repository, else the first); the others' switches show what was
+  // read when they were shown before, and nothing is fetched for them. What was read is kept with a stamp of the
+  // repository's Git records (HEAD, index, refs, reflog, FETCH_HEAD): a Commit, checkout, Pull, Fetch, Stash or staged
+  // change made since, also outside the app, drops it (an edit not yet staged does not change these records; 새로고침
+  // reads every repository again: 'repositories'). Without later (other callers) every repository is read and the first
+  // one with changes is shown, as before.
+  const summaries = new Map();
+  const summaryKey = option => `${option.root}\0${option.scope}`;
+  function repositoryOptions(id, state, nested) {
+    const own = state.repository ? path.relative(state.repository, state.folder).split(path.sep).join('/') : '';
+    return [...nested.map(relative=>({path:relative, root:path.join(state.folder, ...relative.split('/')), scope:''})),
+      ...(state.repository ? [{path:'', root:state.repository, scope:own}] : state.baseline || baselines.has(id) ? [{path:'', root:null}] : [])];
+  }
+  async function readSummary(option, fetch) {
+    const stamp = await gitStamp(option.root);
+    if (fetch) freshenUpstream(option.root);
+    const summary = await repositorySummary(option.root, option.scope);
+    summaries.delete(summaryKey(option));
+    summaries.set(summaryKey(option), {stamp, summary});
+    if (summaries.size > 300) summaries.delete(summaries.keys().next().value);
+    return summary;
+  }
+  async function keptSummary(option) {
+    const kept = summaries.get(summaryKey(option));
+    return kept?.stamp && kept.stamp === await gitStamp(option.root) ? kept.summary : null;
+  }
+  const switchOf = (state, option, summary) => ({path:option.path,name:option.path || path.basename(state.folder) + (option.root ? '' : ' (폴더 전체)'),
+    git:Boolean(option.root),read:Boolean(summary),branch:summary?.branch ?? null,changes:summary ? summary.changes : null,upstream:summary?.upstream ?? null});
+  // Each repository's switch: read now (a few git status at a time; fetch: with the background fetch, as before), or
+  // as read last when still valid.
+  const describe = (state, options, {fresh, fetch = false}) => mapLimit(options, gitReads, async option=>
+    switchOf(state, option, !option.root ? null : fresh ? await readSummary(option, fetch) : await keptSummary(option)));
+  // Until one is chosen: the folder's own repository, else (later) the first, else the first repository with changes.
+  const selectedOf = (repositories, chosen, state, later) => repositories.some(item=>item.path === chosen) ? chosen
+    : state.repository ? '' : later ? repositories[0].path : (repositories.find(item=>item.git && item.changes)?.path ?? repositories[0].path);
+
+  async function list(id, state, {later = false, nested: found} = {}) {
     if (!state?.folder) return listView(id, null);
     // No Git on this PC (not installed, or not where the app can find it): the folder is compared as a plain folder
     // — from now on, against what it holds now — and the panel says why, instead of failing with "spawn git ENOENT".
@@ -1142,31 +1257,39 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
       state = await withBaseline(id, state);
       return {...await listView(id, state), gitMissing:true};
     }
-    const nested = await findRepositories(state.folder);
+    const nested = found ?? await findRepositories(state.folder);
     if (!nested.length) {
       state = await withBaseline(id, state);
       return state.repository || state.baseline ? listView(id, state) : listView(id, null);
     }
-    const own = state.repository ? path.relative(state.repository, state.folder).split(path.sep).join('/') : '';
-    const options = [...nested.map(relative=>({path:relative, root:path.join(state.folder, ...relative.split('/')), scope:''})),
-      ...(state.repository ? [{path:'', root:state.repository, scope:own}] : state.baseline || baselines.has(id) ? [{path:'', root:null}] : [])];
-    const repositories = await Promise.all(options.map(async option=>{
-      const summary = option.root ? (freshenUpstream(option.root), await repositorySummary(option.root, option.scope)) : null;
-      return {path:option.path,name:option.path || path.basename(state.folder) + (option.root ? '' : ' (폴더 전체)'),git:Boolean(option.root),
-        branch:summary?.branch ?? null,changes:summary ? summary.changes : null,upstream:summary?.upstream ?? null};
-    }));
+    const options = repositoryOptions(id, state, nested);
     const chosen = id ? state.repo : selectedRepo;
-    // Until one is chosen: the folder's own repository, else the first repository with changes, else the first.
-    const selected = repositories.some(item=>item.path === chosen) ? chosen
-      : state.repository ? '' : (repositories.find(item=>item.git && item.changes)?.path ?? repositories[0].path);
+    const fresh = later ? null : await describe(state, options, {fresh:true, fetch:true});
+    const selected = selectedOf(fresh ?? options, chosen, state, later);
     const view = selected ? {folder:path.join(state.folder, ...selected.split('/')), baseline:null} : await withBaseline(id, state);
     if (selected) view.repository = await realpath(view.folder);
-    const result = await listView(id, view);
+    if (!later) return {...await listView(id, view), folder:state.folder, shown:view.folder, repositories:fresh, repository:selected};
+    // The repository shown is read (its files, and its switch), the others' switches come from what was kept.
+    const shownOption = options.find(option=>option.path === selected);
+    const [result, others, own] = await Promise.all([listView(id, view), describe(state, options.filter(option=>option !== shownOption), {fresh:false}),
+      shownOption.root ? readSummary(shownOption, false) : null]);
+    const repositories = options.map(option=>option === shownOption ? switchOf(state, option, own) : others.shift());
     return {...result, folder:state.folder, shown:view.folder, repositories, repository:selected};
   }
 
+  // 새로고침 in the panel: every repository's switch read again (no fetch for the repositories not shown).
+  async function repositoryList(id, state) {
+    if (!state?.folder || !hasGit()) return {folder:state?.folder ?? null, repositories:[], repository:null};
+    const nested = await findRepositories(state.folder);
+    if (!nested.length) return {folder:state.folder, repositories:[], repository:null};
+    const repositories = await describe(state, repositoryOptions(id, state, nested), {fresh:true});
+    return {folder:state.folder, repositories, repository:selectedOf(repositories, id ? state.repo : selectedRepo, state, true)};
+  }
+
   async function listView(id, state) {
-    latest = null;
+    const key = id ?? '', turn = (listing.get(key) ?? 0) + 1, since = changeCount;
+    listing.set(key, turn);
+    views.delete(key);
     if (!state) return {folder:id ? null : selectedFolder ?? null,basis:null,files:[]};
     const {folder,repository,baseline} = state;
     const actual = await realpath(folder).catch(()=>null);
@@ -1249,11 +1372,13 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
       }
     }
     const version = randomUUID();
-    latest = {id,account:activeAccount,folder,repository,files,version,head:source.head};
+    // Kept unless a newer list of this session started, or Git was changed in this folder meanwhile (by another session).
+    const overlapped = changeLog.some(change=>change.count > since && (inside(folder,change.target) || inside(change.target,folder)));
+    if (listing.get(key) === turn && !overlapped) keepView(id,{id,account:activeAccount,folder,repository,files,version,head:source.head});
     const sorted = [...files.keys()].sort((a,b)=>a.localeCompare(b));
     // Whether the branch is behind its upstream (a Pull is due) or ahead of it (a Push is due).
     // fetching: the remote is being read in the background; the panel looks again shortly to show a Pull that is due.
-    const fetching = repository ? freshenUpstream(repository) : false;
+    const fetching = repository ? freshenUpstream(repository,{first:true}) : false;
     // How many stashes the repository keeps (the Stash button shows it), and PR (GitHub), MR (GitLab) or PR/MR from
     // the remote's address (null without a remote), read together.
     const [upstream,stashCount,review] = repository ? await Promise.all([
@@ -1273,7 +1398,7 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
     const patterns = rows.map(checkedPattern).filter(Boolean);
     if (!patterns.length) throw new Error('무시할 패턴을 입력하세요. 예: dist/ · *.tmp · /config/local.json');
     const added = await addIgnore(repository,patterns);
-    latest = null;
+    forget(repository);
     if (!added.length) return {added,message:'이미 등록된 패턴입니다.'};
     const tracked = (await trackedIgnored(repository)).length;
     return {added,message:`.gitignore에 등록했습니다: ${added.join(' · ').slice(0,200)}`
@@ -1282,16 +1407,16 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
 
   // An image's two versions as pictures (base64). Without Git the session keeps no earlier copy of a binary file,
   // so only the current picture is shown.
-  async function readImage(name, mime) {
-    const {old} = latest.files.get(name);
-    const current = await localFile(latest.folder,name,maxImage);
+  async function readImage(view, name, mime) {
+    const {old} = view.files.get(name);
+    const current = await localFile(view.folder,name,maxImage);
     if (current?.omitted) return {unavailable:true};
     let before = null, beforeKept = true;
     if (old !== undefined) {
-      if (latest.repository) {
-        const size = Number((await git(latest.repository,['cat-file','-s',old],1024)).toString());
+      if (view.repository) {
+        const size = Number((await git(view.repository,['cat-file','-s',old],1024)).toString());
         if (size > maxImage) return {unavailable:true};
-        before = await git(latest.repository,['cat-file','blob',old],maxImage + 1);
+        before = await git(view.repository,['cat-file','blob',old],maxImage + 1);
       } else beforeKept = false;
     }
     return {image:true,mime,before:before ? before.toString('base64') : null,after:current ? current.toString('base64') : null,
@@ -1299,8 +1424,8 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
   }
 
   // The end of a large log (its last 256 KB, from a line start), with its size and how many lines are left out.
-  async function readLogEnd(name) {
-    const file = path.join(latest.folder,...name.split('/'));
+  async function readLogEnd(view, name) {
+    const file = path.join(view.folder,...name.split('/'));
     let handle;
     try {
       handle = await open(file,'r');
@@ -1317,16 +1442,16 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
     } finally { await handle?.close(); }
   }
 
-  async function readChange(name) {
-    const {old} = latest.files.get(name);
-    const current = await localFile(latest.folder,name);
+  async function readChange(view, name) {
+    const {old} = view.files.get(name);
+    const current = await localFile(view.folder,name);
     if (current?.omitted) return {unavailable:true};
     let before = '';
     if (old !== undefined) {
-      if (latest.repository) {
-        const size = Number((await git(latest.repository,['cat-file','-s',old],1024)).toString());
+      if (view.repository) {
+        const size = Number((await git(view.repository,['cat-file','-s',old],1024)).toString());
         if (size > maxFile) return {unavailable:true};
-        before = text(await git(latest.repository,['cat-file','blob',old],maxFile + 1));
+        before = text(await git(view.repository,['cat-file','blob',old],maxFile + 1));
       } else before = old.text;
     }
     const after = current ? text(current) : '';
@@ -1335,11 +1460,11 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
 
   // A whole file: a new file is deleted (삭제), a changed one gets its last Commit's (or, without Git, the session
   // start's) content back (폐기). Only when the file is still as listed, so newer edits are never lost.
-  async function discardFile(name) {
-    const entry = latest.files.get(name);
+  async function discardFile(view, name) {
+    const entry = view.files.get(name);
     if (!['added','modified'].includes(entry.kind)) throw new Error('추가되거나 변경된 파일만 삭제·폐기할 수 있습니다.');
     if (entry.log && entry.now === null) throw new Error('큰 로그 파일은 여기서 삭제·폐기하지 않습니다.');
-    const {repository,folder,head} = latest;
+    const {repository,folder,head} = view;
     const file = path.join(folder,...name.split('/'));
     const parent = path.dirname(file);
     const stale = new Error('파일이 목록을 읽은 뒤 바뀌었습니다. 새로고침 후 다시 확인하세요.');
@@ -1365,11 +1490,11 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
     return {message:entry.kind === 'added' ? `${name} 파일을 삭제했습니다.` : `${name} 변경을 폐기했습니다.`};
   }
 
-  async function undoBlock(name,input) {
-    if (!latest.files.has(name) || !Number.isSafeInteger(input.block) || input.block < 0)
+  async function undoBlock(view,name,input) {
+    if (!view.files.has(name) || !Number.isSafeInteger(input.block) || input.block < 0)
       throw new Error('변경 목록에서 되돌릴 블록을 선택하세요.');
-    const {repository,folder,head} = latest;
-    const change = await readChange(name);
+    const {repository,folder,head} = view;
+    const change = await readChange(view,name);
     const stale = new Error('파일이나 Git 기준이 변경되었습니다. 새로고침 후 다시 확인하세요.');
     if (change.unavailable || fingerprint(change) !== input.fingerprint) throw stale;
     const {groups,simplified} = compareLines(change.before,change.after);
@@ -1399,7 +1524,7 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
           const patch = path.join(store,`${randomUUID()}.patch`);
           try {
             await writeFile(patch,exact,{flag:'wx',mode:0o600});
-            if (fingerprint(await readChange(name)) !== input.fingerprint || await gitHead(repository) !== head) throw stale;
+            if (fingerprint(await readChange(view,name)) !== input.fingerprint || await gitHead(repository) !== head) throw stale;
             await git(repository,['apply','--reverse','--index','--unidiff-zero','--',patch]);
           } catch (error) { throw error.code ? gitError(error) : error; }
           finally { await unlink(patch).catch(()=>{}); }
@@ -1410,23 +1535,23 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
     const file = path.join(folder,...name.split('/'));
     const parent = path.dirname(file);
     if (await realpath(parent).catch(()=>null) !== parent) throw stale;
-    if (fingerprint(await readChange(name)) !== input.fingerprint) throw stale;
+    if (fingerprint(await readChange(view,name)) !== input.fingerprint) throw stale;
     if (change.added) { await unlink(file); return; }
     const restored = restoreBlock(change,block);
     if (change.deleted) { await writeFile(file,restored,{flag:'wx'}); return; }
     const temporary = path.join(parent,`.snc-undo-${randomUUID()}.tmp`);
     try {
       await writeFile(temporary,restored,{flag:'wx',mode:(await lstat(file)).mode & 0o777});
-      if (fingerprint(await readChange(name)) !== input.fingerprint || (repository && await gitHead(repository) !== head)) throw stale;
+      if (fingerprint(await readChange(view,name)) !== input.fingerprint || (repository && await gitHead(repository) !== head)) throw stale;
       await rename(temporary,file);
     } finally { await unlink(temporary).catch(()=>{}); }
   }
 
-  async function searchChanges(query,mode) {
+  async function searchChanges(view,query,mode) {
     if (typeof query !== 'string' || query.length > 160 || !['all','name','code'].includes(mode))
       throw new Error('검색어와 검색 범위를 확인하세요.');
     const needle = query.trim().toLowerCase();
-    const names = [...latest.files.keys()];
+    const names = [...view.files.keys()];
     const matches = new Set();
     let skipped = 0;
     if (needle && mode !== 'code') for (const name of names) {
@@ -1439,7 +1564,7 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
         if (Date.now() > budget) { skipped += candidates.length-i; break; }
         await Promise.all(candidates.slice(i,i+6).map(async name=>{
           try {
-            const value = await readChange(name);
+            const value = await readChange(view,name);
             if (value.unavailable) { skipped++; return; }
             const {groups,simplified} = compareLines(value.before,value.after);
             if (simplified) { skipped++; return; }
@@ -1455,27 +1580,28 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
     const {id = null,name,version} = input;
     if (id !== null && (typeof id !== 'string' || !sessionId.test(id))) throw new Error('세션을 확인하세요.');
     if (['file','undo','discard','search','branches','commits','history','history-files','stashes','stash-files',...reviewActions,...ignoreActions,'commit',...gitOperations,...integrationOperations,...stashOperations,...historyOperations].includes(action)) {
-      if (!latest || latest.id !== id || latest.account !== account() || latest.version !== version)
+      const view = viewOf(id);
+      if (!view || view.id !== id || view.account !== account() || view.version !== version)
         throw new Error('변경 목록을 새로고침하세요.');
       if (action === 'file') {
-        if (!latest.files.has(name)) throw new Error('변경 목록에서 파일을 선택하세요.');
+        if (!view.files.has(name)) throw new Error('변경 목록에서 파일을 선택하세요.');
         const mime = imageType(name);
-        if (mime) return readImage(name, mime);
-        const entry = latest.files.get(name);
-        if (entry.log && entry.size > maxFile) return readLogEnd(name);
-        const change = await readChange(name);
+        if (mime) return readImage(view, name, mime);
+        const entry = view.files.get(name);
+        if (entry.log && entry.size > maxFile) return readLogEnd(view, name);
+        const change = await readChange(view, name);
         if (change.unavailable) return change;
         return {...change,fingerprint:fingerprint(change)};
       }
-      if (action === 'undo') { await undoBlock(name,input); return {}; }
+      if (action === 'undo') { await undoBlock(view,name,input); return {}; }
       if (action === 'discard') {
-        if (!latest.files.has(name)) throw new Error('변경 목록에서 파일을 선택하세요.');
-        const result = await discardFile(name);
-        latest = null;
+        if (!view.files.has(name)) throw new Error('변경 목록에서 파일을 선택하세요.');
+        const result = await discardFile(view,name);
+        forget(view.repository ?? view.folder);
         return result;
       }
-      if (action === 'search') return searchChanges(input.query,input.mode);
-      const {repository,folder} = latest;
+      if (action === 'search') return searchChanges(view,input.query,input.mode);
+      const {repository,folder} = view;
       if (!hasGit()) throw new Error('이 PC에서 Git을 찾지 못해 Git 작업을 할 수 없습니다. Git을 설치하세요(설치하면 1분 안에 쓸 수 있습니다).');
       if (!repository || await gitRoot(folder) !== repository) throw new Error('Git 작업 폴더를 다시 선택하세요.');
       if (action === 'stashes') return stashes(repository);
@@ -1500,7 +1626,7 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
             throw new Error('Commit할 변경이 없습니다.');
           await git(repository,['commit','-m',text],1024*1024,60000);
         } catch (error) { throw error.stderr === undefined && error.message === 'Commit할 변경이 없습니다.' ? error : gitError(error); }
-        latest = null;
+        forget(repository);
         return {message:`${info.branch ?? 'HEAD'}에 Commit했습니다: ${text.split('\n')[0].slice(0,80)}`};
       }
       if (action === 'branches') return info;
@@ -1531,7 +1657,7 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
           let made;
           try { made = await reviews.createByPush(repository,info,git,input,args=>gitWithMessages(repository,args)); }
           catch (error) { throw new Error(`Push하지 못해 만들지 않았습니다. ${gitError(error).message}`); }
-          latest = null;
+          forget(repository);
           return opened(made);
         }
         const active = info.local.find(item=>item.name === info.branch);
@@ -1540,28 +1666,28 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
         if (!active?.upstream || !gap || gap.ahead) {
           try { pushed = await applyGit(repository,'push',{name:place.head,remoteName:place.remoteName,expectedBranch:info.branch},info); }
           catch (error) { throw new Error(`Push하지 못해 만들지 않았습니다. ${error.message}`); }
-          latest = null;
+          forget(repository);
         }
         const made = how === 'page' ? await opened(await reviews.createOnPage(repository,info,git,input))
           : await reviews.create(repository,await branchInfo(repository),git,input);
         return {...made,message:pushed ? `${pushed} ${made.message}` : made.message};
       }
       if (action === 'commits') {
-        latest.plan = await integrationPlan(repository,info,input);
-        return latest.plan;
+        view.plan = await integrationPlan(repository,info,input);
+        return view.plan;
       }
       if (action === 'history-files') {
-        const commit = latest.history?.commits.find(item=>item.oid === input.oid);
+        const commit = view.history?.commits.find(item=>item.oid === input.oid);
         if (!commit) throw new Error('Git 이력을 다시 열어 확인하세요.');
         return commitDetails(repository,commit);
       }
       if (action === 'history') {
         // The next page joins the pages read before while the branch is where it was; otherwise it starts over.
         // A page that starts over has skip 0, and the panel draws the list again from the top.
-        const joins = Number.isInteger(input.skip) && input.skip > 0 && latest.history?.commits.length === input.skip;
+        const joins = Number.isInteger(input.skip) && input.skip > 0 && view.history?.commits.length === input.skip;
         let page = await commitHistory(repository,info,joins ? input.skip : 0);
-        if (joins && latest.history.head !== page.head) page = await commitHistory(repository,info,0);
-        latest.history = page.skip ? {...page,commits:[...latest.history.commits,...page.commits]} : page;
+        if (joins && view.history.head !== page.head) page = await commitHistory(repository,info,0);
+        view.history = page.skip ? {...page,commits:[...view.history.commits,...page.commits]} : page;
         return page;
       }
       // Pull, Merge and Cherry-pick make commits too: an author typed in the branch dialog is saved first.
@@ -1569,17 +1695,18 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
         throw new Error('Commit 작성자 이름과 이메일을 입력하세요. 이 저장소의 Git 설정에 저장됩니다.');
       let message;
       if (stashOperations.includes(action)) message = await applyStash(repository,action,input,info);
-      else if (historyOperations.includes(action)) message = await applyHistory(repository,action,input,info,latest.history);
-      else if (integrationOperations.includes(action)) message = await integrate(repository,action,input,info,latest.plan);
+      else if (historyOperations.includes(action)) message = await applyHistory(repository,action,input,info,view.history);
+      else if (integrationOperations.includes(action)) message = await integrate(repository,action,input,info,view.plan);
       else message = await applyGit(repository,action,input,info);
-      latest = null;
+      forget(repository);
       return {message};
     }
     // The work folder of each listed session (shown next to the session in the command prompt).
     if (action === 'folders') {
       const ids = Array.isArray(input.ids) ? input.ids.filter(item => typeof item === 'string' && sessionId.test(item)).slice(0,200) : [];
       const folders = {};
-      for (const item of ids) { const state = await load(item); if (state?.folder) folders[item] = state.folder; }
+      const states = await Promise.all(ids.map(item=>load(item)));
+      for (const [index,item] of ids.entries()) if (states[index]?.folder) folders[item] = states[index].folder;
       return {folders, selected:selectedFolder ?? null};
     }
     if (action === 'read' || action === 'write') {
@@ -1592,7 +1719,7 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
       const root = actual;
       if (action === 'read') return readWorkFile(root, name);
       const saved = await writeWorkFile(root, name, input);
-      if (latest?.id === id) latest = null;
+      forget(root);
       return saved;
     }
     // The work folder of one session, for the work agent.
@@ -1626,7 +1753,7 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
         selectedFolder = folder;
         selectedRepository = await gitRoot(folder);
         await remember(folder);
-        if (latest?.id === id) latest = null;
+        views.delete(id ?? '');
       }
       return {folder, changed: folder !== current, paths: found.map(item => ({written: item.written, rest: item.rest,
         relative: path.relative(folder, item.path).split(path.sep).join('/') || '.', directory: item.directory}))};
@@ -1665,7 +1792,7 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
     }
     if (action === 'remove') {
       if (id) await unlink(statePath(id)).catch(error=>{if (error.code !== 'ENOENT') throw error;});
-      if (latest?.id === id) latest = null;
+      views.delete(id ?? '');
       return {};
     }
     let state = await load(id);
@@ -1695,32 +1822,87 @@ export function createFileChanges(store, pickFolder, {account = () => '', review
       const current = state ?? unsent;
       if (!current?.folder) throw new Error('먼저 작업 폴더를 선택하세요.');
       const repo = typeof input.repo === 'string' ? input.repo : '';
-      if (repo && !(await findRepositories(current.folder)).includes(repo)) throw new Error('목록에서 Git 저장소를 고르세요.');
+      const nested = repo ? await findRepositories(current.folder) : undefined;
+      if (repo && !nested?.includes(repo)) throw new Error('목록에서 Git 저장소를 고르세요.');
       if (id && state) await writeState(id, {...state, repo});
       else selectedRepo = repo;
-      return list(id, id && state ? {...state, repo} : current);
+      return list(id, id && state ? {...state, repo} : current, {later:input.later === true, nested});
     }
-    return list(id,state ?? unsent);
+    if (action === 'repositories') return repositoryList(id, state ?? unsent);
+    return list(id,state ?? unsent,{later:input.later === true});
   }
 
+  // Requests run side by side: reading (lists, files, history, branches …) never waits for other reading, nor for
+  // another session's work (one request used to wait for every earlier one: a Pull over a slow network or the git
+  // status of 30 repositories held up every session's panel, the work folders beside the sessions and @ in the prompt).
+  // What changes a session's folder, files or Git waits for that session's reading and goes alone for it; changes to
+  // Git go one at a time (two sessions may share a repository). The first request (also after another account
+  // connects) sets up alone.
+  const everything = createGate(), gitChanges = createGate(), sessionGates = new Map();
+  const gateOf = key => { let gate = sessionGates.get(key); if (!gate) sessionGates.set(key, gate = createGate()); return gate; };
+  const reading = new Set(['list','repositories','file','search','folder','find-paths','pick-paths','overview','read','branches','commits',
+    'history','history-files','stashes','stash-files','reviews','review-changes','review-file','review-open']);
+  const changingGit = new Set(['undo','discard','commit','write','review-create',...ignoreActions,...gitOperations,...integrationOperations,
+    ...stashOperations,...historyOperations]);
+  // Git changes in progress or just made, so a list of the same folder read meanwhile (by another session) is not
+  // kept as the basis for the next action: it may show the folder half way through the change.
+  async function changing(id, run) {
+    const view = viewOf(id);
+    const entry = view ? {count:Infinity, target:view.repository ?? view.folder} : null;
+    if (entry) changeLog.push(entry);
+    try { return await run(); }
+    finally {
+      if (entry) entry.count = ++changeCount;
+      while (changeLog.length > 50 && changeLog[0].count !== Infinity) changeLog.shift();
+    }
+  }
   return (action,input) => {
-    if (!['list','choose','start','select-repository','file','undo','discard','remove','search','read','write','folders','folder','use-paths','find-paths','pick-paths','overview','commit','branches','commits','history','history-files','stashes','stash-files',...reviewActions,...ignoreActions,...gitOperations,...integrationOperations,...stashOperations,...historyOperations].includes(action)) throw new Error('파일 변경 요청을 확인하세요.');
+    if (!['list','repositories','choose','start','select-repository','file','undo','discard','remove','search','read','write','folders','folder','use-paths','find-paths','pick-paths','overview','commit','branches','commits','history','history-files','stashes','stash-files',...reviewActions,...ignoreActions,...gitOperations,...integrationOperations,...stashOperations,...historyOperations].includes(action)) throw new Error('파일 변경 요청을 확인하세요.');
     const owner = account();
-    const result = pending.then(async()=>{
+    const key = typeof input?.id === 'string' ? input.id : '';
+    const run = async () => {
+      if (owner !== account() || activeAccount !== owner) throw new Error('SNC 서버에 다시 연결하세요.');
+      const result = await dispatch(action,input);
+      if (owner !== account()) throw new Error('SNC 서버에 다시 연결하세요.');
+      return result;
+    };
+    const admitted = activeAccount === owner && restored ? Promise.resolve() : everything.exclusive(async()=>{
       if (owner !== account()) throw new Error('SNC 서버에 다시 연결하세요.');
       if (activeAccount !== owner) {
         selectedFolder = undefined;
         selectedRepository = undefined;
-        latest = undefined;
+        views.clear();
         activeAccount = owner;
         restored = false;
       }
       if (!restored) await restore();
-      const result = await dispatch(action,input);
-      if (owner !== account()) throw new Error('SNC 서버에 다시 연결하세요.');
-      return result;
     });
-    pending = result.catch(()=>{});
-    return result;
+    return admitted.then(()=>everything.shared(()=>{
+      if (action === 'folders') return run();
+      const gate = gateOf(key);
+      if (reading.has(action)) return gate.shared(run);
+      return gate.exclusive(()=>changingGit.has(action) ? gitChanges.exclusive(()=>changing(input?.id ?? null, run)) : run());
+    }));
+  };
+}
+
+// Reading side by side, changing alone: shared(task) waits only for the change queued before it, exclusive(task)
+// for the change and the reading queued before it.
+function createGate() {
+  let writer = Promise.resolve(), readers = new Set();
+  return {
+    shared(task) {
+      const run = writer.then(task);
+      const done = run.then(()=>{},()=>{});
+      readers.add(done);
+      void done.then(()=>readers.delete(done));
+      return run;
+    },
+    exclusive(task) {
+      const run = Promise.all([writer,...readers]).then(task);
+      writer = run.then(()=>{},()=>{});
+      readers = new Set();
+      return run;
+    },
   };
 }

@@ -404,8 +404,9 @@ process.stdin.on('end', () => {
   const state = await finish(agent, id);
   assert.equal(state.status, 'COMPLETED', state.error);
   const {prompt} = JSON.parse(state.summary);
-  assert.ok(prompt.endsWith(['태그한 것 보고 정리해줘', '', '사용자가 태그로 지정한 파일·폴더 (요청이 가리키는 대상이니 먼저 직접 읽어 보세요):',
-    '- 파일: src/app.js', '- 폴더: docs', '- 파일: ' + outside].join('\n')), prompt);
+  assert.ok(prompt.endsWith(['태그한 것 보고 정리해줘', '',
+    '사용자가 태그로 직접 고른 파일·폴더 (요청이 가리키는 대상입니다. 아래 경로를 그대로 써서 먼저 읽으세요. 작업 폴더 밖의 경로도 사용자가 고른 것이니 읽어도 됩니다):',
+    '- 파일: "src/app.js"', '- 폴더: "docs"', `- 파일: "${outside}"`].join('\n')), prompt);
   assert.deepEqual(state.tags.map(tag => tag.path), ['src/app.js', path.join(root, 'docs'), outside]);
   assert.equal(state.along, undefined);
 });

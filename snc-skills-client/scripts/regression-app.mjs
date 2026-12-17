@@ -170,7 +170,8 @@ async function say(c, text, {timeout = 90000} = {}) {
   while (Date.now() < end) {
     const all = await consoleText(c), now = await marks(c);
     if (now.length > before) {
-      await c.until(`!!document.querySelector('#snc-console .console-send:not([hidden])')`, '보내기 가능', 30000).catch(() => {});
+      // Until the work has ended (a real model's work can take minutes).
+      await c.until(`!!document.querySelector('#snc-console .console-send:not([hidden])')`, '보내기 가능', Math.max(30000, timeout)).catch(() => {});
       const after = (await consoleText(c));
       const m = new RegExp('#(\\d+): ' + text.slice(0, 40).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).exec(after);
       return {n: m ? Number(m[1]) : null, mark: now.at(-1), text: after, failed: /Codex 작업이 실패했습니다/u.test(after.slice(after.lastIndexOf(text)))};
@@ -286,6 +287,43 @@ await scenario('세션을 바꾸면 이전 세션 폴더가 보임 (12-16)', '�
   const b = await folderShown(c);
   expect(a === '폴더 A' && b === '폴더 B', `A 세션 ${a}, B 세션 ${b}`);
   return `A→${a}, B→${b}`;
+});
+await scenario('저장소가 여러 개면 Git 쪽이 너무 느림 (12-17)', '저장소 20개 폴더: 보이는 저장소만 읽어 바로 표시, 새로고침에 전부', async () => {
+  const many = path.join(work, '저장소 여러 개');
+  for (let i = 1; i <= 20; i++) {
+    const repo = path.join(many, i % 2 ? 'apps' : 'libs', `repo${String(i).padStart(2, '0')}`);
+    mkdirSync(path.join(repo, 'src'), {recursive: true});
+    for (let f = 0; f < 100; f++) writeFileSync(path.join(repo, 'src', `f${f}.js`), `export const v = ${f};\n`);
+    const git = (...a) => execFileSync('git', ['-C', repo, ...a], {stdio: 'pipe'});
+    git('init', '-q', '-b', 'main'); git('add', '-A');
+    git('-c', 'user.name=R', '-c', 'user.email=r@example.test', '-c', 'commit.gpgSign=false', 'commit', '-qm', 'init');
+  }
+  const shown = `(document.querySelector('.console-file-changes-status .console-change-path')?.textContent ?? '')`;
+  const repoSwitch = name => `[...document.querySelectorAll('.console-change-repo')].find(b => b.querySelector('.console-change-repo-name').textContent === ${JSON.stringify(name)})`;
+  await newSession(c); await answerDialog(many);
+  let t = Date.now();
+  await c.ev(`document.querySelector('.console-folder-control').click()`);
+  await c.until(`document.querySelectorAll('.console-change-repo').length >= 20 && ${shown}.length > 0`, 'Git 패널', 15000);
+  const first = Date.now() - t;
+  // Only the repository shown is read at load (the first): the other switches have no branch until chosen.
+  const read = await c.ev(`document.querySelectorAll('.console-change-repo-branch').length`);
+  expect(read === 1, `처음에 읽은 저장소 ${read}개`);
+  // A change in a repository not shown, then another repository chosen: its files at once.
+  writeFileSync(path.join(many, 'apps', 'repo03', 'src', 'f1.js'), 'changed\n');
+  t = Date.now();
+  await c.ev(`${repoSwitch('libs/repo10')}.click()`);
+  await c.until(`${shown}.endsWith('repo10') && !!${repoSwitch('libs/repo10')}?.querySelector('.console-change-repo-branch')`, '저장소 전환', 10000);
+  const switched = Date.now() - t;
+  // 새로고침 reads every repository: the change in apps/repo03 is counted. @ in the prompt is answered meanwhile (it
+  // used to wait for every repository's git status).
+  t = Date.now();
+  await c.ev(`document.querySelector('.console-change-refresh').click()`);
+  const found = await c.api('/api/local-changes/find-paths', {id: null, query: 'f1'});
+  const answered = Date.now() - t;
+  await c.until(`${repoSwitch('apps/repo03')}?.querySelector('.console-change-repo-count')?.textContent === '1'`, '새로고침 뒤 다른 저장소의 변경 수', 10000);
+  expect(found.status === 200 && found.body?.paths?.length, '@ 검색 실패');
+  expect(first < 5000 && switched < 3000 && answered < 2000, `처음 ${first}ms, 전환 ${switched}ms, @ ${answered}ms`);
+  return `처음 ${first}ms · 저장소 전환 ${switched}ms · 새로고침 중 @ ${answered}ms`;
 });
 
 console.log('\n[대화 이어짐]');
@@ -412,6 +450,43 @@ await scenario('결과·오류를 상단 팝업으로 (12-16)', '알림 팝업',
   await c.ev(`(() => { const s = document.querySelector('.console-effort-picker'); s.value = ''; s.dispatchEvent(new Event('change')); })()`);
   return '추론 수준 변경 팝업';
 });
+// 명령 프롬프트에서만 업무·직원·프로젝트를 고르고, 스킬은 @로도 고른다.
+const typeAt = (text) => c.ev(`(() => { const p = document.querySelector('#snc-console textarea'); p.focus(); p.value = ${JSON.stringify(text)}; p.setSelectionRange(p.value.length, p.value.length); p.dispatchEvent(new Event('input', {bubbles: true})); })()`);
+const pickOption = (match) => c.ev(`(() => { const p = document.querySelector('#snc-console textarea'); const i = [...document.querySelectorAll('#snc-console-integration-options [role=option]')].findIndex(o => ${match});
+  if (i < 0) return false; for (let k = 0; k < i; k++) p.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', bubbles: true}));
+  p.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true})); return true; })()`);
+await scenario('업무·직원·프로젝트·스킬 선택 (12-17)', '명령 프롬프트에서 @·+ 메뉴로 업무·직원·스킬을 고르면 그대로 진행', async () => {
+  await toConsole(c); await newSession(c); await chooseFolder(c, folders.a);
+  // @분석 → 분석 업무; the request (a test request the rules would send to 테스트 업무) goes with the one picked.
+  await typeAt('@분석');
+  await c.until(`[...document.querySelectorAll('.console-pick-option')].some(o => o.innerText.includes('분석 업무'))`, '@ 업무 목록', 5000);
+  expect(await pickOption(`o.classList.contains('console-pick-option') && o.innerText.includes('분석 업무')`), '분석 업무 항목 없음');
+  await c.until(`/업무 · 분석 업무/.test(document.querySelector('.console-compose-box .console-attachments')?.innerText ?? '')`, '업무 태그', 3000);
+  expect(await c.ev(`document.querySelector('#snc-console textarea').value`) === '', '@분석 글자가 남음');
+  // A skill from @ as well.
+  await typeAt('@');
+  await c.until(`[...document.querySelectorAll('.console-pick-option')].some(o => /스킬/.test(o.innerText))`, '@ 스킬 목록', 5000);
+  const skillName = await c.ev(`[...document.querySelectorAll('.console-pick-option')].find(o => /스킬/.test(o.innerText)).innerText.split('\\n')[0].trim()`);
+  expect(await pickOption(`o.classList.contains('console-pick-option') && /스킬/.test(o.innerText)`), '스킬 항목 없음');
+  await c.until(`[...document.querySelectorAll('.console-compose-box .console-attachment[data-kind=skill]')].length === 1`, '스킬 태그', 3000);
+  const r = await say(c, '선택확인 로그인 E2E 테스트 해줘');
+  const tail = r.text.slice(r.text.lastIndexOf('선택확인 로그인 E2E 테스트 해줘'));
+  expect(/업무 · 분석 업무/u.test(tail) && !/자동 선택/u.test(tail), '고른 업무로 진행하지 않음: ' + tail.slice(0, 300));
+  // + 메뉴 › 업무·직원·프로젝트 선택: a 직원 in a new session.
+  await newSession(c);
+  await c.ev(`(() => { const menu = document.querySelector('#snc-console .console-context-menu'); menu.open = true; menu.querySelector('summary').click(); menu.open = true;
+    [...menu.querySelectorAll('.console-context-choice')].find(b => b.textContent.includes('업무·직원·프로젝트')).click(); })()`);
+  await c.until(`document.querySelector('dialog.console-picker[open] .console-target-choice')`, '대상 선택 창', 5000);
+  const employee = await c.ev(`(() => { const groups = [...document.querySelectorAll('dialog.console-picker[open] .console-picker-group')]; const head = groups.find(g => g.textContent === '직원');
+    const row = head.nextElementSibling; const name = row.querySelector('strong').textContent; row.click(); return name; })()`);
+  await c.until(`(document.querySelector('.console-compose-box .console-attachments')?.innerText ?? '').includes(${JSON.stringify('직원 · ' + employee)})`, '직원 태그', 3000);
+  // On a 업무 page the + menu has no 업무·직원·프로젝트 choice and @ lists none of them.
+  await c.ev(`location.hash = '#workflows'`); await sleep(1500);
+  await c.ev(`(() => { const menu = document.querySelector('#snc-console .console-context-menu'); menu?.querySelector('summary')?.click(); })()`);
+  const hidden = await c.ev(`[...document.querySelectorAll('#snc-console .console-context-choice')].find(b => b.textContent.includes('업무·직원·프로젝트'))?.hidden`);
+  expect(hidden === true, '업무 화면에서도 대상 선택이 보임');
+  return `@분석 → 분석 업무로 진행 · @스킬 ${skillName} · + 메뉴 직원 ${employee} · 업무 화면에는 없음`;
+});
 await scenario('파일·폴더 선택 태그 (12-17)', '@와 + 메뉴로 파일·폴더 태그 → Codex에 경로로', async () => {
   await newSession(c); await chooseFolder(c, folders.tags);
   // @app: the work folder's src/app.js (node_modules left out); Enter makes it a tag and takes @app out of the text.
@@ -435,6 +510,64 @@ await scenario('파일·폴더 선택 태그 (12-17)', '@와 + 메뉴로 파일�
   expect(shown.includes('src/app.js') && shown.includes('docs'), '대화에 태그가 안 보임: ' + shown.join(', '));
   expect(!(await c.ev(`document.querySelectorAll('.console-compose-box .console-tag').length`)), '보낸 뒤에도 입력창에 태그가 남음');
   return '@app → src/app.js · 폴더 태그 docs · Codex [태그 2]';
+});
+
+console.log('\n[긴 세션]');
+// A session with 70 answers is written into this copy's records (while the app is stopped) and opened.
+c.close();
+await stop();
+{
+  const bank = process.env.SNC_CLIENT_DATA_BANK ? path.resolve(app, process.env.SNC_CLIENT_DATA_BANK) : path.join(app, 'ai-data-bank');
+  const folder = path.join(bank, 'runtime', 'client-records');
+  for (const account of existsSync(folder) ? readdirSync(folder) : []) {
+    const file = path.join(folder, account, 'records.json');
+    if (!existsSync(file)) continue;
+    const state = JSON.parse(readFileSync(file, 'utf8'));
+    const id = crypto.randomUUID(), now = Date.now();
+    state.console.sessions.push({id, title: '긴 대화 세션', target: 'null', archived: 0, favorite: 0, updated: now});
+    const answer = n => `## 답변 ${n}\n\n` + Array.from({length: 12}, (_, k) => `긴 대화 ${n}번째 답의 ${k}번째 문단입니다. 결제 취소 흐름과 검증 단계를 설명합니다.`).join('\n\n');
+    for (let n = 0; n < 70; n++) state.console.turns.push({id: crypto.randomUUID(), session: id, request: `긴대화 요청 ${n}번`, attachments: '[]', skills: '[]', source_files: '[]',
+      context_evidence: '{}', route: 'null', usage: '{}', provider: 'model', status: 'COMPLETED', output: answer(n), error: null, started: now - (70 - n) * 60000, expires: now + 3600000});
+    writeFileSync(file, JSON.stringify(state));
+  }
+}
+c = await launch();
+await scenario('긴 대화의 세션을 열 때 전체를 읽어 느림 (12-17)', '긴 세션은 최근 20개만 열고, 위로 올리면 이전 대화를 이어 읽음', async () => {
+  await toConsole(c);
+  const turns = `[...document.querySelectorAll('#snc-console .console-turn .console-user-text')].map(e => e.textContent)`;
+  await c.until(`[...document.querySelectorAll('.console-session')].some(e => e.innerText.includes('긴 대화 세션'))`, '긴 대화 세션');
+  const opened = await c.ev(`(async () => { const t0 = performance.now();
+    [...document.querySelectorAll('.console-session')].find(e => e.innerText.includes('긴 대화 세션')).click();
+    while (!${turns}.includes('긴대화 요청 69번')) await new Promise(r => setTimeout(r, 5));
+    return Math.round(performance.now() - t0); })()`);
+  await sleep(800);
+  const first = await c.ev(turns);
+  expect(first.length === 20 && first[0] === '긴대화 요청 50번' && first.at(-1) === '긴대화 요청 69번', `처음에 ${first.length}개 · ${first[0]} … ${first.at(-1)}`);
+  expect(await c.ev(`/이전 대화 더 보기 · 50개/u.test(document.querySelector('#snc-console .console-older')?.textContent ?? '')`), '이전 대화 버튼이 없음');
+  const below = await c.ev(`(() => { const t = document.querySelector('#snc-console .console-transcript'); return [t.scrollHeight, t.clientHeight, t.scrollTop]; })()`);
+  expect(below[0] - below[1] - below[2] < 4, '맨 아래가 아님 · ' + below.join('/'));
+  // Scrolled to the top: 20 more above; the turn that was first stays where it was on screen.
+  const where = text => `(() => { const e = [...document.querySelectorAll('#snc-console .console-user-text')].find(x => x.textContent === ${JSON.stringify(text)});
+    return e.closest('.console-turn').getBoundingClientRect().top; })()`;
+  // (where it shows once the conversation is at its very top, before the older ones come)
+  const want = await c.ev(`(() => { const t = document.querySelector('#snc-console .console-transcript');
+    const offset = ${where('긴대화 요청 50번')} - t.getBoundingClientRect().top + t.scrollTop; t.scrollTop = 0; return offset; })()`);
+  await c.until(`${turns}.length === 40`, '이전 20개', 10000);
+  await sleep(300);
+  const second = await c.ev(turns);
+  expect(second[0] === '긴대화 요청 30번' && second[20] === '긴대화 요청 50번', `위로 올린 뒤 ${second[0]} … ${second[20]}`);
+  const top = await c.ev(`(() => { const t = document.querySelector('#snc-console .console-transcript'); return t.scrollTop; })()`);
+  expect(top > 200, `위로 올린 뒤 화면이 맨 위로 튐 (scrollTop ${top})`);
+  const shownAt = await c.ev(`${where('긴대화 요청 50번')} - document.querySelector('#snc-console .console-transcript').getBoundingClientRect().top`);
+  expect(Math.abs(shownAt - want) <= 3, `이전 첫 대화가 ${Math.round(want)}px → ${Math.round(shownAt)}px로 움직임`);
+  // The rest, to the first answer.
+  for (let i = 0; i < 4 && await c.ev(`!!document.querySelector('#snc-console .console-older')`); i++) {
+    await c.ev(`document.querySelector('#snc-console .console-older').click()`);
+    await sleep(500);
+  }
+  const all = await c.ev(turns);
+  expect(all.length === 70 && all[0] === '긴대화 요청 0번' && new Set(all).size === 70, `끝까지 ${all.length}개 · ${all[0]}`);
+  return `열기 ${opened}ms · 처음 20개(50–69번) · 위로 올리면 30–69번(제자리) · 끝까지 70개`;
 });
 
 console.log('\n[재시작]');
@@ -493,6 +626,31 @@ if (args.has('--real')) {
     const two = await say(c, '내 별명이 뭐였지? 별명만 답해.', {timeout: 600000});
     expect(!one.failed && !two.failed && /파란고래/u.test(two.text.slice(two.text.lastIndexOf('별명만 답해'))) && /이어서/u.test(two.mark), two.text.slice(-200));
     return `${two.mark}`;
+  });
+  // The model must read what was tagged: codes it cannot guess, a decoy folder beside the tagged one, and a file
+  // tag outside the work folder.
+  await scenario('파일·폴더 선택 태그 (12-17)', '실제 모델: 태그한 폴더·파일을 읽고 그대로 답함', async () => {
+    const base = path.join(work, '실모델 태그');
+    const files = {'회의록/1차.txt': '안건: 결제 화면\n확인 코드: QX-4821\n', '회의록/2차.txt': '안건: 정산 대사\n확인 코드: MV-7390\n', '잡음/메모.txt': '확인 코드: DD-0000\n'};
+    for (const [name, text] of Object.entries(files)) { mkdirSync(path.dirname(path.join(base, name)), {recursive: true}); writeFileSync(path.join(base, name), text); }
+    const outside = path.join(work, '바깥 자료', '참고.txt');
+    mkdirSync(path.dirname(outside), {recursive: true});
+    writeFileSync(outside, '확인 코드: ZR-1156\n');
+    await toConsole(c); await newSession(c); await chooseFolder(c, base);
+    const tag = async (kind, chosen) => {
+      await answerDialog(chosen);
+      await c.ev(`(() => { const menu = document.querySelector('#snc-console .console-context-menu'); menu.open = true;
+        [...menu.querySelectorAll('.console-context-choice')].find(b => b.textContent.includes(${JSON.stringify(kind)})).click(); })()`);
+    };
+    await tag('폴더 태그', path.join(base, '회의록'));
+    await c.until(`[...document.querySelectorAll('.console-compose-box .console-tag')].some(t => t.innerText.trim() === '회의록')`, '폴더 태그', 5000);
+    await tag('파일 태그', outside);
+    await c.until(`document.querySelectorAll('.console-compose-box .console-tag').length === 2`, '파일 태그', 5000);
+    const sent = await say(c, '태그한 폴더의 파일마다 파일 이름과 확인 코드를 적고, 태그한 파일의 확인 코드도 적어줘. 태그하지 않은 폴더는 보지 마.', {timeout: 600000});
+    const answer = sent.text.slice(sent.text.lastIndexOf('태그하지 않은 폴더는 보지 마.'));
+    const has = code => answer.includes(code);
+    expect(!sent.failed && has('QX-4821') && has('MV-7390') && has('ZR-1156') && !has('DD-0000'), '답: ' + answer.slice(0, 600));
+    return 'QX-4821 · MV-7390 (폴더 태그) · ZR-1156 (작업 폴더 밖 파일 태그) · 다른 폴더 코드 없음';
   });
 }
 

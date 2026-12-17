@@ -4,7 +4,7 @@ import {mkdtemp,mkdir,readFile,rm,writeFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import {createFileChanges,gitReaders} from '../file-changes.mjs';
+import {createFileChanges,freshenUpstream,gitReaders} from '../file-changes.mjs';
 import {compareLines} from '../web/file-changes-view.mjs';
 
 async function setup(t) {
@@ -1018,4 +1018,164 @@ test('file and folder tags: @ finds paths of the work folder (best match first, 
   assert.deepEqual(await changes('pick-paths',{id:'tag-session',kind:'folder'}),{folder:root,paths:[{path:path.join(root,'docs'),kind:'folder'}]});
   assert.deepEqual(asked,[['folder',root]]);
   await assert.rejects(createFileChanges(path.join(temp,'other'),async()=>root)('pick-paths',{id:null,kind:'file'}),/고를 수 없습니다/u);
+});
+
+// A folder of several repositories as the panel opens it (later): only the repository shown is read; the others'
+// switches show what was read when they were shown, dropped when their Git records changed since (a Commit, checkout …
+// also outside the app); 새로고침 ('repositories') reads them all again.
+test('several repositories: only the one shown is read, the others when chosen, kept until their Git records change',async t=>{
+  const {root,changes} = await setup(t);
+  const repo = async name => {
+    const dir = path.join(root,...name.split('/'));
+    await mkdir(dir,{recursive:true});
+    const run = initRepository(dir);
+    await writeFile(path.join(dir,'index.txt'),'v1\n');
+    run('add','-A'); run('commit','-qm','init');
+    return {dir,run};
+  };
+  const api = await repo('api'), web = await repo('apps/web'), cli = await repo('tools/cli');
+  const switches = result => result.repositories.map(item=>[item.path,item.branch,item.changes,item.read]);
+  await changes('choose',{id:'lazy',quick:true});
+  // Nothing chosen yet: the first repository is shown and read, the others not (the work folder itself, compared from
+  // the session's start, is the last switch).
+  await writeFile(path.join(web.dir,'index.txt'),'v2\n');
+  const first = await changes('list',{id:'lazy',later:true});
+  assert.deepEqual([first.repository,first.basis,first.files],['api','git',[]]);
+  assert.deepEqual(switches(first),[['api','main',0,true],['apps/web',null,null,false],['tools/cli',null,null,false],['',null,null,false]]);
+  // Chosen: read and shown; the one shown before keeps what was read.
+  const chosen = await changes('select-repository',{id:'lazy',repo:'apps/web',later:true});
+  assert.deepEqual([chosen.repository,chosen.files,chosen.shown],['apps/web',['index.txt'],web.dir]);
+  assert.deepEqual(switches(chosen).slice(0,3),[['api','main',0,true],['apps/web','main',1,true],['tools/cli',null,null,false]]);
+  // The choice stays with the session: the next list shows apps/web again.
+  assert.equal((await changes('list',{id:'lazy',later:true})).repository,'apps/web');
+  // Another branch in api (outside the app): what was kept of it is dropped, and read again when it is chosen.
+  api.run('switch','-q','-c','feature');
+  assert.deepEqual(switches(await changes('list',{id:'lazy',later:true}))[0],['api',null,null,false]);
+  const back = await changes('select-repository',{id:'lazy',repo:'api',later:true});
+  assert.deepEqual(switches(back).slice(0,2),[['api','feature',0,true],['apps/web','main',1,true]]);
+  // A Commit in apps/web (outside the app) drops what was kept of it too.
+  web.run('commit','-qam','v2');
+  assert.deepEqual(switches(await changes('list',{id:'lazy',later:true}))[1],['apps/web',null,null,false]);
+  // 새로고침: every repository read again.
+  await writeFile(path.join(cli.dir,'new.txt'),'new\n');
+  const all = await changes('repositories',{id:'lazy'});
+  assert.deepEqual(switches(all),[['api','feature',0,true],['apps/web','main',0,true],['tools/cli','main',1,true],['',null,null,false]]);
+  assert.equal(all.repository,'api');
+  // Without later (other callers) every repository is read, as before, and finds the same.
+  const whole = await changes('list',{id:'lazy'});
+  assert.deepEqual(whole.repositories,all.repositories);
+  // No folder, or a folder without repositories inside: no switches.
+  assert.deepEqual((await changes('repositories',{id:'nothing'})).repositories,[]);
+});
+
+// What was kept of a repository's switch stays through a fetch that brought nothing (every background fetch writes
+// FETCH_HEAD), and is dropped by one that moved a remote branch (a Pull may now be due).
+test('several repositories: a fetch that brings commits drops what was kept of the switch, one that brings nothing does not',async t=>{
+  const {root,store,changes} = await setup(t);
+  const others = path.dirname(store);
+  const origin = path.join(others,'origin.git');
+  execFileSync('git',['init','-q','--bare','-b','main',origin]);
+  const dirs = {};
+  for (const name of ['one','two']) {
+    dirs[name] = path.join(root,name);
+    await mkdir(dirs[name]);
+    const run = initRepository(dirs[name]);
+    run('commit','-q','--allow-empty','-m','init');
+  }
+  const run = (...args) => execFileSync('git',['-C',dirs.one,...args],{stdio:'pipe'}).toString();
+  run('remote','add','origin',origin); run('push','-q','-u','origin','main');
+  await changes('choose',{id:'kept',quick:true});
+  await changes('list',{id:'kept',later:true});
+  const kept = async () => (await changes('select-repository',{id:'kept',repo:'two',later:true})).repositories[0];
+  // one was shown (and its background fetch brought nothing): still kept when two is shown.
+  await new Promise(resolve=>setTimeout(resolve,700));
+  assert.deepEqual(await kept().then(item=>[item.path,item.read,item.upstream]),['one',true,{ahead:0,behind:0}]);
+  run('fetch','-q');
+  assert.equal((await kept()).read,true);
+  // Someone pushes; a fetch brings it: dropped, and read again (Pull due) when one is shown.
+  const other = path.join(others,'other');
+  execFileSync('git',['clone','-q',origin,other]);
+  execFileSync('git',['-C',other,'-c','user.name=O','-c','user.email=o@example.invalid','commit','-q','--allow-empty','-m','theirs']);
+  execFileSync('git',['-C',other,'push','-q']);
+  run('fetch','-q');
+  assert.equal((await kept()).read,false);
+  const shown = await changes('select-repository',{id:'kept',repo:'one',later:true});
+  assert.deepEqual([shown.upstream,shown.repositories[0].upstream],[{ahead:0,behind:1},{ahead:0,behind:1}]);
+});
+
+// Requests no longer wait for every earlier one: reading goes on while another session's Git change (here a Fetch
+// from a slow remote) runs, and a list of the same folder read meanwhile is not kept as the basis for an action.
+test('reading does not wait for another session\'s slow Git change, and a list read meanwhile is not used for actions',async t=>{
+  const {root,store,changes} = await setup(t);
+  const others = path.dirname(store);
+  const origin = path.join(others,'origin.git');
+  execFileSync('git',['init','-q','--bare','-b','main',origin]);
+  const run = initRepository(root);
+  await writeFile(path.join(root,'a.txt'),'1\n');
+  run('add','-A'); run('commit','-qm','one');
+  run('remote','add','origin',origin); run('push','-q','-u','origin','main');
+  // The remote answers after a second.
+  run('config','remote.origin.uploadpack','sleep 1; git-upload-pack');
+  const second = path.join(others,'second');
+  await mkdir(second);
+  const run2 = initRepository(second);
+  await writeFile(path.join(second,'b.txt'),'1\n');
+  run2('add','-A'); run2('commit','-qm','one');
+  const a = await changes('choose',{id:'slow-a'});
+  await changes('use-paths',{id:'slow-b',paths:[second]});
+  await changes('use-paths',{id:'slow-c',paths:[root]});
+  await changes('list',{id:'slow-b'});
+  const events = [];
+  const note = (name, promise) => promise.then(value=>{ events.push(name); return value; },error=>{ events.push(name); throw error; });
+  const fetched = note('fetch',changes('fetch',{id:'slow-a',version:a.version,remoteName:'origin',expectedBranch:'main'}));
+  const own = note('own history',changes('history',{id:'slow-a',version:a.version}));
+  const other = note('other list',changes('list',{id:'slow-b'}));
+  const folders = note('folders',changes('folders',{ids:['slow-a','slow-b']}));
+  const same = note('same folder list',changes('list',{id:'slow-c'}));
+  assert.match((await fetched).message,/가져왔습니다/u);
+  // The session's own reading waits for its change (and then asks for a new list, as before).
+  await assert.rejects(own,/새로고침/u);
+  const [listedB,listedC] = await Promise.all([other,same,folders]);
+  assert.deepEqual(events.slice(-2),['fetch','own history']);
+  assert.ok(events.indexOf('other list') < events.indexOf('fetch') && events.indexOf('folders') < events.indexOf('fetch'),events.join(' → '));
+  // Another folder's list is the basis for that session's next action; one of the folder being fetched is not.
+  assert.equal((await changes('branches',{id:'slow-b',version:listedB.version})).branch,'main');
+  await assert.rejects(changes('branches',{id:'slow-c',version:listedC.version}),/새로고침/u);
+  const again = await changes('list',{id:'slow-c'});
+  assert.deepEqual((await changes('branches',{id:'slow-c',version:again.version})).remote.map(item=>item.name),['main']);
+  // Each session keeps its own list: listing one does not make another's out of date.
+  const listedA = await changes('list',{id:'slow-a'});
+  await changes('list',{id:'slow-b'});
+  assert.equal((await changes('branches',{id:'slow-a',version:listedA.version})).branch,'main');
+});
+
+// Background fetches of a folder of many repositories run a few at a time, the repository shown first.
+test('background fetches run three at a time, and the repository shown goes ahead of those waiting',async t=>{
+  const temp = await mkdtemp(path.join(os.tmpdir(),'snc-fetches-'));
+  t.after(()=>rm(temp,{recursive:true,force:true}));
+  const seconds = {r1:0.3,r2:1.2,r3:1.2,r4:0.3,r5:0.3};
+  const repositories = {};
+  for (const [name,wait] of Object.entries(seconds)) {
+    const dir = path.join(temp,name), origin = path.join(temp,name + '.git');
+    await mkdir(dir);
+    execFileSync('git',['init','-q','--bare','-b','main',origin]);
+    const run = initRepository(dir);
+    run('commit','-q','--allow-empty','-m','one');
+    run('remote','add','origin',origin); run('push','-q','-u','origin','main');
+    run('config','remote.origin.uploadpack',`sleep ${wait}; git-upload-pack`);
+    repositories[name] = dir;
+  }
+  const started = Date.now(), done = [];
+  const finished = Object.keys(seconds).map(name=>new Promise(resolve=>{
+    assert.equal(freshenUpstream(repositories[name],{every:0,onDone:ok=>{ done.push([name,ok,Date.now() - started]); resolve(); }}),true);
+  }));
+  // r5 is shown now: it goes ahead of r4, which waits.
+  assert.equal(freshenUpstream(repositories.r5,{first:true}),true);
+  assert.equal(freshenUpstream(repositories.r1,{first:true}),false,'r1 is fetching already');
+  await Promise.all(finished);
+  const order = done.map(([name])=>name);
+  assert.ok(done.every(([,ok])=>ok),JSON.stringify(done));
+  assert.ok(order.indexOf('r5') < order.indexOf('r4'),order.join(' '));
+  // Three at a time: r4 started only after r1 and then r5 were done (all at once, it was done after 0.3 seconds).
+  assert.ok(done.find(([name])=>name === 'r4')[2] >= 850,JSON.stringify(done));
 });

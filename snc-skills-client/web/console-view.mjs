@@ -1,12 +1,14 @@
 import {integrationCompletion,integrationMentions,integrationReference,normalizeIntegrationName} from './integration-reference.mjs';
 import {isMonitoringCommand,runMonitoringCommand} from "./monitoring-command.mjs";
 import {createFileChangesView} from './file-changes-view.mjs';
+import {materialIcon,materialIcons} from './appearance.mjs';
 import {createBrowserView} from './browser-view.mjs';
 import {codeBlocks,fileProposals,isRemoval,mentionedPaths,nameFromLine,relativeInstruction,relativePath,writtenPaths} from './file-proposals.mjs';
 import {targetBrief,workRequest} from './work-command.mjs';
 import {loading} from './loading.mjs';
 import {isEvent,toast} from './toast.mjs';
 import {createPromptHistory,historyKey} from './prompt-history.mjs';
+import {earlierStart,pageView,pinnedStart,turnPage,withNewest,withOlder} from './transcript-pages.mjs';
 
 const labels = { project: "프로젝트", employee: "직원", business: "업무" };
 const imageTypes = ['image/png', 'image/jpeg', 'image/webp'];
@@ -222,7 +224,8 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
 
   // tags: file and folder tags ({path, kind: "file"|"folder"}), from @ (relative to the work folder) or the + menu
   // (absolute): Codex is pointed to them with the request and reads them itself.
-  let sessions = [], current = null, scope = null, scopeLocked = false, scopeChosen = false, attachments = [], images = [], skillIds = [], tags = [];
+  // picked: a 업무·직원·프로젝트 chosen in the command prompt itself (pickTarget; that page has no target of its own).
+  let sessions = [], current = null, scope = null, scopeLocked = false, scopeChosen = false, attachments = [], images = [], skillIds = [], tags = [], picked = null;
   let submitting = false, poll = null, sequence = 0, attached = false;
   // Instructions sent while an answer was coming (see drawQueue), per session.
   const queued = new Map();
@@ -243,6 +246,9 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   let monitoringTurns = [];
   // Work-agent runs (work-agent.mjs), kept per session; finished ones are also stored by the app.
   let workTurns = [];
+  // A long session opens with its last part (transcript-pages.mjs): the start of what is drawn (null: the newest
+  // page, until the session is open; -Infinity: all, as for a new conversation), and whether older turns are being read.
+  let windowFrom = -Infinity, readingOlder = false, olderFailed = 0;
   const liveTurn = () => current?.turns.find(turn => turn.status === "RUNNING");
   // A browser task started from the prompt, still running in this session.
   const scopeKey = value => value ? value.type + ":" + value.id : "";
@@ -271,11 +277,15 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     control.append(svgIcon(name));
     return control;
   }
+  // A file or folder's icon: Material Icon Theme's colored one when chosen (설정 › 화면), else the line icon.
+  function fileIcon(icon, name) {
+    return (icon === "file" || icon === "folder") && materialIcons() ? materialIcon(document, name, icon) : svgIcon(icon);
+  }
   function referenceChip(icon, text, remove) {
     const chip = remove ? button("", remove, "console-attachment") : make("span", "", "console-attachment");
     chip.dataset.kind = icon;
     chip.title = text;
-    chip.append(svgIcon(icon), make("span", text));
+    chip.append(fileIcon(icon, text), make("span", text));
     if (remove) {
       chip.setAttribute("aria-label", text + (icon === "integration" ? " 연결 제거" : " 첨부 제거"));
       chip.append(svgIcon("close"));
@@ -393,11 +403,12 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     }
     // @: the user's connections (MCP & API) and the files and folders of the work folder (a path typed with / or .
     // lists only those).
-    msg(completionTitle, completion.kind === "path" ? "파일·폴더 태그" : "MCP & API 연결 · 파일·폴더 태그");
+    msg(completionTitle, completion.kind === "path" ? "파일·폴더 태그" : !scope ? "연결 · 업무·직원·프로젝트 · 스킬 · 파일·폴더" : "연결 · 스킬 · 파일·폴더");
     const query = normalizeIntegrationName(completion.query);
     const linked = completion.kind === "path" ? [] : (connections ?? []).filter(item => item.enabled && normalizeIntegrationName(item.name).includes(query))
       .sort((a,b) => Number(!normalizeIntegrationName(a.name).startsWith(query)) - Number(!normalizeIntegrationName(b.name).startsWith(query)));
-    completionItems = [...linked, ...(pathResults ?? []).map(item => ({ ...item, tag: true }))];
+    completionItems = [...linked, ...(completion.kind === "path" ? [] : [...targetChoices(query, query ? 6 : 9), ...skillChoices(query, 6)]),
+      ...(pathResults ?? []).map(item => ({ ...item, tag: true }))];
     completionList.replaceChildren(...completionItems.map((item, index) => {
       const option = make("div", "", "console-integration-option" + (item.tag ? " console-path-option" : ""));
       option.id = "snc-console-integration-option-" + index;
@@ -405,8 +416,14 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       option.dataset.index = String(index);
       const label = make("span", "", "console-integration-option-label");
       if (item.tag) {
-        label.append(svgIcon(item.kind === "folder" ? "folder" : "file"), make("span", item.path));
+        label.append(fileIcon(item.kind === "folder" ? "folder" : "file", item.path), make("span", item.path));
         option.append(label, make("span", item.kind === "folder" ? "폴더" : "파일", "console-integration-protocol"));
+        return option;
+      }
+      if (item.pick) {
+        option.classList.add("console-pick-option");
+        label.append(svgIcon(item.pick === "skill" ? "skill" : item.type), make("span", item.name));
+        option.append(label, make("span", item.pick === "skill" ? (skillIds.includes(item.id) ? "스킬 · 선택됨" : "스킬") : labels[item.type], "console-integration-protocol"));
         return option;
       }
       label.append(svgIcon("integration"), make("span", item.name));
@@ -423,6 +440,22 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     msg(completionNote, note);
     completionList.hidden = !completionItems.length;
     completionSelection(0);
+  }
+  // 업무·직원·프로젝트 whose name holds what follows @ (the command prompt page only; required common 업무 left out),
+  // names starting with it first.
+  function targetChoices(query, limit) {
+    if (scope) return [];
+    const snapshot = getSnapshot() ?? {};
+    const all = [...(snapshot.workflows ?? []).filter(item => !item.required).map(item => ({ type: "business", item })),
+      ...(snapshot.employees ?? []).map(item => ({ type: "employee", item })), ...(snapshot.projects ?? []).map(item => ({ type: "project", item }))];
+    return all.map(({ type, item }) => ({ pick: "target", type, id: item.id, name: item.name ?? item.id, key: normalizeIntegrationName(String(item.name ?? item.id)) }))
+      .filter(item => !query || item.key.includes(query) || normalizeIntegrationName(item.id).includes(query))
+      .sort((a, b) => Number(!a.key.startsWith(query)) - Number(!b.key.startsWith(query))).slice(0, limit);
+  }
+  function skillChoices(query, limit) {
+    return (getSnapshot()?.pieces ?? []).filter(piece => piece.availability === "AVAILABLE" &&
+      (!query || [piece.name, piece.id].some(value => normalizeIntegrationName(String(value ?? "")).includes(query))))
+      .slice(0, query ? limit : 3).map(piece => ({ pick: "skill", id: piece.id, name: piece.name ?? piece.id }));
   }
   // Files and folders of the work folder matching what follows @ (app: file-changes find-paths), asked once the
   // typing pauses briefly; the last list stays shown until the new one comes.
@@ -486,6 +519,20 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       updatePrompt();
       return;
     }
+    if (item.pick) {
+      // The @name text goes; the 업무·직원·프로젝트 or skill shows as a tag above the prompt.
+      const {start, end} = completion;
+      const skip = prompt.value[end] === " " && (start === 0 || /\s/u.test(prompt.value[start - 1])) ? 1 : 0;
+      prompt.setRangeText("", start, end + skip, "start");
+      closeCompletion();
+      if (item.pick === "skill") {
+        if (!skillIds.includes(item.id) && skillIds.length >= 4) msg(status, errors.CONSOLE_INVALID_SKILL);
+        else if (!skillIds.includes(item.id)) { skillIds = [...skillIds, item.id]; drawControls(); }
+      } else pickTarget({ type: item.type, id: item.id, name: item.name });
+      prompt.focus({ preventScroll: true });
+      updatePrompt();
+      return;
+    }
     if (item.tag) {
       // The @path text goes and the file or folder shows as a tag above the prompt.
       const {start} = completion, end = Math.max(completion.end, completion.pathEnd ?? completion.end);
@@ -534,10 +581,11 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   addContextToggle.append(svgIcon("plus"));
   const addContextChoices = make("div", "", "console-context-choices");
   // 파일 첨부 sends a file's content; 파일 태그·폴더 태그 point Codex to a path it reads itself (any size, whole folders).
-  for (const [mode, icon, title] of [["files", "file", "파일 첨부"], ["tag-file", "file", "파일 태그"], ["tag-folder", "folder", "폴더 태그"], ["images", "image", "이미지 첨부"], ["skills", "skill", "스킬 선택"]]) {
+  for (const [mode, icon, title] of [["target", "business", "업무·직원·프로젝트 선택"], ["files", "file", "파일 첨부"], ["tag-file", "file", "파일 태그"], ["tag-folder", "folder", "폴더 태그"], ["images", "image", "이미지 첨부"], ["skills", "skill", "스킬 선택"]]) {
     const choice = button(title, () => {
       addContext.open = false;
-      if (mode==="files") fileInput.click();
+      if (mode==="target") openTargetPicker();
+      else if (mode==="files") fileInput.click();
       else if (mode==="tag-file" || mode==="tag-folder") void pickTags(mode==="tag-folder" ? "folder" : "file");
       else if (mode==="images") {
         if (getSnapshot()?.commandConsoleImages === true) imageInput.click();
@@ -547,8 +595,14 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     }, "console-context-choice");
     choice.prepend(svgIcon(icon));
     if (mode.startsWith("tag-")) choice.title = (mode === "tag-folder" ? "폴더" : "파일") + "를 경로 태그로 붙입니다. Codex가 직접 읽습니다(크기 제한 없음).";
+    // 업무·직원·프로젝트 are picked here in the command prompt only (their own pages have theirs).
+    if (mode === "target") { choice.dataset.mode = "target"; choice.title = "이 요청을 진행할 업무·직원·프로젝트를 고릅니다(명령 프롬프트 화면에서만)."; }
     addContextChoices.append(choice);
   }
+  addContextToggle.addEventListener("click", () => {
+    const targetChoice = addContextChoices.querySelector('[data-mode="target"]');
+    if (targetChoice) targetChoice.hidden = Boolean(scope);
+  });
   addContext.append(addContextToggle, addContextChoices);
   addContext.addEventListener("keydown", event => {
     if (event.key === "Escape" && addContext.open) {
@@ -595,7 +649,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     deleteButton.disabled = sessionTitle.disabled || savingTitle;
   }
   function drawControls() {
-    const active = current?.target ?? scope;
+    const active = current?.target ?? scope ?? picked;
     header.hidden = !current;
     if ((current?.id ?? null) !== titleSessionId) {
       titleSessionId = current?.id ?? null;
@@ -610,7 +664,8 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     const remove = handler => locked ? null : handler;
     attachmentsLabel.replaceChildren(
       // A page's default (nothing picked there): the request picks its own of that kind when sent.
-      ...(active ? [referenceChip(active.type, !current?.target && !scopeChosen ? labels[active.type] + " · 요청으로 자동 선택" : targetText(active),scopeLocked ? null : remove(()=>chooseTarget(null)))] : []),
+      ...(active ? [referenceChip(active.type, !current?.target && scope && !scopeChosen ? labels[active.type] + " · 요청으로 자동 선택" : targetText(active),
+        scopeLocked ? null : remove(() => active === picked ? pickTarget(null) : chooseTarget(null)))] : []),
       ...attachments.map(({name}) => referenceChip("file", name, remove(() => {
         attachments = attachments.filter(file => file.name !== name);
         drawControls();
@@ -712,6 +767,11 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   sessionList.addEventListener("scroll", () => {
     if (attached && sessionList.scrollHeight - sessionList.scrollTop - sessionList.clientHeight < 52) void loadSessions();
   });
+  // The conversation scrolled (or wheeled, when it is too short to scroll) to its top: the part above it.
+  // After a failed read, scrolling tries again only after a pause (the button at the top tries at once).
+  const olderByScroll = () => { if (attached && Date.now() - olderFailed > 3000) void run(loadOlder); };
+  transcript.addEventListener("scroll", () => { if (transcript.scrollTop < 160) olderByScroll(); });
+  transcript.addEventListener("wheel", event => { if (event.deltaY < 0 && transcript.scrollTop <= 0) olderByScroll(); }, { passive: true });
 
   // Inline Markdown: **bold**, *italic*, ~~strike~~, `code` and [text](link) (shown as text with its address).
   function inlineText(node, text) {
@@ -948,17 +1008,62 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     return body;
   }
 
-  function drawTranscript(forceBottom = false) {
-    const turns = [...(current?.turns ?? []), ...monitoringTurns.filter(turn => turn.sessionId === (current?.id ?? null)),
+  // The session's turns with its work runs and lookups, oldest first; chatTurn: one of the session's own (read in pages).
+  function transcriptItems() {
+    return [...(current?.turns ?? []), ...monitoringTurns.filter(turn => turn.sessionId === (current?.id ?? null)),
       ...workTurns.filter(turn => turn.sessionId === (current?.id ?? null))]
       .sort((left, right) => left.started - right.started);
-    const keepBottom = forceBottom || transcript.scrollHeight - transcript.clientHeight - transcript.scrollTop < 56;
-    const top = transcript.scrollTop;
+  }
+  const chatTurn = turn => !turn.monitoring;
+  const transcriptPage = () => pageView(transcriptItems(), { from: windowFrom, turnsBefore: current?.turnsBefore, chat: chatTurn });
+  // Once the session is open (its turns and work runs read), what is drawn starts there: turns added later are drawn
+  // below it, and the top stays.
+  function pinWindow() {
+    if (windowFrom === null) windowFrom = pinnedStart(transcriptItems(), { turnsBefore: current?.turnsBefore, chat: chatTurn });
+  }
+  // Scrolled to the top: one page more of the conversation above, read first when not read yet; what was on screen
+  // stays where it was.
+  async function loadOlder() {
+    if (readingOlder || !current || !transcriptPage().hidden) return;
+    const id = current.id;
+    readingOlder = true;
+    try {
+      let step = earlierStart(transcriptItems(), { from: windowFrom, turnsBefore: current.turnsBefore, chat: chatTurn });
+      if (step.fetch) {
+        const page = await call("session", { id, limit: turnPage, before: current.turns[0]?.id }, quietly)
+          .catch(error => {
+            olderFailed = Date.now();
+            const again = transcript.querySelector(".console-older");
+            if (again) again.disabled = false;
+            throw error;
+          });
+        if (disposed || current?.id !== id) return;
+        current = keepSession(withOlder(current, page));
+        step = earlierStart(transcriptItems(), { from: windowFrom, turnsBefore: current.turnsBefore, chat: chatTurn, read: true });
+      }
+      windowFrom = step.from;
+    } finally { readingOlder = false; }
+    if (!disposed && current?.id === id) drawTranscript(false, { keepFromBottom: true });
+  }
+  // keepFromBottom: turns were added above; the view stays on what it showed.
+  function drawTranscript(forceBottom = false, { keepFromBottom = false } = {}) {
+    const all = transcriptItems();
+    const page = pageView(all, { from: windowFrom, turnsBefore: current?.turnsBefore, chat: chatTurn });
+    const turns = page.turns;
+    const keepBottom = !keepFromBottom && (forceBottom || transcript.scrollHeight - transcript.clientHeight - transcript.scrollTop < 56);
+    const top = transcript.scrollTop, fromBottom = transcript.scrollHeight - transcript.scrollTop;
     window.clearInterval(elapsedTimer);
     elapsedTimer = null;
     liveView = null;
     transcript.replaceChildren();
-    if (!turns.length) {
+    if (page.hidden) {
+      // Scrolling to the top reads them as well; the button is there for the keyboard and a conversation too short to scroll.
+      const older = button("이전 대화 더 보기 · " + page.hidden + "개", () => { older.disabled = true; void run(loadOlder); }, "console-more console-older");
+      older.style.alignSelf = "center";
+      older.disabled = readingOlder;
+      transcript.append(older);
+    }
+    if (!all.length) {
       const welcome = make("div", "", "console-welcome");
       const icon = make("span", "›_", "console-welcome-icon");
       icon.setAttribute("aria-hidden", "true");
@@ -1133,7 +1238,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       item.append(result);
       transcript.append(item);
     }
-    transcript.scrollTop = keepBottom ? transcript.scrollHeight : top;
+    transcript.scrollTop = keepBottom ? transcript.scrollHeight : keepFromBottom ? transcript.scrollHeight - fromBottom : top;
     drawGoals();
   }
   // The next animation frame, or a short timer when frames are paused (a covered window gets none, though the page
@@ -2021,7 +2126,11 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       added = true;
       if (run.status === "RUNNING") void followWork(turn);
     }
-    if (added && current?.id === sessionId) drawTranscript(true);
+    if (current?.id === sessionId) {
+      // The session is open: what is drawn starts where it starts now.
+      pinWindow();
+      if (added) drawTranscript(true);
+    }
     void startNextGoal(sessionId);
   }
   const runningWork = () => workTurns.find(turn => turn.sessionId === (current?.id ?? null) && turn.work.status === "RUNNING");
@@ -2068,7 +2177,8 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       const effort = chosenEffort();
       // The 업무·직원·프로젝트 of this work: its lessons (학습) go to Codex and new ones are kept for it.
       const own = current?.id === sessionId ? current?.target ?? null : null;
-      let target = own ?? (scope && scopeChosen ? scope : null), routed = null;
+      // A 업무·직원·프로젝트 picked in the command prompt (@ or + menu) goes as chosen, like one picked on its page.
+      let target = own ?? (scope && scopeChosen ? scope : null) ?? (current?.id === sessionId || !current ? picked : null), routed = null;
       // A session just made with the target the rules found for this request: shown as found automatically.
       if (own && along.routing) { const found = await along.routing; if (found?.type === own.type && found.id === own.id) routed = own; }
       if (!target && work.mode !== "script") {
@@ -2142,17 +2252,20 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
           pollSession();
           return;
         }
-        const next = keepSession(await call("session", { id }));
+        // The newest page again (the answer is its last turn), joined to the older turns read before.
+        const newest = await call("session", { id, limit: turnPage });
+        keepSession(withNewest(current?.id === id ? current : sessionCache.get(id), newest));
         if (disposed || !attached || current?.id !== id || liveTurn()?.id !== turnId) return;
         const finish = () => {
           if (disposed || !attached || current?.id !== id || liveTurn()?.id !== turnId) return;
-          current = next;
+          // Joined to what is read by then (older turns may have been read while the answer was written out).
+          current = keepSession(withNewest(current, newest));
           drawTranscript();
           drawControls();
           void fileChanges.setSession(id);
           applyInstructed(completed);
         };
-        const completed = next.turns.find(turn => turn.id === turnId);
+        const completed = newest.turns.find(turn => turn.id === turnId);
         if (liveView?.id === turnId && completed?.output && completed.provider !== "local-script") {
           msg(liveView.feedback, "응답 작성 중");
           finishLog(turnId);
@@ -2182,10 +2295,14 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     // only if it changed meanwhile (another window, a run that finished).
     const cached = sessionCache.get(id);
     if (cached && matches(cached)) show(cached);
-    const next = keepSession(await call("session", { id }, cached ? quietly : undefined));
+    // Its newest turns only (a long session opens with its last part; older ones are read as it is scrolled up).
+    // The older pages read before (kept with the session) stay.
+    const newest = await call("session", { id, limit: turnPage }, cached ? quietly : undefined);
+    const known = current?.id === id ? current : sessionCache.get(id);
+    const next = keepSession(withNewest(known, newest));
     if (disposed || marker !== sequence || !matches(next)) return;
     if (cached && current?.id === id) {
-      if (JSON.stringify(next) === JSON.stringify(cached)) return;
+      if (JSON.stringify(next) === JSON.stringify(known)) return;
       current = next;
       drawSessions(); drawTranscript(); drawControls(); pollSession();
       return;
@@ -2197,15 +2314,21 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     closeCompletion();
     rememberDraft();
     current = next;
+    // Its newest page is drawn until its work runs are read too (loadWorkRuns pins it).
+    windowFrom = null;
     const draft = drafts.get(id);
     prompt.value = draft?.prompt ?? "";
     attachments = draft?.files ?? [];
     images = draft?.images ?? [];
     skillIds = draft?.skills ?? [];
     tags = draft?.tags ?? [];
+    picked = null;
     sizePrompt();
     msg(status, "");
-    drawSessions(); drawTranscript(true); drawControls(); pollSession();
+    drawSessions(); drawTranscript(true); drawControls();
+    // Opened from a new conversation, the session's title bar (drawControls) appears above it: still at its newest.
+    transcript.scrollTop = transcript.scrollHeight;
+    pollSession();
     folderFor(id);
     void loadFolder(id);
     void loadWorkRuns(id);
@@ -2218,6 +2341,8 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     sequence++;
     stopPoll();
     current = null;
+    // A new conversation is drawn whole.
+    windowFrom = -Infinity;
     attachments = [];
     images = [];
     skillIds = [];
@@ -2273,7 +2398,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   // routing: the rules' 업무·직원·프로젝트 for the first request. A session made on a page where nothing was picked takes
   // the one of that page's kind the rules found — or none, never the page's first item by default.
   async function createSession(name, marker, routing = null) {
-    let target = scope;
+    let target = scope ?? picked;
     if (scope && !scopeChosen) { const found = await routing; target = found && found.type === scope.type ? found : null; }
     const created = await call("create-session", { title: name, target,
       expectedRevision: getSnapshot().revision });
@@ -2289,6 +2414,21 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     if (sessionFolder) { sessionFolders = { ...sessionFolders, [created.id]: sessionFolder }; keepFolders(); }
     await loadFolder(created.id,true);
     return marker === sequence && !disposed;
+  }
+  // The command prompt page only (no page target there): a 업무·직원·프로젝트 picked for the requests that follow. A session
+  // that already has its own target is left as it is: the pick starts a new session (what is typed goes with it).
+  function pickTarget(target) {
+    if (scope || scopeLocked || submitting || liveTurn()) return;
+    const next = target ? namedTarget(target) : null;
+    if (next && current?.target && scopeKey(current.target) !== scopeKey(next)) {
+      const draft = { text: prompt.value, files: attachments, images, skills: skillIds, tags };
+      newSession();
+      prompt.value = draft.text; attachments = draft.files; images = draft.images; skillIds = draft.skills; tags = draft.tags;
+      sizePrompt();
+    }
+    picked = next;
+    drawControls();
+    if (next) msg(status, `${labels[next.type]} "${next.name}"(으)로 진행합니다.`);
   }
   function chooseTarget(target){
     if(submitting||liveTurn())return;
@@ -2313,9 +2453,46 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     row.append(checkbox, description);
     return row;
   }
+  // The picker lists skills (several, 스킬 적용) or, in the command prompt, 업무·직원·프로젝트 (one, picked on click).
+  let pickerMode = "skills";
+  function renderTargetItems(query) {
+    const groups = [["business", "업무"], ["employee", "직원"], ["project", "프로젝트"]];
+    const found = targetChoices(normalizeIntegrationName(query), 500);
+    for (const [type, title] of groups) {
+      const items = found.filter(item => item.type === type);
+      if (!items.length) continue;
+      directoryItems.append(make("h3", title, "console-picker-group"));
+      for (const item of items) {
+        const row = button("", () => { pickTarget({ type, id: item.id, name: item.name }); picker.close(); prompt.focus(); }, "console-picker-choice console-target-choice");
+        const chosen = scopeKey(current?.target ?? picked) === scopeKey({ type, id: item.id });
+        row.setAttribute("aria-pressed", String(chosen));
+        const description = make("span", "", "console-picker-choice-text");
+        description.append(make("strong", item.name));
+        if (item.id !== item.name) description.append(make("small", item.id, "console-picker-reference-id"));
+        row.append(svgIcon(type), description);
+        directoryItems.append(row);
+      }
+    }
+    msg(pickerStatus, "고른 대상으로 다음 요청을 진행합니다. 입력창의 태그에서 ✕로 뺄 수 있습니다.");
+    if (!directoryItems.children.length) directoryItems.append(make("p", "일치하는 항목이 없습니다.", "console-picker-empty"));
+    directoryItems.scrollTop = 0;
+  }
+  function openTargetPicker() {
+    if (scope) return;
+    pickerMode = "target";
+    msg(pickerHeading, "업무·직원·프로젝트 선택");
+    pickerHeader.firstElementChild.replaceWith(svgIcon("business"));
+    pickerSearch.placeholder = "업무·직원·프로젝트 이름";
+    pickerConfirm.hidden = true;
+    pickerSearch.value = "";
+    picker.showModal();
+    renderPickerItems();
+    pickerSearch.focus();
+  }
   function renderPickerItems() {
     const query = pickerSearch.value.trim().toLocaleLowerCase();
     directoryItems.replaceChildren();
+    if (pickerMode === "target") return renderTargetItems(query);
     const found = (getSnapshot()?.pieces ?? []).filter(piece => piece.availability === "AVAILABLE" &&
       [piece.name, piece.id, piece.descriptionKo].some(value => value?.toLocaleLowerCase().includes(query)));
     for (const piece of found.slice(0, 80)) directoryItems.append(selectionRow(piece.name, piece.id, piece.id));
@@ -2324,6 +2501,11 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     directoryItems.scrollTop=0;
   }
   function openSkillPicker() {
+    pickerMode = "skills";
+    msg(pickerHeading, "스킬 선택");
+    pickerHeader.firstElementChild.replaceWith(svgIcon("skill"));
+    pickerSearch.placeholder = "스킬 이름 또는 ID";
+    pickerConfirm.hidden = false;
     pickerSelection = new Set(skillIds);
     pickerSearch.value = "";
     picker.showModal();
@@ -2804,6 +2986,8 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     attach(container, selected = null, {locked = false, chosen = true} = {}) {
       scopeLocked = locked && Boolean(selected);
       scopeChosen = Boolean(selected) && chosen;
+      // A 업무·직원·프로젝트 picked in the command prompt is that page's alone.
+      if (selected) picked = null;
       const changed = scopeKey(scope) !== scopeKey(selected);
       const refresh = !attached || changed;
       const moved = panel.parentNode !== container;
@@ -2830,11 +3014,11 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
         if (!changed) void fileChanges.setSession(current?.id ?? null);
         if (current && matches(current) && !submitting) {
           void run(async () => {
-            const next = keepSession(await call("session", { id: current.id }, quietly));
-            if (attached && current?.id === next.id) {
-              current = next;
+            const newest = await call("session", { id: current.id, limit: turnPage }, quietly);
+            if (attached && current?.id === newest.id) {
+              current = keepSession(withNewest(current, newest));
               drawTranscript(); drawControls(); pollSession();
-              void loadWorkRuns(next.id);
+              void loadWorkRuns(newest.id);
             }
           });
         }

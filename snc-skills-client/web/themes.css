@@ -1,0 +1,55 @@
+/* 화면 테마·글꼴 (설정 › 화면, appearance.mjs). This sheet is not recolored by a theme. */
+
+/* Fonts in the app (assets/fonts/d2codingfont-master, OFL), so every PC has the same ones. */
+@font-face{font-family:'D2Coding';src:url('/assets/fonts/d2codingfont-master/D2Coding-Regular.ttf') format('truetype');font-weight:400;font-display:swap}
+@font-face{font-family:'D2Coding';src:url('/assets/fonts/d2codingfont-master/D2Coding-Bold.ttf') format('truetype');font-weight:700;font-display:swap}
+@font-face{font-family:'NanumGothicCoding';src:url('/assets/fonts/d2codingfont-master/NanumGothicCoding-Regular.ttf') format('truetype');font-weight:400;font-display:swap}
+@font-face{font-family:'NanumGothicCoding';src:url('/assets/fonts/d2codingfont-master/NanumGothicCoding-Bold.ttf') format('truetype');font-weight:700;font-display:swap}
+@font-face{font-family:'NanumGothic';src:url('/assets/fonts/d2codingfont-master/NanumGothic-Regular.ttf') format('truetype');font-weight:400;font-display:swap}
+@font-face{font-family:'NanumGothic';src:url('/assets/fonts/d2codingfont-master/NanumGothic-Bold.ttf') format('truetype');font-weight:700;font-display:swap}
+@font-face{font-family:'JetBrains Mono';src:url('/assets/fonts/d2codingfont-master/JetBrainsMono-Regular.woff2') format('woff2');font-weight:400;font-display:swap}
+@font-face{font-family:'JetBrains Mono';src:url('/assets/fonts/d2codingfont-master/JetBrainsMono-Bold.woff2') format('woff2');font-weight:700;font-display:swap}
+@font-face{font-family:'Pretendard Variable';src:url('/assets/fonts/d2codingfont-master/PretendardVariable.woff2') format('woff2-variations');font-weight:45 920;font-display:swap}
+
+/* A colored sidebar (Slack themes). */
+:root[data-side="colored"] .sidebar { background: var(--side-bg); border-color: var(--side-line); color: var(--side-ink); }
+:root[data-side="colored"] .sidebar .brand,:root[data-side="colored"] .sidebar .brand-caption { color: var(--side-ink); }
+:root[data-side="colored"] .sidebar :is(nav,.sidebar-bottom) > a[data-nav],
+:root[data-side="colored"] .sidebar :is(nav,.sidebar-bottom) > a[data-nav] .nav-icon { color: var(--side-muted); background: transparent; }
+:root[data-side="colored"] .sidebar :is(nav,.sidebar-bottom) > a[data-nav]:hover { color: var(--side-ink); background: var(--side-line); }
+:root[data-side="colored"] .sidebar :is(nav,.sidebar-bottom) > a[data-nav][aria-current=page],
+:root[data-side="colored"] .sidebar :is(nav,.sidebar-bottom) > a[data-nav][aria-current=page] .nav-icon { color: #fff; background: var(--side-active); border-color: transparent; box-shadow: none; }
+:root[data-side="colored"] .sidebar .nav-count { color: var(--side-ink); background: var(--side-line); border-color: transparent; }
+
+/* Material icons in place of the line icons. */
+svg.material-icon { width: 14px; height: 14px; flex: 0 0 auto; }
+.console-attachment > svg.material-icon { width: 14px; height: 14px; }
+
+/* 설정 › 화면 */
+.appearance-settings h3 { margin: 18px 0 8px; font-size: 13px; letter-spacing: 0; }
+.appearance-settings > p { margin-bottom: 4px; }
+.theme-group { margin-top: 12px; }
+.theme-group > b { display: block; margin-bottom: 7px; color: var(--muted); font-size: 11px; font-weight: 650; letter-spacing: .06em; }
+.theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 9px; }
+.theme-option {
+  display: grid; gap: 7px; padding: 8px; border: 1px solid var(--line); border-radius: 11px; color: inherit; background: transparent;
+  text-align: start; font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.theme-option:hover { border-color: var(--muted); }
+.theme-option[aria-pressed="true"] { border-color: var(--blue); box-shadow: 0 0 0 2px color-mix(in srgb, var(--blue) 35%, transparent); }
+.theme-swatch { display: grid; grid-template-columns: 26% 1fr; height: 46px; overflow: hidden; border-radius: 7px; border: 1px solid #8884; }
+.theme-swatch > span { display: block; }
+.theme-swatch > span:last-child { position: relative; }
+.theme-swatch > span:last-child::after { content: ""; position: absolute; left: 12%; right: 38%; bottom: 9px; height: 7px; border-radius: 4px; background: var(--accent); }
+.appearance-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px 18px; margin-top: 6px; }
+.appearance-row label { display: grid; gap: 5px; font-size: 12px; font-weight: 650; }
+.appearance-row select { width: 100%; }
+.icon-theme-options { display: flex; flex-wrap: wrap; gap: 9px; }
+.icon-theme-option { display: grid; gap: 6px; min-width: 210px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 11px; color: inherit; background: transparent; text-align: start; font-size: 12px; cursor: pointer; }
+.icon-theme-option[aria-pressed="true"] { border-color: var(--blue); box-shadow: 0 0 0 2px color-mix(in srgb, var(--blue) 35%, transparent); }
+.icon-theme-option small { color: var(--muted); font-weight: 450; }
+.icon-theme-preview { display: flex; gap: 6px; align-items: center; }
+.icon-theme-preview svg { width: 16px; height: 16px; }
+.font-preview { margin-top: 10px; padding: 10px 12px; border: 1px dashed var(--line); border-radius: 10px; font-size: 14px; line-height: 1.7; }
+.font-preview code { display: block; font-size: 13px; }
+.appearance-status { min-height: 1.4em; margin-top: 8px; color: var(--muted); font-size: 12px; }

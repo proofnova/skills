@@ -29,13 +29,16 @@ const localServer = /^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/u.test(process.env.SNC
 const files=new Map([
   ['/','index.html'],['/activation/','activation.html'],['/activation/style.css','activation.css'],
   ['/activation/form.js','activation.js'],
-  ...['app.js','loading.mjs','toast.mjs','lessons-view.mjs','prompt-history.mjs','console-view.mjs','file-changes-view.mjs','browser-view.mjs','report-view.mjs','report-templates.mjs','report-print.css','console.css','graph3d.js','organization.js','project-maps-view.mjs','organization.css','style.css','typography.css','workspace.css','theme.css','monitoring-command.mjs','file-proposals.mjs','work-command.mjs','integrations-view.mjs','integration-reference.mjs','integrations.css',
+  ...['app.js','loading.mjs','toast.mjs','lessons-view.mjs','prompt-history.mjs','transcript-pages.mjs','console-view.mjs','file-changes-view.mjs','browser-view.mjs','report-view.mjs','report-templates.mjs','report-print.css','console.css','graph3d.js','organization.js','project-maps-view.mjs','organization.css','style.css','typography.css','workspace.css','theme.css','monitoring-command.mjs','file-proposals.mjs','work-command.mjs','integrations-view.mjs','integration-reference.mjs','integrations.css',
     'history-map.mjs','history-pipeline.mjs','history-map.css','model-provider-view.mjs',...reportTemplates.map(template=>`assets/report-${template.id}.png`),
     'assets/snc-ui-variable.woff2','assets/snc-heading-variable.woff2','assets/snc-sans-regular.woff2',
-    'assets/snc-sans-bold.woff2','assets/snc-display.woff2','assets/snc-glass.webp'].map(name=>['/'+name,name]),
+    'assets/snc-sans-bold.woff2','assets/snc-display.woff2','assets/snc-glass.webp','appearance.mjs','themes.css',
+    // 화면 글꼴 (설정 › 화면): in the app, so every PC has the same fonts.
+    ...['D2Coding-Regular.ttf','D2Coding-Bold.ttf','NanumGothicCoding-Regular.ttf','NanumGothicCoding-Bold.ttf','NanumGothic-Regular.ttf',
+      'NanumGothic-Bold.ttf','JetBrainsMono-Regular.woff2','JetBrainsMono-Bold.woff2','PretendardVariable.woff2'].map(name=>'assets/fonts/d2codingfont-master/'+name)].map(name=>['/'+name,name]),
 ]);
 const mime={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8',
-  '.mjs':'text/javascript; charset=utf-8','.woff2':'font/woff2','.webp':'image/webp','.png':'image/png'};
+  '.mjs':'text/javascript; charset=utf-8','.woff2':'font/woff2','.ttf':'font/ttf','.webp':'image/webp','.png':'image/png'};
 const headers={
   'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
   'Content-Security-Policy':"default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
