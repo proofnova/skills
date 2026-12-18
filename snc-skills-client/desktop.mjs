@@ -8,6 +8,7 @@ import * as tls from 'node:tls';
 import {clientRoot,createLocalSearch,localBank,localDocument} from './local-search.mjs';
 import {createFileChanges} from './file-changes.mjs';
 import {createAgentBrowser} from './agent-browser.mjs';
+import {customTitleBar,defaultTitleBar,titleBarCss,titleBarHeight,titleBarScript,validTitleBar} from './title-bar.mjs';
 import {directLoopback,writeEndpoint} from './browser-endpoint.mjs';
 import {createWorkAgent} from './work-agent.mjs';
 import {createLessons} from './lessons.mjs';
@@ -67,6 +68,15 @@ function integrations(){
 }
 const records=createClientRecords({directory:localBank(),request:requestServer,index:(account,state)=>search.indexRecords(account,state)});
 let window,connection,fileChanges,workAgent,reportService,registering=false,quitting=false;
+// 앱 메뉴 (창 메뉴 줄, 그리고 앱이 그리는 제목 줄의 SNC·편집 단추).
+const windowMenus={
+  snc:[{label:'서버 연결 변경',click:()=>void navigate('/activation/')},
+    {label:'에이전트 브라우저 · Playwright E2E 연결',click:()=>{
+      if (!connection || !window?.webContents.getURL().startsWith(address+'/')) return;
+      void window.webContents.executeJavaScript('location.hash="console"; dispatchEvent(new Event("snc-browser-connections"));').catch(()=>{});
+    }},{role:'quit',label:'앱 종료'}],
+  edit:[{role:'undo'},{role:'redo'},{type:'separator'},{role:'cut'},{role:'copy'},{role:'paste'},{role:'selectAll'}],
+};
 const printPages=new Map();
 const connectionIdentity=()=>connection ? JSON.stringify([connection.server,connection.license]) : '';
 // The work browser runs on a kept copy of this computer's Edge (else Chrome) profile — the same logins, passwords,
@@ -171,6 +181,17 @@ const sweepWorkHistory=()=>records.sweepWorkHistory().catch(error=>console.error
 setInterval(sweepLogCache,60000).unref();
 app.whenReady().then(sweepLogCache);
 const settingsFile=()=>path.join(app.getPath('userData'),'connection.json');
+// 창 제목 줄의 색 (화면 테마에서 온 것): 다음 실행 때 첫 화면 전에 바로 칠하려고 저장해 둡니다.
+const titleBarFile=()=>path.join(app.getPath('userData'),'title-bar.json');
+let titleBar=null;
+async function loadTitleBar(){
+  try{return validTitleBar(JSON.parse(await readFile(titleBarFile(),'utf8')));}catch{return null;}
+}
+function paintTitleBar(bar){
+  if(!window||!customTitleBar(process.platform))return;
+  window.setTitleBarOverlay({color:bar.color,symbolColor:bar.ink,height:titleBarHeight});
+  window.setBackgroundColor(bar.color);
+}
 const json=(data,status=200)=>Response.json(data,{status,headers});
 const navigate=pathname=>window?.loadURL(address+pathname).catch(()=>{});
 
@@ -290,6 +311,26 @@ async function serve(request){
   const route=url.pathname;
   if(request.method==='GET' && printPages.has(route))return new Response(printPages.get(route),{headers:{...headers,'Content-Type':'text/html; charset=utf-8'}});
   if(route==='/activation/install' && request.method==='POST')return activate(request);
+  if(route==='/window/title-bar' && request.method==='POST'){
+    const body=await request.text();
+    const bar=body.length<=512?validTitleBar(JSON.parse(body||'{}')):null;
+    if(!bar)return json({error:'제목 줄 색을 확인하세요.'},400);
+    if(bar.color!==titleBar?.color||bar.ink!==titleBar?.ink){
+      titleBar=bar;
+      paintTitleBar(bar);
+      void writeFile(titleBarFile(),JSON.stringify(bar)).catch(()=>{});
+    }
+    return json({painted:customTitleBar(process.platform)});
+  }
+  if(route==='/window/menu' && request.method==='POST'){
+    const body=await request.text();
+    const {menu,x,y}=body.length<=512?JSON.parse(body||'{}'):{};
+    const items=Object.hasOwn(windowMenus,menu)?windowMenus[menu]:null;
+    if(!items||!window)return json({},404);
+    // The menu under its button; the answer comes once it closes, so the button stays pressed while it is open.
+    await new Promise(resolve=>Menu.buildFromTemplate(items).popup({window,x:Math.max(0,Math.round(Number(x)||0)),y:Math.max(0,Math.round(Number(y)||0)),callback:resolve}));
+    return json({closed:true});
+  }
   if(route.startsWith('/api/')){
     if(!connection)return json({error:'서버 연결과 일반 라이선스를 등록하세요.'},401);
     const settings=await loadSettings();
@@ -504,19 +545,22 @@ else{
     isolated.setPermissionCheckHandler((_contents,permission)=>permission==='clipboard-sanitized-write');
     isolated.webRequest.onBeforeRequest((details,callback)=>callback({cancel:!details.url.startsWith(address+'/') && !details.url.startsWith('data:')}));
     isolated.protocol.handle('snc-client',serve);
+    titleBar=await loadTitleBar();
+    const ownTitleBar=customTitleBar(process.platform),bar=titleBar??defaultTitleBar;
     window=new BrowserWindow({width:1360,height:920,minWidth:420,minHeight:560,
+      ...(ownTitleBar?{titleBarStyle:'hidden',titleBarOverlay:{color:bar.color,symbolColor:bar.ink,height:titleBarHeight},backgroundColor:bar.color}:{}),
       webPreferences:{partition,contextIsolation:true,nodeIntegration:false,sandbox:true,devTools:false,spellcheck:false}});
     window.webContents.setWindowOpenHandler(()=>({action:'deny'}));
     window.webContents.on('will-navigate',(event,url)=>{if(!url.startsWith(address+'/'))event.preventDefault();});
     window.webContents.on('will-frame-navigate',event=>{if(!event.url.startsWith(address+'/'))event.preventDefault();});
     Menu.setApplicationMenu(Menu.buildFromTemplate([
-      {label:'SNC',submenu:[{label:'서버 연결 변경',click:()=>void navigate('/activation/')},
-        {label:'에이전트 브라우저 · Playwright E2E 연결',click:()=>{
-          if (!connection || !window?.webContents.getURL().startsWith(address+'/')) return;
-          void window.webContents.executeJavaScript('location.hash="console"; dispatchEvent(new Event("snc-browser-connections"));').catch(()=>{});
-        }},{role:'quit',label:'앱 종료'}]},
-      {label:'편집',submenu:[{role:'undo'},{role:'redo'},{type:'separator'},{role:'cut'},{role:'copy'},{role:'paste'},{role:'selectAll'}]},
+      {label:'SNC',submenu:windowMenus.snc},{label:'편집',submenu:windowMenus.edit},
     ]));
+    // 앱이 그리는 제목 줄: 창이 여는 화면마다 (앱 화면, 라이선스 등록).
+    if(ownTitleBar)window.webContents.on('dom-ready',()=>{
+      void window.webContents.insertCSS(titleBarCss(titleBar??defaultTitleBar)).catch(()=>{});
+      void window.webContents.executeJavaScript(titleBarScript).catch(()=>{});
+    });
     await navigate(connection?'/':'/activation/');
   }).catch(error=>{console.error(error.message);app.quit();});
 }

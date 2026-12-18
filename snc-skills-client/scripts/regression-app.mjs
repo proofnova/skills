@@ -576,6 +576,45 @@ await scenario('테마가 MCP & API·지식 지도에 안 맞음 (12-17)', '모�
   expect(!problems.length, problems.slice(0, 8).join(' / '));
   return `${pages.length}개 화면 × ${themes.length}개 테마 = ${checked}가지 문제 없음`;
 });
+// 창 제목 줄 (Windows·Linux: 앱이 그림): 테마의 메뉴 색, 읽히는 글자, 화면은 그 아래부터, 창 단추 색은 앱에 저장.
+const titleBar = () => c.ev(`(() => { const bar = document.querySelector('#snc-title-bar'), side = document.querySelector('.sidebar');
+  if (!bar) return null;
+  const rgb = v => v.match(/[\\d.]+/g).slice(0, 3).map(Number), lum = ([r, g, b]) => [r, g, b].map(x => (x /= 255) <= .03928 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4).reduce((s, x, i) => s + x * [.2126, .7152, .0722][i], 0);
+  const bg = getComputedStyle(bar).backgroundColor, ink = getComputedStyle(bar).color, [a, b] = [lum(rgb(bg)), lum(rgb(ink))].sort((x, y) => y - x);
+  const top = document.elementFromPoint(innerWidth / 2, 10);
+  return {bg, side: getComputedStyle(side).backgroundColor, contrast: (a + .05) / (b + .05), height: bar.getBoundingClientRect().height,
+    covers: bar.contains(top), sideTop: side.getBoundingClientRect().top, shellTop: document.querySelector('.shell').getBoundingClientRect().top,
+    menus: [...bar.querySelectorAll('button')].map(x => x.textContent).join(','), drag: getComputedStyle(bar).webkitAppRegion ?? getComputedStyle(bar).getPropertyValue('-webkit-app-region'),
+    sent: getComputedStyle(document.documentElement).getPropertyValue('--title-bar-bg').trim()}; })()`);
+const savedTitleBar = () => { try { return JSON.parse(readFileSync(path.join(profile, 'title-bar.json'), 'utf8')); } catch { return null; } };
+const hexOfRgb = value => '#' + value.match(/\d+/g).slice(0, 3).map(n => Number(n).toString(16).padStart(2, '0')).join('');
+await scenario('Windows 창 상단 색이 테마를 안 따름 (12-18)', '창 제목 줄: 테마의 메뉴 색·읽히는 글자, 화면은 그 아래부터, 창 단추 색 저장', async () => {
+  await c.ev(`location.hash = '#overview'`); await sleep(800);
+  const seen = [];
+  for (const theme of ['slack-aubergine', 'dracula', 'github-light', 'snc-dark']) {
+    await c.ev(`import('/appearance.mjs').then(m => m.applyAppearance({...m.defaults, theme: '${theme}'}))`); await sleep(250);
+    const bar = await titleBar();
+    expect(bar, '제목 줄 없음');
+    expect(bar.bg === bar.side, `${theme}: 제목 줄 ${bar.bg}, 메뉴 ${bar.side}`);
+    expect(bar.contrast >= 4.5, `${theme}: 글자 대비 ${bar.contrast.toFixed(2)}`);
+    expect(bar.height === 34 && bar.covers && bar.sideTop === 34 && bar.shellTop >= 34, `${theme}: 높이 ${bar.height}, 메뉴 위치 ${bar.sideTop}, 본문 위치 ${bar.shellTop}`);
+    expect(bar.menus === 'SNC,편집' && bar.drag === 'drag', `${theme}: 메뉴 ${bar.menus}, 끌기 ${bar.drag}`);
+    // The window's own buttons (최소화·최대화·닫기) get the same color, kept for the next start.
+    const want = hexOfRgb(bar.bg); let saved = null;
+    for (let i = 0; i < 20 && saved?.color !== want; i++) { await sleep(100); saved = savedTitleBar(); }
+    expect(saved?.color === want, `${theme}: 저장된 창 색 ${saved?.color}, 화면 ${want}`);
+    // A picture of the top of the window for each theme, beside the report (the window buttons are drawn by the system, not in it).
+    const shot = await c.send('Page.captureScreenshot', {format: 'png', clip: {x: 0, y: 0, width: 900, height: 120, scale: 1}});
+    if (shot.result?.data) writeFileSync(path.join(root, `title-bar-${theme}.png`), Buffer.from(shot.result.data, 'base64'));
+    seen.push(`${theme} ${want}`);
+  }
+  const wrong = await c.api('/window/menu', {menu: 'none'});
+  expect(wrong.status === 404, '없는 메뉴 ' + wrong.status);
+  const bad = await c.api('/window/title-bar', {color: 'red;}', ink: '#ffffff'});
+  expect(bad.status === 400, '잘못된 색 ' + bad.status);
+  await c.ev(`import('/appearance.mjs').then(m => m.applyAppearance(m.defaults))`);
+  return seen.join(' · ');
+});
 // 명령 프롬프트에서만 업무·직원·프로젝트를 고르고, 스킬은 @로도 고른다.
 const typeAt = (text) => c.ev(`(() => { const p = document.querySelector('#snc-console textarea'); p.focus(); p.value = ${JSON.stringify(text)}; p.setSelectionRange(p.value.length, p.value.length); p.dispatchEvent(new Event('input', {bubbles: true})); })()`);
 const pickOption = (match) => c.ev(`(() => { const p = document.querySelector('#snc-console textarea'); const i = [...document.querySelectorAll('#snc-console-integration-options [role=option]')].findIndex(o => ${match});
@@ -754,6 +793,9 @@ await scenario('테마·폰트가 껐다 켜면 저장 안 됨 (12-17)', '재시
   expect(/D2Coding/u.test(kept.font) && /D2Coding/u.test(kept.body) && /JetBrains Mono/u.test(kept.code), `화면 글꼴 ${kept.font} (본문 ${kept.body}), 코드 글꼴 ${kept.code}`);
   // The fonts are drawn from the app's files (loaded), not only named.
   await c.until(`document.fonts.ready.then(() => [...document.fonts].some(f => f.family.replace(/"/g, '') === 'D2Coding' && f.status === 'loaded'))`, 'D2Coding 글꼴 파일', 10000);
+  // The window's title line starts in the saved theme's color too.
+  const bar = await titleBar(), saved = savedTitleBar();
+  expect(bar && bar.bg === bar.side && saved?.color === hexOfRgb(bar.bg), `재시작 뒤 제목 줄 ${bar?.bg}, 메뉴 ${bar?.side}, 저장 ${saved?.color}`);
   await toConsole(c);
   const effort = await c.ev(`document.querySelector('.console-effort-picker').value`);
   expect(effort === 'low', '추론 수준 ' + effort);
@@ -850,5 +892,10 @@ writeFileSync(path.join(root, 'report.json'), JSON.stringify(report, null, 1));
 const failed = results.filter(r => !r.ok);
 console.log(`\n결과: ${results.length - failed.length}/${results.length} 통과 · ${report.seconds}초 · 보고서 ${path.join(root, 'report.json')}`);
 for (const r of failed) console.log(`  ✘ ${r.name} — ${r.issue}: ${r.detail}`);
-if (!args.has('--keep')) { const kept = readFileSync(path.join(root, 'report.json')); rmSync(root, {recursive: true, force: true}); mkdirSync(root, {recursive: true}); writeFileSync(path.join(root, 'report.json'), kept); }
+if (!args.has('--keep')) {
+  // The report and the pictures stay; the app copy and profile go.
+  const kept = readdirSync(root).filter(name => name === 'report.json' || name.endsWith('.png')).map(name => [name, readFileSync(path.join(root, name))]);
+  rmSync(root, {recursive: true, force: true}); mkdirSync(root, {recursive: true});
+  for (const [name, bytes] of kept) writeFileSync(path.join(root, name), bytes);
+}
 process.exit(failed.length ? 1 : 0);
