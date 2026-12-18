@@ -66,7 +66,8 @@ function integrations(){
   });
   return connectionStore;
 }
-const records=createClientRecords({directory:localBank(),request:requestServer,index:(account,state)=>search.indexRecords(account,state)});
+// 세션·대화 기록: the app's user profile (kept across updates), not the app folder; earlier versions' records move once.
+const records=createClientRecords({directory:()=>app.getPath('userData'),legacy:()=>[localBank()],request:requestServer,index:(account,state)=>search.indexRecords(account,state)});
 let window,connection,fileChanges,workAgent,reportService,registering=false,quitting=false;
 // 앱 메뉴 (창 메뉴 줄, 그리고 앱이 그리는 제목 줄의 SNC·편집 단추).
 const windowMenus={

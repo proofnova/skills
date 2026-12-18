@@ -1,55 +1,47 @@
 # skills — 이번 반영
 
 이번 반영 내용은 한 가지입니다.
-- **창 맨 위 줄도 테마 색:** Windows 창의 제목 표시줄을 앱이 직접 그려서, 고른 테마의 메뉴(사이드바) 색을 따릅니다. VS Code와 같은 방식입니다.
+- **업데이트해도 세션이 남음:** 파일을 업데이트할 때 명령 프롬프트 세션이 사라지던 문제를 고쳤습니다.
 
-원본 커밋: snc-skills-client f5c75e4..acefebc · snc-skills-server 변경 없음(ffeaf10, offline 포함) · ai-data-bank 변경 없음(f1fd628)
+원본 커밋: snc-skills-client acefebc..92be707 · snc-skills-server 변경 없음(ffeaf10, offline 포함) · ai-data-bank 변경 없음(f1fd628)
 
-이 저장소에는 이번에 바뀐 파일과 `snc-skills-server/offline/` 전체만 있습니다. 직전 반영까지 적용한 폴더 위에 같은 경로로 덮어쓰세요. 이번에 지워진 파일은 없고, 새 파일이 2개 있습니다(`title-bar.mjs`, `test/title-bar.test.mjs`).
+이 저장소에는 이번에 바뀐 파일과 `snc-skills-server/offline/` 전체만 있습니다. 직전 반영까지 적용한 폴더 위에 같은 경로로 덮어쓰세요. 이번에 지워진 파일은 없고, 새 파일이 1개 있습니다(`test/records-location.test.mjs`).
+
+**적용 순서:** 이번 버전은 처음 켤 때 앱 폴더에 있던 세션 기록을 옮깁니다. 그래서 이번 한 번은 앱 폴더를 지우지 말고 **덮어쓰기로** 적용한 뒤 앱을 한 번 켜 주세요. 그다음부터는 앱 폴더를 통째로 바꿔도 세션이 남습니다.
 
 ## 바뀐 것
 
-### 창 제목 줄 (`snc-skills-client/title-bar.mjs`, `desktop.mjs`)
+### 세션 기록 위치 (`snc-skills-client/client-records.mjs`, `desktop.mjs`)
 
-- **색:** Windows·Linux에서는 Windows 기본 제목 표시줄 대신 앱이 34px 줄을 그립니다.
-  - 줄 색은 테마의 메뉴(사이드바) 색입니다. 예: Slack Aubergine은 보라, Dracula는 어두운 회색, GitHub Light는 흰색.
-  - 글자색은 줄 색 위에서 읽히는 색으로 고릅니다(대비 4.5 이상).
-- **창 단추:** 최소화·최대화·닫기 단추는 Electron이 같은 색으로 그립니다(`titleBarOverlay`).
-- **메뉴:** 예전 메뉴 줄(SNC, 편집)은 이 줄 안의 단추가 됐습니다. 메뉴 내용은 같습니다.
-- **창 다루기:** 줄을 끌어서 창을 옮기고, 두 번 눌러 최대화합니다.
-- **색 저장:** 마지막 색은 앱 데이터 폴더의 `title-bar.json`에 저장합니다. 그래서 다음 실행 때 첫 화면이 뜨기 전부터 같은 색입니다. 라이선스 등록 화면도 같은 줄을 씁니다.
-- **macOS:** 원래 제목 표시줄을 그대로 둡니다.
+- **원인:**
+  - 세션·대화 기록이 앱 폴더 안(`snc-skills-client/ai-data-bank/runtime/client-records`)에 있었습니다.
+  - 그래서 앱 폴더를 지우고 새로 풀거나 통째로 바꾸는 업데이트를 하면 세션이 사라졌습니다.
+  - 기록이 없으면 서버의 예전 기록을 새로 받아 와서, 세션이 처음 상태로 돌아간 것처럼 보였습니다.
+- **수정:** 기록을 앱의 사용자 프로필 폴더에 둡니다. 업데이트는 이 폴더를 건드리지 않습니다.
+  - Windows: `%APPDATA%\SNC Workspace Client Local\runtime\client-records`
+  - Linux: `~/.config/SNC Workspace Client Local/runtime/client-records`
+- **예전 기록 옮기기:**
+  - 새 버전을 처음 켜면 앱 폴더에 있던 기록을 프로필로 한 번 옮깁니다.
+  - 프로필에 이미 기록이 있으면 그대로 둡니다.
+- **깨진 파일 되살리기:**
+  - 기록을 열 때마다 사본(`records.backup.json`)을 만듭니다.
+  - `records.json`이 깨져 있으면(복사 중 잘림 등) 이 사본으로 되살립니다.
+- **그대로인 것:** 검색 색인과 프로젝트 지도 캐시는 지금처럼 `ai-data-bank`에 둡니다. 지워져도 다시 만듭니다.
 
-### 화면 (`web/appearance.mjs`, `web/themes.css`, `web/console.css`, `web/activation.css`)
-
-- 테마를 고르면 줄 색과 글자색을 정해 창에 알려 줍니다.
-- 다음 화면은 이제 줄 아래부터 시작합니다. 브라우저로 열 때는 줄이 없어 예전과 같습니다.
-  - 본문과 사이드바
-  - 명령 프롬프트 높이
-  - 알림 팝업
-  - 라이선스 등록 화면
-
-### 패키지 목록 (`package.json`, `packaging/build.sh`, `packaging/deb_from_zip.py`)
-
-- 새 파일 `title-bar.mjs`를 설치 파일 목록에 넣었습니다.
-
-### 시험 (`test/title-bar.test.mjs`, `scripts/regression-app.mjs`, `README.md`)
+### 시험 (`test/records-location.test.mjs`, `scripts/regression-app.mjs`, `README.md`)
 
 - **단위 시험:**
-  - 창이 받는 색은 `#rrggbb` 형식만 받습니다.
-  - 줄의 모양을 확인합니다.
-  - 메뉴 색에서 줄 색과 글자색을 고르는 방식을 확인합니다.
-- **앱 회귀 시험:** Slack Aubergine, Dracula, GitHub Light, SNC 다크에서 확인합니다.
-  - 줄 색이 메뉴 색과 같습니다.
-  - 글자 대비가 4.5 이상입니다.
-  - 화면이 줄 아래부터 시작합니다.
-  - 창 단추 색이 저장됩니다.
-  - 잘못된 메뉴와 잘못된 색 요청은 거절합니다.
-  - 재시작한 뒤에도 같은 색입니다.
+  - 앱 폴더의 기록을 프로필로 옮깁니다.
+  - 옮긴 뒤 앱 폴더를 통째로 지워도 세션이 남습니다.
+  - 프로필에 이미 있는 기록은 덮지 않습니다.
+  - 깨진 파일은 사본으로 되살립니다.
+- **앱 회귀 시험:** 앱 폴더의 기록 폴더를 지우고 재시작해도 다음이 그대로입니다.
+  - 세션 목록
+  - 긴 대화(마지막 대화까지)
 
 ## 확인
 
-- **테스트:** 클라이언트 단위 시험 229개와 앱 회귀 시험 32개가 모두 통과했습니다(Linux).
+- **테스트:** 클라이언트 단위 시험 232개와 앱 회귀 시험 33개가 모두 통과했습니다(Linux).
 - **확인하지 못한 것:**
-  - 실제 Windows PC에서 창 단추와 메뉴가 열리는 모습
+  - 실제 Windows PC에서 예전 기록을 옮기는 것
   - 회사 서버

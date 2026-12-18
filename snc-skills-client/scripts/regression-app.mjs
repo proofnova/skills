@@ -682,8 +682,8 @@ console.log('\n[긴 세션]');
 c.close();
 await stop();
 {
-  const bank = process.env.SNC_CLIENT_DATA_BANK ? path.resolve(app, process.env.SNC_CLIENT_DATA_BANK) : path.join(app, 'ai-data-bank');
-  const folder = path.join(bank, 'runtime', 'client-records');
+  // The records live in the app's profile (kept across updates), not in the app folder.
+  const folder = path.join(profile, 'runtime', 'client-records');
   for (const account of existsSync(folder) ? readdirSync(folder) : []) {
     const file = path.join(folder, account, 'records.json');
     if (!existsSync(file)) continue;
@@ -785,6 +785,10 @@ await c.ev(`(() => { const box = document.querySelector('.appearance-settings');
 await toConsole(c);
 await c.ev(`(() => { const s = document.querySelector('.console-effort-picker'); s.value = 'low'; s.dispatchEvent(new Event('change')); })()`);
 c.close();
+// An update that replaces the app folder: what earlier versions kept there (ai-data-bank/runtime) is gone.
+const appBank = process.env.SNC_CLIENT_DATA_BANK ? path.resolve(app, process.env.SNC_CLIENT_DATA_BANK) : path.join(app, 'ai-data-bank');
+await stop();
+rmSync(path.join(appBank, 'runtime'), {recursive: true, force: true});
 c = await launch();
 await scenario('테마·폰트가 껐다 켜면 저장 안 됨 (12-17)', '재시작 뒤 테마·아이콘·화면/코드 글꼴·추론 수준 유지', async () => {
   const kept = await c.ev(`(() => { const root = document.documentElement, style = getComputedStyle(document.body);
@@ -817,6 +821,18 @@ await scenario('대화가 끊김 (12-16)', '재시작 뒤에도 같은 대화', 
   const r = await say(c, '재시작 뒤 열하나');
   expect(r.n === 11 && /이어서/u.test(r.mark), `#${r.n} ${r.mark}`);
   return `#11 · ${r.mark}`;
+});
+await scenario('파일 업데이트 때 세션이 사라짐 (12-18)', '앱 폴더의 기록 폴더를 지우고 재시작해도 세션 목록·대화 그대로 (기록은 사용자 프로필에)', async () => {
+  await toConsole(c);
+  for (const title of ['폴더B 세션', '긴 대화 세션']) await c.until(`[...document.querySelectorAll('.console-session')].some(e => e.innerText.includes(${JSON.stringify(title)}))`, '세션 ' + title, 15000);
+  // The session open now, opened again afterwards (what follows keeps working in it).
+  const before = await c.ev(`(document.querySelector('.console-session.active, .console-session[aria-current="true"]')?.innerText ?? '').split('\\n')[0].trim()`);
+  await openSession(c, '긴 대화 세션');
+  await c.until(`document.querySelector('#snc-console')?.innerText.includes('긴대화 요청 69번')`, '긴 대화 내용', 15000);
+  if (before) await openSession(c, before);
+  expect(!existsSync(path.join(appBank, 'runtime', 'client-records')), '기록이 다시 앱 폴더에 생김');
+  expect(existsSync(path.join(profile, 'runtime', 'client-records')), '프로필에 기록 없음');
+  return '폴더B 세션 · 긴 대화 세션(마지막 대화까지) 유지, 기록은 프로필에만';
 });
 
 console.log('\n[Codex]');
