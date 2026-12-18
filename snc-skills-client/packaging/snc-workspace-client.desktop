@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=SNC Workspace Client
+Comment=SNC 업무 대시보드
+Exec=/usr/bin/snc-workspace-client
+Icon=applications-development
+Terminal=false
+Categories=Office;
+StartupNotify=true
+StartupWMClass=snc-workspace-client

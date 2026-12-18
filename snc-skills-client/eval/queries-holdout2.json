@@ -1,0 +1,831 @@
+[
+ {
+  "q": "화면이랑 API, DB 사이에서 권한 검사랑 트랜잭션을 누가 책임질지 미리 그려두고 싶음",
+  "expect": "skill:snc-development-architecture",
+  "also": [
+   "knowledge:snc-development-boundaries"
+  ],
+  "style": "real"
+ },
+ {
+  "q": "ERP 실기표는 안 돌렸고 화면 수정만 끝났는데 고객 인수용 자료 어떻게 정리해",
+  "expect": "skill:snc-development-delivery",
+  "also": [],
+  "style": "real"
+ },
+ {
+  "q": "재현되는 버그 원인 수정",
+  "expect": "skill:snc-code-debug",
+  "also": [
+   "skill:snc-engineering-bugfix"
+  ],
+  "style": "short"
+ },
+ {
+  "q": "안전관리 시스템 만들기 전에 현장에서 누가 뭘 신청하고 누가 결재하는지 흐름부터 뽑아보고 싶다",
+  "expect": "skill:snc-esh-process",
+  "also": [],
+  "style": "paraphrase"
+ },
+ {
+  "q": "작업허가 승인 workflow를 server rule로 설계, 자기 승인이랑 만료 건 reject",
+  "expect": "skill:snc-esh-permit",
+  "also": [
+   "knowledge:snc-esh-permit-model"
+  ],
+  "style": "mixed"
+ },
+ {
+  "q": "안전 시스템에서 기간 지난 허가가 승인되는지 시나리오 테스트 돌려보려는데 뭐부터 함",
+  "expect": "skill:snc-esh-validation",
+  "also": [],
+  "style": "real"
+ },
+ {
+  "q": "ERP 중복 전송 방지",
+  "expect": "skill:snc-erp-idempotency",
+  "also": [
+   "knowledge:snc-erp-idempotent-posting"
+  ],
+  "style": "short"
+ },
+ {
+  "q": "ERP 연동 수정본 운영 transport 전에 전송 순서랑 rollback 체크리스트",
+  "expect": "skill:snc-erp-release-check",
+  "also": [],
+  "style": "mixed"
+ },
+ {
+  "q": "예전에 저장해둔 메모들 중에서 지금 하는 일에 쓸 만한 것만 추리고 낡은 건 걸러내는 법",
+  "expect": "skill:snc-memory-curation",
+  "also": [],
+  "style": "paraphrase"
+ },
+ {
+  "q": "wiki-query로 기술 문서 찾고 수정 후 wiki-lint 돌리는 방법",
+  "expect": "skill:snc-knowledge-wiki",
+  "also": [],
+  "style": "mixed"
+ },
+ {
+  "q": "Graft로 함수 호출 관계 뽑아서 이 파일 바꾸면 어디 영향 가는지 보기",
+  "expect": "skill:snc-code-relations",
+  "also": [],
+  "style": "mixed"
+ },
+ {
+  "q": "업무 준비는 저장했는데 실제 실행기 연결이 안 돼있으면 상태를 뭐라고 남겨야됨",
+  "expect": "skill:snc-execution-adapter",
+  "also": [],
+  "style": "real"
+ },
+ {
+  "q": "계획 잡아둔 거 대비 실제로 얼마나 진척됐는지, 막혀 있는 단계는 뭔지 계속 따라가며 보는 방법",
+  "expect": "skill:snc-task-observer",
+  "also": [],
+  "style": "paraphrase"
+ },
+ {
+  "q": "반례 누락 검토",
+  "expect": "skill:snc-negative-review",
+  "also": [],
+  "style": "short"
+ },
+ {
+  "q": "보고서 링크 보냈는데 받는 쪽에서 안 열린대요 전달된 거 확인 어떻게 해요",
+  "expect": "skill:snc-delivery-verification",
+  "also": [],
+  "style": "real"
+ },
+ {
+  "q": "API에서 다른 tenant 데이터 노출 안 되게 점검하는 기준",
+  "expect": "skill:snc-development-security",
+  "also": [
+   "knowledge:snc-guide-development-security",
+   "knowledge:snc-code-authorization"
+  ],
+  "style": "mixed"
+ },
+ {
+  "q": "이미 데이터가 쌓인 테이블에 꼭 채워야 하는 열을 새로 넣는데 구버전 앱도 한동안 같이 돌아가야 함",
+  "expect": "skill:snc-development-data-change",
+  "also": [
+   "knowledge:snc-guide-development-data-change"
+  ],
+  "style": "paraphrase"
+ },
+ {
+  "q": "새 기능에 correlation id 넣어서 요청부터 저장까지 추적되게 로그 metric 설계",
+  "expect": "skill:snc-development-observability",
+  "also": [
+   "knowledge:snc-guide-development-observability"
+  ],
+  "style": "mixed"
+ },
+ {
+  "q": "동시에 같은 거 저장하면 하나가 덮어써짐 race condition 어디서 막아야됨",
+  "expect": "skill:snc-code-concurrency",
+  "also": [
+   "knowledge:snc-guide-code-concurrency",
+   "knowledge:snc-development-concurrency"
+  ],
+  "style": "real"
+ },
+ {
+  "q": "키보드 접근성 점검",
+  "expect": "skill:snc-testing-accessibility",
+  "also": [
+   "knowledge:snc-guide-testing-accessibility"
+  ],
+  "style": "short"
+ },
+ {
+  "q": "가스 농도 잰 지 한참 지났는데 예전 정상 수치로 작업을 계속 진행 가능하다고 표시되는 걸 막고 싶다",
+  "expect": "skill:snc-esh-control-verification",
+  "also": [
+   "knowledge:snc-guide-esh-control-verification"
+  ],
+  "style": "paraphrase"
+ },
+ {
+  "q": "회계 시스템엔 전표가 들어갔는데 우리 쪽 저장은 실패해서 상태가 어긋남, 다시 보내면 두 장 생길까 걱정",
+  "expect": "skill:snc-erp-transaction-boundary",
+  "also": [
+   "knowledge:snc-guide-erp-transaction-boundary"
+  ],
+  "style": "paraphrase"
+ },
+ {
+  "q": "Prometheus metric이랑 Loki log, trace를 같은 시간 구간으로 맞춰서 비교하는 법",
+  "expect": "skill:snc-operations-signal-correlation",
+  "also": [],
+  "style": "mixed"
+ },
+ {
+  "q": "경보가 한꺼번에 쏟아질 때 같은 원인끼리 묶고 사용자 피해 기준으로 급한 것부터 담당 정하기",
+  "expect": "skill:snc-operations-incident-triage",
+  "also": [],
+  "style": "paraphrase"
+ },
+ {
+  "q": "배포 직후에 에러가 났는데 그게 정말 배포 때문인지 아닌지 가려내는 방법",
+  "expect": "skill:snc-operations-root-cause",
+  "also": [],
+  "style": "paraphrase"
+ },
+ {
+  "q": "핫픽스 넣었는데 진짜 복구된 건지 어떻게 확인함 health는 초록불인데",
+  "expect": "skill:snc-operations-recovery-verification",
+  "also": [],
+  "style": "real"
+ },
+ {
+  "q": "장애 재발 방지 과제",
+  "expect": "skill:snc-operations-incident-follow-up",
+  "also": [],
+  "style": "short"
+ },
+ {
+  "q": "Maven mirror 설정했는데 group repo에서 다른 jar가 받아짐 checksum 불일치",
+  "expect": "skill:snc-development-nexus-repository",
+  "also": [
+   "knowledge:snc-nexus-repository"
+  ],
+  "style": "mixed"
+ },
+ {
+  "q": "UI 시안 4개 비교",
+  "expect": "skill:snc-engineering-design",
+  "also": [],
+  "style": "short"
+ },
+ {
+  "q": "개발 들어가기 전에 스모크랑 빠른검사 전체검사 나눠서 세팅하는거 어디 있음",
+  "expect": "skill:snc-engineering-harness",
+  "also": [],
+  "style": "real"
+ },
+ {
+  "q": "G6 승인용 REQ AC test 실행결과 revision traceability 표",
+  "expect": "skill:snc-engineering-proof",
+  "also": [],
+  "style": "mixed"
+ },
+ {
+  "q": "목록에는 안 나오는데 주소창 번호만 바꾸면 남의 문서가 그냥 열려요",
+  "expect": "knowledge:snc-code-authorization",
+  "also": [
+   "skill:snc-development-security"
+  ],
+  "style": "paraphrase"
+ },
+ {
+  "q": "npm audit 경고 떴는데 devDependency라 운영엔 상관없는거 아님?",
+  "expect": "knowledge:snc-guide-code-dependency-security",
+  "also": [
+   "skill:snc-code-dependency-security"
+  ],
+  "style": "real"
+ },
+ {
+  "q": "통신이 끊긴 건지 결재가 반려된 건지 사용자한테 똑같은 빨간 안내로만 떠서 구분이 안 됨",
+  "expect": "knowledge:snc-code-errors",
+  "also": [],
+  "style": "paraphrase"
+ },
+ {
+  "q": "자동화하면서 찍어둔 스크린샷에 고객 개인정보가 찍혀 있는데 저장소에 같이 커밋해도 되나",
+  "expect": "knowledge:snc-desktop-evidence-privacy",
+  "also": [],
+  "style": "paraphrase"
+ },
+ {
+  "q": "엑셀 파일 만들어지긴 했는데 실제로 열어보면 표가 잘려있음",
+  "expect": "knowledge:snc-desktop-render-review",
+  "also": [],
+  "style": "real"
+ },
+ {
+  "q": "데스크톱 프로그램 자동 조작에서 화면 위치를 찍는 대신 버튼의 이름이나 역할로 눌러서 더 안정적으로 하고 싶다",
+  "expect": "knowledge:snc-desktop-semantic-actions",
+  "also": [],
+  "style": "paraphrase"
+ },
+ {
+  "q": "같은 이름 창이 여러개 떠있어서 엉뚱한 창에 입력됨",
+  "expect": "knowledge:snc-desktop-target-identity",
+  "also": [],
+  "style": "real"
+ },
+ {
+  "q": "화면만 고쳐달라는 요청에 업무 규칙 변경까지 섞여 있을 때 어디까지가 완료인지 기준 잡기",
+  "expect": "knowledge:snc-development-acceptance",
+  "also": [],
+  "style": "paraphrase"
+ },
+ {
+  "q": "버튼은 disabled인데 API 직접 호출하면 처리돼버림 상태 검사를 프론트에만 둔 듯",
+  "expect": "knowledge:snc-development-boundaries",
+  "also": [],
+  "style": "mixed"
+ },
+ {
+  "q": "DB 마이그레이션 롤백 계획",
+  "expect": "knowledge:snc-guide-development-data-change",
+  "also": [
+   "skill:snc-development-data-change"
+  ],
+  "style": "short"
+ },
+ {
+  "q": "넥서스에서 401 403 404 뜨는 거 각각 원인 어떻게 구분함",
+  "expect": "knowledge:snc-nexus-repository",
+  "also": [
+   "skill:snc-development-nexus-repository"
+  ],
+  "style": "real"
+ },
+ {
+  "q": "API 응답 민감 필드 마스킹",
+  "expect": "knowledge:snc-guide-development-security",
+  "also": [
+   "skill:snc-development-security"
+  ],
+  "style": "short"
+ },
+ {
+  "q": "전표 만든 사람이 자기 걸 결재까지 해버리는 걸 막아야 함",
+  "expect": "knowledge:snc-guide-erp-access-segregation",
+  "also": [
+   "skill:snc-erp-access-segregation"
+  ],
+  "style": "paraphrase"
+ },
+ {
+  "q": "대량 연계 돌렸는데 몇 건만 실패했는데 전체가 실패로 떠요",
+  "expect": "knowledge:snc-erp-batch-boundaries",
+  "also": [],
+  "style": "real"
+ },
+ {
+  "q": "첨부 파일 주소만 알면 다른 공장 서류까지 내려받아짐",
+  "expect": "knowledge:snc-esh-attachments",
+  "also": [],
+  "style": "paraphrase"
+ },
+ {
+  "q": "안전 점검 기록 잘못 적은 걸 고쳤더니 고치기 전 내용이 흔적도 없이 사라짐, 나중에 감사 때 문제될 듯",
+  "expect": "knowledge:snc-esh-audit-trail",
+  "also": [],
+  "style": "paraphrase"
+ },
+ {
+  "q": "밀폐공간 가스측정 기록",
+  "expect": "knowledge:snc-esh-confined-space",
+  "also": [],
+  "style": "short"
+ },
+ {
+  "q": "통제 위계 제거 대체 보호구",
+  "expect": "knowledge:snc-guide-esh-control-verification",
+  "also": [
+   "skill:snc-esh-control-verification"
+  ],
+  "style": "short"
+ },
+ {
+  "q": "위험성평가 엑셀에 점수만 덩그러니 있고 어느 공정 단계 얘긴지 알 수가 없음",
+  "expect": "knowledge:snc-esh-jha-model",
+  "also": [
+   "skill:snc-esh-risk"
+  ],
+  "style": "paraphrase"
+ },
+ {
+  "q": "작업 중지 후 resume할 때 re-approval 조건 모델링",
+  "expect": "knowledge:snc-esh-stop-resume",
+  "also": [],
+  "style": "mixed"
+ },
+ {
+  "q": "frontmatter에 명시된 연결만으로 문서-스킬 관계도 만들고 추측한 관계는 빼고 싶음",
+  "expect": "knowledge:snc-openviking-explicit-graph",
+  "also": [],
+  "style": "mixed"
+ },
+ {
+  "q": "openviking /health 200인데 검색은 안 됨 화면에 연결됨 표시해도 됨?",
+  "expect": "knowledge:snc-openviking-health-readiness",
+  "also": [],
+  "style": "mixed"
+ },
+ {
+  "q": "지식 서버에 자료 수천 개 올리다 중간에 죽었는데 끝난 건 건너뛰고 나머지만 이어서 올리고 싶다",
+  "expect": "knowledge:snc-openviking-sync-recovery",
+  "also": [],
+  "style": "paraphrase"
+ },
+ {
+  "q": "원격 서버에 C:\\ 경로 넘겼더니 파일을 못 찾는다고 함",
+  "expect": "knowledge:snc-openviking-upload-protocol",
+  "also": [],
+  "style": "real"
+ },
+ {
+  "q": "요약 없이 벡터만 처리",
+  "expect": "knowledge:snc-openviking-vectors-only",
+  "also": [],
+  "style": "short"
+ },
+ {
+  "q": "SNC 방법론 D1부터 G6까지 누가 뭘 하는지 한 번에 보고 싶음",
+  "expect": "knowledge:snc-engineering-methodology",
+  "also": [],
+  "style": "real"
+ },
+ {
+  "q": "모달 닫으면 포커스가 엉뚱한 데로 튀어요 Escape 눌렀을 때도",
+  "expect": "knowledge:snc-guide-testing-accessibility",
+  "also": [
+   "skill:snc-testing-accessibility",
+   "knowledge:snc-development-accessibility"
+  ],
+  "style": "real"
+ },
+ {
+  "q": "몇 달 전에 통과했다던 테스트가 어느 커밋, 어느 데이터 기준이었는지 아무도 모름",
+  "expect": "knowledge:snc-testing-evidence-records",
+  "also": [],
+  "style": "paraphrase"
+ },
+ {
+  "q": "timeout이랑 응답 유실 일부러 넣어서 retry 테스트",
+  "expect": "knowledge:snc-testing-failure-injection",
+  "also": [],
+  "style": "mixed"
+ },
+ {
+  "q": "부하 테스트 평균 응답은 괜찮은데 p95가 기준 넘음",
+  "expect": "knowledge:snc-guide-testing-performance",
+  "also": [
+   "skill:snc-testing-performance"
+  ],
+  "style": "mixed"
+ },
+ {
+  "q": "허용 금지 전이 테스트",
+  "expect": "knowledge:snc-testing-state-machines",
+  "also": [
+   "skill:snc-esh-validation"
+  ],
+  "style": "short"
+ },
+ {
+  "q": "Argo CD 3.0 RBAC",
+  "expect": "knowledge:snc-version-argo-cd-2-14-3-0",
+  "also": [],
+  "style": "short"
+ },
+ {
+  "q": "Argo Events sensor가 같은 이벤트 두 번 받음 exactly-once 아닌가",
+  "expect": "knowledge:snc-version-argo-events-1-x",
+  "also": [],
+  "style": "mixed"
+ },
+ {
+  "q": "Argo 제품별 버전 목록",
+  "expect": "knowledge:snc-version-argo",
+  "also": [],
+  "style": "short"
+ },
+ {
+  "q": "argo rollouts canary abort하면 트래픽 원래대로 돌아오는지 검증하고 싶음",
+  "expect": "knowledge:snc-version-argo-rollouts-1-x",
+  "also": [],
+  "style": "real"
+ },
+ {
+  "q": "argo workflows executor 업그레이드",
+  "expect": "knowledge:snc-version-argo-workflows-3-x",
+  "also": [],
+  "style": "short"
+ },
+ {
+  "q": "클라우드 네이티브 재단 소속 프로젝트들 성숙 단계별로 어떤 문서 봐야 하는지",
+  "expect": "knowledge:snc-version-cncf",
+  "also": [],
+  "style": "paraphrase"
+ },
+ {
+  "q": "오픈소스 프로젝트 고를 때 container image digest, 서명, SBOM 연결 관리",
+  "expect": "knowledge:snc-version-cncf-supply-chain",
+  "also": [],
+  "style": "mixed"
+ },
+ {
+  "q": "자바 부트 쿠버 같이 올릴 때 조합별 호환표 있음?",
+  "expect": "knowledge:snc-version-compatibility",
+  "also": [],
+  "style": "real"
+ },
+ {
+  "q": "ES 6에서 index 하나에 type 여러 개 쓰던 거 다음 메이저로 옮기기",
+  "expect": "knowledge:snc-version-elasticsearch-6-x",
+  "also": [],
+  "style": "mixed"
+ },
+ {
+  "q": "ES 8 TLS ingest pipeline",
+  "expect": "knowledge:snc-version-elasticsearch-8-0-8-17",
+  "also": [],
+  "style": "short"
+ },
+ {
+  "q": "es 9.1 가려면 8.18에서 바로 가도 되나 8.19 거쳐야 함?",
+  "expect": "knowledge:snc-version-elasticsearch-8-18-8-19",
+  "also": [],
+  "style": "real"
+ },
+ {
+  "q": "elasticsearch 버전 목차",
+  "expect": "knowledge:snc-version-elasticsearch",
+  "also": [],
+  "style": "short"
+ },
+ {
+  "q": "FastAPI yield dependency에서 예외 삼키니까 DB session close 순서 꼬임",
+  "expect": "knowledge:snc-version-fastapi-0-106-0-110",
+  "also": [],
+  "style": "mixed"
+ },
+ {
+  "q": "fastapi query parameter model 쓰면 모르는 쿼리 필드는 어떻게 처리돼?",
+  "expect": "knowledge:snc-version-fastapi-0-115",
+  "also": [],
+  "style": "mixed"
+ },
+ {
+  "q": "FastAPI 버전 정리",
+  "expect": "knowledge:snc-version-fastapi",
+  "also": [],
+  "style": "short"
+ },
+ {
+  "q": "검증 데코레이터랑 Config 클래스 쓰던 예전 모델 라이브러리 기반 API 서버를 새 메이저로 옮기면 응답 JSON이 달라질까",
+  "expect": "knowledge:snc-version-fastapi-pre-0-100",
+  "also": [],
+  "style": "paraphrase"
+ },
+ {
+  "q": "harbor 2.12에서 2.14 업글할 때 harbor.yml 변환이랑 스캔 확인",
+  "expect": "knowledge:snc-version-harbor-2-11-2-14",
+  "also": [],
+  "style": "mixed"
+ },
+ {
+  "q": "harbor 2.7 core 마이그레이션 끝나고 문제 생기면 구버전 바이너리 다시 띄우면 롤백 되나?",
+  "expect": "knowledge:snc-version-harbor-2-6-2-8",
+  "also": [],
+  "style": "real"
+ },
+ {
+  "q": "harbor 호환성 목차",
+  "expect": "knowledge:snc-version-harbor",
+  "also": [],
+  "style": "short"
+ },
+ {
+  "q": "자바 11로 올렸더니 JAXB 클래스를 못 찾음",
+  "expect": "knowledge:snc-version-java-11",
+  "also": [],
+  "style": "real"
+ },
+ {
+  "q": "JDK만 올렸을 뿐인데 윈도우에서 읽던 CSV 한글이 깨짐, 기본 문자 인코딩이 바뀐 듯",
+  "expect": "knowledge:snc-version-java-18-20",
+  "also": [],
+  "style": "paraphrase"
+ },
+ {
+  "q": "자바 21에서 경량 스레드로 바꿨는데 처리량은 그대로고 커넥션 기다리는 시간만 길어짐",
+  "expect": "knowledge:snc-version-java-21",
+  "also": [],
+  "style": "paraphrase"
+ },
+ {
+  "q": "JDK 25 LTS 전환",
+  "expect": "knowledge:snc-version-java-25",
+  "also": [],
+  "style": "short"
+ },
+ {
+  "q": "jdk 27로 빌드하려는데 spring boot가 지원하는지 어떻게 확인함",
+  "expect": "knowledge:snc-version-java-26-27",
+  "also": [],
+  "style": "real"
+ },
+ {
+  "q": "Java 8에서 넘어갈 때 module-path랑 jlink 이미지 누락 모듈 문제",
+  "expect": "knowledge:snc-version-java-9-10",
+  "also": [],
+  "style": "mixed"
+ },
+ {
+  "q": "젠킨스 weekly 버전 써도 되나요 LTS랑 뭐가 다름",
+  "expect": "knowledge:snc-version-jenkins-current-lts",
+  "also": [],
+  "style": "real"
+ },
+ {
+  "q": "k8s 1.24에서 dockershim 빠지면 docker.sock 쓰는 agent는 어떻게 됨",
+  "expect": "knowledge:snc-version-kubernetes-1-24",
+  "also": [],
+  "style": "mixed"
+ },
+ {
+  "q": "k8s 1.27 버전 skew",
+  "expect": "knowledge:snc-version-kubernetes-1-26-1-28",
+  "also": [],
+  "style": "short"
+ },
+ {
+  "q": "쿠버 1.33 업그레이드할 때 CRD 변환 회귀 뭐 봐야됨",
+  "expect": "knowledge:snc-version-kubernetes-1-32-1-34",
+  "also": [],
+  "style": "real"
+ },
+ {
+  "q": "컨테이너 오케스트레이터 1.36이 아직 우리 클라우드 관리형에 안 나왔는데 공식 일정만 보고 전환 계획 잡아도 될까",
+  "expect": "knowledge:snc-version-kubernetes-1-35-1-36",
+  "also": [],
+  "style": "paraphrase"
+ },
+ {
+  "q": "k8s 1.37 지원 상태",
+  "expect": "knowledge:snc-version-kubernetes-1-37",
+  "also": [],
+  "style": "short"
+ },
+ {
+  "q": "loki boltdb에서 TSDB index로 바꿀 때 schema period 설정",
+  "expect": "knowledge:snc-version-loki-2-7-2-8",
+  "also": [],
+  "style": "mixed"
+ },
+ {
+  "q": "로키 3.0 올렸더니 structured metadata 때문에 기동 실패함",
+  "expect": "knowledge:snc-version-loki-3-0",
+  "also": [],
+  "style": "real"
+ },
+ {
+  "q": "로그 수집 에이전트를 다른 걸로 갈아끼운 뒤로 같은 줄이 두 번씩 쌓임, 읽던 위치가 처음부터 다시 시작된 듯",
+  "expect": "knowledge:snc-version-loki-collectors",
+  "also": [],
+  "style": "paraphrase"
+ },
+ {
+  "q": "node18 fetch polyfill 충돌",
+  "expect": "knowledge:snc-version-node-18",
+  "also": [],
+  "style": "short"
+ },
+ {
+  "q": "node 22에서 require로 ESM 불러오는 동작",
+  "expect": "knowledge:snc-version-node-22",
+  "also": [],
+  "style": "mixed"
+ },
+ {
+  "q": "node 26 LTS 업그레이드",
+  "expect": "knowledge:snc-version-node-26",
+  "also": [],
+  "style": "short"
+ },
+ {
+  "q": "Node.js 버전 전체 목록",
+  "expect": "knowledge:snc-version-node",
+  "also": [],
+  "style": "short"
+ },
+ {
+  "q": "opensearch 3으로 올리는데 2.x 플러그인 jar 그대로 써도 되나",
+  "expect": "knowledge:snc-version-opensearch-3-x",
+  "also": [],
+  "style": "real"
+ },
+ {
+  "q": "OpenSearch snapshot restore vs remote reindex vs Migration Assistant 뭘 골라야",
+  "expect": "knowledge:snc-version-opensearch-migration",
+  "also": [],
+  "style": "mixed"
+ },
+ {
+  "q": "프로메테우스 2에서 3 가기 전에 뭐 준비해야 돼",
+  "expect": "knowledge:snc-version-prometheus-2-x",
+  "also": [],
+  "style": "real"
+ },
+ {
+  "q": "prometheus 메이저 올리고 나서 예전엔 잘 긁히던 exporter scrape가 실패함",
+  "expect": "knowledge:snc-version-prometheus-3-0",
+  "also": [],
+  "style": "mixed"
+ },
+ {
+  "q": "prometheus 버전 목차",
+  "expect": "knowledge:snc-version-prometheus",
+  "also": [],
+  "style": "short"
+ },
+ {
+  "q": "아직 파이썬2 코드 남아있는데 3으로 옮길 때 나눗셈이랑 한글 깨지는 거",
+  "expect": "knowledge:snc-version-python-2-7",
+  "also": [],
+  "style": "real"
+ },
+ {
+  "q": "파이썬 3.11 ExceptionGroup",
+  "expect": "knowledge:snc-version-python-3-11",
+  "also": [],
+  "style": "short"
+ },
+ {
+  "q": "아주 오래된 3점대 초기 인터프리터라 f-string도 dataclass도 못 쓰는 서버 이전",
+  "expect": "knowledge:snc-version-python-3-5-3-7",
+  "also": [],
+  "style": "paraphrase"
+ },
+ {
+  "q": "list[str] 타입힌트 런타임 평가 차이 pydantic",
+  "expect": "knowledge:snc-version-python-3-9",
+  "also": [],
+  "style": "mixed"
+ },
+ {
+  "q": "파이썬 버전 목차",
+  "expect": "knowledge:snc-version-python",
+  "also": [],
+  "style": "short"
+ },
+ {
+  "q": "React 19.2 보안 패치",
+  "expect": "knowledge:snc-version-react-19-1-19-3",
+  "also": [],
+  "style": "short"
+ },
+ {
+  "q": "React 버전 목차",
+  "expect": "knowledge:snc-version-react",
+  "also": [],
+  "style": "short"
+ },
+ {
+  "q": "Redis 5 Streams consumer group pending 메시지 업그레이드 후 확인",
+  "expect": "knowledge:snc-version-redis-5-x",
+  "also": [],
+  "style": "mixed"
+ },
+ {
+  "q": "redis 6 ACL 사용자 만들고 TLS 붙였더니 클라이언트가 접속을 못함",
+  "expect": "knowledge:snc-version-redis-6-x",
+  "also": [],
+  "style": "real"
+ },
+ {
+  "q": "캐시 서버 스크립트를 새 함수 등록 방식으로 바꾸면 재시도할 때 값이 두 번 갱신되지 않을까",
+  "expect": "knowledge:snc-version-redis-7-0",
+  "also": [],
+  "style": "paraphrase"
+ },
+ {
+  "q": "구형 SAP 확장팩 단계마다 신형 S/4로 직접 넘어가는 경로가 다른지",
+  "expect": "knowledge:snc-version-sap-ecc-6",
+  "also": [],
+  "style": "paraphrase"
+ },
+ {
+  "q": "S/4HANA 2023 conversion guide랑 upgrade guide 중 뭘 봐야됨",
+  "expect": "knowledge:snc-version-sap-s4-2023",
+  "also": [],
+  "style": "mixed"
+ },
+ {
+  "q": "webflux 쓰는데 블로킹 jdbc 드라이버 써서 응답 느려짐",
+  "expect": "knowledge:snc-version-spring-5-0",
+  "also": [],
+  "style": "real"
+ },
+ {
+  "q": "Spring 6.1 -parameters 옵션 빠져서 파라미터 이름 바인딩 실패",
+  "expect": "knowledge:snc-version-spring-6-1",
+  "also": [],
+  "style": "mixed"
+ },
+ {
+  "q": "스프링 6.2 올리고 같은 타입 빈 두개라 주입 에러남",
+  "expect": "knowledge:snc-version-spring-6-2",
+  "also": [],
+  "style": "real"
+ },
+ {
+  "q": "부트 번호랑 코어 프레임워크 번호가 따로 노는데 코어 쪽 계열별로 정리된 안내",
+  "expect": "knowledge:snc-version-spring",
+  "also": [],
+  "style": "paraphrase"
+ },
+ {
+  "q": "부트 올렸더니 설정 파일 읽히는 순서가 바뀌어서 엉뚱한 DB에 붙어버림",
+  "expect": "knowledge:snc-version-spring-boot-2-4-2-5",
+  "also": [],
+  "style": "paraphrase"
+ },
+ {
+  "q": "Boot 2.7에서 SecurityFilterChain 방식으로 바꾸고 3.0 준비",
+  "expect": "knowledge:snc-version-spring-boot-2-7",
+  "also": [],
+  "style": "mixed"
+ },
+ {
+  "q": "부트 3.3 올렸더니 micrometer 메트릭 이름 태그가 달라짐",
+  "expect": "knowledge:snc-version-spring-boot-3-3",
+  "also": [],
+  "style": "real"
+ },
+ {
+  "q": "Spring Boot 3.4 MockBean deprecated 대체 방법",
+  "expect": "knowledge:snc-version-spring-boot-3-4",
+  "also": [],
+  "style": "mixed"
+ },
+ {
+  "q": "boot 4 가기 전 deprecated 정리",
+  "expect": "knowledge:snc-version-spring-boot-3-5",
+  "also": [],
+  "style": "short"
+ },
+ {
+  "q": "Boot 4 Jackson 3",
+  "expect": "knowledge:snc-version-spring-boot-4-0",
+  "also": [],
+  "style": "short"
+ },
+ {
+  "q": "부트 4.1 JDK 25 조합에서 graalvm native 빌드 요구사항",
+  "expect": "knowledge:snc-version-spring-boot-4-1",
+  "also": [],
+  "style": "real"
+ },
+ {
+  "q": "매출 왜 떨어졌냐는 막연한 물음을 숫자로 답할 수 있는 형태로 바꾸는 법",
+  "expect": "skill:snc-analysis-question",
+  "also": [],
+  "style": "paraphrase"
+ },
+ {
+  "q": "결정권자한테 올릴 결론을 쓰는데 숫자 출처랑 이 분석이 못 보는 부분, 다시 돌려볼 방법까지 남기려면",
+  "expect": "skill:snc-analysis-conclusion",
+  "also": [],
+  "style": "paraphrase"
+ }
+]
