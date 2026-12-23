@@ -286,7 +286,7 @@ export function refusedFields(detail, body) {
   try { sent = JSON.parse(body); } catch { return []; }
   return optionalFields.filter(field => field in sent && new RegExp(`["'\`\\s.(/]${field}["'\`\\s.)/:,]|^${field}\\b`, 'u').test(text));
 }
-const withoutFields = (body, fields) => {
+export const withoutFields = (body, fields) => {
   if (!fields.size) return body;
   try { const value = JSON.parse(body); for (const field of fields) delete value[field]; return JSON.stringify(value); } catch { return body; }
 };
@@ -629,7 +629,7 @@ export function mcpResponder({tools, call, name = 'snc', version = '1'}) {
   return async message => Array.isArray(message) ? (await Promise.all(message.map(handle))).filter(Boolean) : handle(message);
 }
 
-async function serveMcp(request, response, mcp, fail) {
+export async function serveMcp(request, response, mcp, fail) {
   if (!mcp) return fail(404, 'not available');
   if (request.method === 'DELETE') { response.writeHead(200); return response.end(); }
   if (request.method !== 'POST') { response.writeHead(405, {allow: 'POST, DELETE'}); return response.end(); }

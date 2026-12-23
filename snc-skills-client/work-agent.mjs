@@ -1310,8 +1310,10 @@ export function createWorkAgent({directory, codexData = null, codexAppDir = null
     run.codexMode = 'api';
     // The conversation is Codex's own, as in the Codex app: the user's words go to Codex unchanged, each session
     // continues one Codex thread, and what Codex says, thinks, runs and changes is shown as it comes.
-    const previous = (await history_(run.sessionId)).filter(item => item.codexThread && item.folder === run.folder && item.id !== run.id &&
-      (item.codexMode ?? 'api') === run.codexMode).at(-1);
+    // 다시 이어서 하기 from a past step (run.fresh) starts a new conversation: the history up to that step comes with
+    // the request, and what came after it is not in the model's context.
+    const previous = run.fresh ? null : (await history_(run.sessionId)).filter(item => item.codexThread && item.folder === run.folder && item.id !== run.id &&
+      (item.codexMode ?? 'api') === run.codexMode && (item.engine ?? 'codex') === run.engine).at(-1);
     if (run.controller.signal.aborted) { await gateway.close().catch(() => {}); run.status = 'STOPPED'; return; }
     const snapshot = await takeSnapshot(run, root);
     state.snapshot = snapshot;
@@ -1736,7 +1738,17 @@ export function createWorkAgent({directory, codexData = null, codexAppDir = null
       output = kind === 'added' ? `${name} 새로 만듦 (${text.split('\n').length}줄)\n${diff}` : `${name} 수정 완료 (-${removed}줄 +${added}줄)\n${diff}` +
         (drift.length ? driftLead + drift.map(issue => '- ' + issue).join('\n') : '');
     }
-    run.steps.push({step: ++state.n, action, label: `${labels[action]} · ${name}`, thought, ok: !failed, started: Date.now(), output: clip(output, 20000, 2000)});
+    const entry = {step: ++state.n, action, label: `${labels[action]} · ${name}`, thought, ok: !failed, started: Date.now(), output: clip(output, 20000, 2000), path: name};
+    // The file as it was right before this change, kept so 다시 이어서 하기 can go back to before this step: its
+    // text (a new file: that it did not exist). Unknown (too large, not text): this step cannot be gone back past.
+    const existed = kind !== 'added';
+    if (!existed || before !== null) {
+      const folder = path.join(directory, 'backups', run.id, 'steps');
+      await mkdir(folder, {recursive: true, mode: 0o700}).catch(() => {});
+      if (existed) await writeFile(path.join(folder, String(entry.step)), before, {mode: 0o600}).catch(() => {});
+      entry.before = existed ? 'kept' : 'none';
+    }
+    run.steps.push(entry);
   }
 
   // What came with the request: files (text), images and skills, checked here and written for Codex in codexLoop.
@@ -1823,7 +1835,7 @@ export function createWorkAgent({directory, codexData = null, codexAppDir = null
     // minutes: a time budget (1–1440) the work is planned to and ends by; estimate: estimate the time before working.
     // attachments [{name, text}], images [{name, mime, base64}], skills [id] and references (file and folder tags,
     // [{path, kind: 'file'|'folder'}]) go to Codex with the request.
-    start({sessionId, goal, mode = 'task', level, size, route, target, context = '', connection, script, language, integrations, minutes, estimate, attachments, images, skills, references, effort, browserKey, browserUrl}) {
+    start({sessionId, goal, mode = 'task', level, size, route, target, context = '', connection, script, language, integrations, minutes, estimate, attachments, images, skills, references, effort, browserKey, browserUrl, fresh}) {
       if (typeof sessionId !== 'string' || !/^[A-Za-z0-9-]{1,80}$/u.test(sessionId)) throw new Error('세션을 확인하세요.');
       if (typeof goal !== 'string' || !goal.trim() || goal.length > 8000) throw new Error('작업 내용을 확인하세요.');
       if (mode === 'script' && (typeof script !== 'string' || !script.trim() || script.length > 20000 || !scriptShells.test(String(language ?? ''))))
@@ -1846,6 +1858,8 @@ export function createWorkAgent({directory, codexData = null, codexAppDir = null
         // The board the work is for (지식 지도, 리소스 지도 …): its own work browser.
         ...(typeof browserKey === 'string' && /^[a-z0-9-]{1,40}$/u.test(browserKey) ? {browserKey} : {}),
         ...(typeof browserUrl === 'string' && /^https?:\/\/\S{1,2000}$/u.test(browserUrl) ? {browserUrl} : {}),
+        // A new conversation (다시 이어서 하기 from a past step: the history up to it goes in the request instead).
+        ...(fresh === true ? {fresh: true} : {}),
         ...(integrations ? {integrations} : {}), ...(minutes ? {budget: minutes} : {}), ...(along ? {along} : {}), ...(along?.references.length ? {tags: along.references} : {}), ...(effort ? {effort} : {}),
         // The 업무·직원·프로젝트 the user chose for this work (its page, or the session's): lessons are saved and found for it.
         ...(validScope(target) ? {target: validScope(target)} : {})};
@@ -1919,6 +1933,37 @@ export function createWorkAgent({directory, codexData = null, codexAppDir = null
       const stored = (await history_(sessionId)).filter(item => !active.some(run => run.id === item.id))
         .map(item => item.status === 'RUNNING' ? {...item, status: 'STOPPED', error: '앱이 다시 시작되어 중단된 작업입니다.'} : item);
       return {runs: [...stored, ...active].sort((a, b) => a.started - b.started)};
+    },
+    // 다시 이어서 하기 from a past step: the work folder's files go back to how they were right before that step —
+    // every file changed at it or after it (in that run and the session's later runs) gets the content it had then
+    // (one made after it is removed). Commands' other effects (installs, Git, servers) are not undone. Returns the
+    // files put back and those that could not be (too large, or changed by an older version of the app).
+    async rewind({sessionId, runId, step}) {
+      if (typeof sessionId !== 'string' || !/^[A-Za-z0-9-]{1,80}$/u.test(sessionId)) throw new Error('세션을 확인하세요.');
+      if (!Number.isInteger(step) || step < 1) throw new Error('되돌아갈 단계를 확인하세요.');
+      if ([...runs.values()].some(run => run.status === 'RUNNING' && run.sessionId === sessionId)) throw new Error('이 세션에서 작업이 진행 중입니다. 끝난 뒤 다시 하세요.');
+      const {runs: list} = await this.list({sessionId});
+      const at = list.findIndex(run => run.id === runId);
+      if (at < 0) throw new Error('되돌아갈 작업을 찾지 못했습니다.');
+      const seen = new Set(), restored = [], missing = [];
+      for (const run of list.slice(at)) {
+        for (const entry of run.steps ?? []) {
+          if (!entry.path || (run.id === runId && entry.step < step) || seen.has(run.folder + '\0' + entry.path)) continue;
+          seen.add(run.folder + '\0' + entry.path);
+          const target = run.folder ? await workPath(run.folder, entry.path).catch(() => null) : null;
+          if (!target) { missing.push(entry.path); continue; }
+          try {
+            if (entry.before === 'none') { await rm(target.full, {force: true}); restored.push(entry.path + ' (새로 만든 파일 지움)'); }
+            else if (entry.before === 'kept') {
+              const text = await readFile(path.join(directory, 'backups', run.id, 'steps', String(entry.step)), 'utf8');
+              await mkdir(path.dirname(target.full), {recursive: true});
+              await writeFile(target.full, text);
+              restored.push(entry.path);
+            } else missing.push(entry.path);
+          } catch { missing.push(entry.path); }
+        }
+      }
+      return {restored, missing};
     },
     // A session's debug report (세션 진단): each run's state, Codex conversation (thread, continued or new, its record
     // file and last lines), model requests (429s), timings, and the problems found — why a session broke, at a glance.

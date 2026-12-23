@@ -384,7 +384,7 @@ async function serve(request){
       // The work agent: the model works in the session's work folder (files, commands, E2E, browser) until done.
       if(route.startsWith('/api/work-agent/')){
         const action=route.slice('/api/work-agent/'.length);
-        if(!['start','status','stop','approve','list','note','revert','debug'].includes(action))return json({},404);
+        if(!['start','status','stop','approve','list','note','revert','debug','rewind'].includes(action))return json({},404);
         if(request.method!=='POST')return json({},405);
         const body=await request.text();
         if(Buffer.byteLength(body)>(action==='start'?40*1024*1024:64000))return json({error:'작업 요청이 너무 큽니다.'},413);

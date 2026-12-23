@@ -512,3 +512,30 @@ test('the session debug view finds a thread\'s Codex record and reads its last l
   assert.deepEqual(await tailLines(path.join(folder, 'none.jsonl'), 3), []);
   assert.deepEqual([...(await threadFiles(path.join(folder, 'missing'), new Set(['a'])))], []);
 });
+
+// 다시 이어서 하기 from a past step: files changed at that step or after it (in that run and later runs) go back to
+// their content right before it; a file made after it is removed; earlier changes stay.
+test('rewind puts the work folder back to right before a chosen step', async t => {
+  const {createHash} = await import('node:crypto');
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'snc-rewind-'));
+  const folder = await mkdtemp(path.join(os.tmpdir(), 'snc-rewind-work-'));
+  t.after(() => Promise.all([rm(directory, {recursive: true, force: true}), rm(folder, {recursive: true, force: true})]));
+  const keep = async (run, step, text) => { await mkdir(path.join(directory, 'backups', run, 'steps'), {recursive: true}); await writeFile(path.join(directory, 'backups', run, 'steps', String(step)), text); };
+  // run a: step 1 edits a.txt (v0→v1), step 2 edits a.txt (v1→v2), step 3 makes new.txt; run b: step 1 edits b.txt (b0→b1).
+  await keep('a', 1, 'v0'); await keep('a', 2, 'v1'); await keep('b', 1, 'b0');
+  await writeFile(path.join(folder, 'a.txt'), 'v2'); await writeFile(path.join(folder, 'new.txt'), 'n'); await writeFile(path.join(folder, 'b.txt'), 'b1');
+  const runs = [
+    {id: 'a', sessionId: 's1', folder, status: 'FAILED', started: 1, steps: [
+      {step: 1, action: 'edit', path: 'a.txt', before: 'kept'}, {step: 2, action: 'edit', path: 'a.txt', before: 'kept'}, {step: 3, action: 'write', path: 'new.txt', before: 'none'}]},
+    {id: 'b', sessionId: 's1', folder, status: 'FAILED', started: 2, steps: [{step: 1, action: 'edit', path: 'b.txt', before: 'kept'}, {step: 2, action: 'edit', path: 'big.bin'}]},
+  ];
+  await writeFile(path.join(directory, createHash('sha256').update('local').digest('hex').slice(0, 32) + '.json'), JSON.stringify({runs}));
+  const agent = createWorkAgent({directory, browser: null, folderOf: async () => folder});
+  const back = await agent.rewind({sessionId: 's1', runId: 'a', step: 2});
+  assert.equal(await readFile(path.join(folder, 'a.txt'), 'utf8'), 'v1');
+  assert.equal(await readFile(path.join(folder, 'new.txt'), 'utf8').catch(() => null), null);
+  assert.equal(await readFile(path.join(folder, 'b.txt'), 'utf8'), 'b0');
+  assert.deepEqual(back.missing, ['big.bin']);
+  assert.equal(back.restored.length, 3);
+  await assert.rejects(agent.rewind({sessionId: 's1', runId: 'zz', step: 1}), /찾지 못했습니다/u);
+});

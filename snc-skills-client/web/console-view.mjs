@@ -234,6 +234,8 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   const sessionBrowsers = new Map((() => { try { return JSON.parse(window.localStorage.getItem("snc.sessionBrowsers") ?? "[]"); } catch { return []; } })());
   const keepSessionBrowsers = () => { try { window.localStorage.setItem("snc.sessionBrowsers", JSON.stringify([...sessionBrowsers].slice(-200))); } catch {} };
   let nextBrowserKey = null, nextBrowserUrl = null;
+  // The next work starts a new conversation (다시 이어서 하기 from a past step).
+  let nextFresh = false;
   // The app's work shows in a conversation about it (its 업무) or in a new one, not in unrelated sessions.
   let revealActivity = false;
   // Where the app's work goes now: a press (reveal) on an unrelated session opens a new one for it, once 명령 프롬프트 is
@@ -2262,7 +2264,9 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       // The board's page, opened in its browser when its first work starts.
       const browserUrl = browserKey && nextBrowserUrl ? nextBrowserUrl : null;
       nextBrowserUrl = null;
-      const { id } = await post("/api/work-agent/start", { sessionId, goal: work.goal, mode: work.mode, context, ...(browserKey ? { browserKey } : {}), ...(browserUrl ? { browserUrl } : {}), ...(level ? { level } : {}), ...(effort ? { effort } : {}), ...(target ? { target } : {}), ...(routed ? { route: { ...target, by: routeBy } } : {}),
+      const fresh = nextFresh;
+      nextFresh = false;
+      const { id } = await post("/api/work-agent/start", { sessionId, goal: work.goal, mode: work.mode, context, ...(fresh ? { fresh: true } : {}), ...(browserKey ? { browserKey } : {}), ...(browserUrl ? { browserUrl } : {}), ...(level ? { level } : {}), ...(effort ? { effort } : {}), ...(target ? { target } : {}), ...(routed ? { route: { ...target, by: routeBy } } : {}),
         ...(work.minutes ? { minutes: work.minutes } : {}), ...(estimate ? { estimate: true } : {}),
         ...(work.script ? { script: work.script, language: work.language } : {}),
         ...(along.attachments?.length ? { attachments: along.attachments } : {}), ...(along.images?.length ? { images: along.images } : {}),
@@ -2630,14 +2634,33 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   resumeHeader.append(make("h2", "다시 이어서 하기"), make("p", "모델 서버의 요청 제한으로 멈춘 작업입니다. 어디서부터 이어갈지 고르세요."));
   const resumeBody = make("div", "", "console-resume-body");
   const resumeActions = make("footer", "", "console-resume-actions");
-  const resumeConfirm = button("이어서 하기", () => {
+  // 멈춘 곳부터: the same conversation goes on. A past step: the work folder's files go back to right before it, and
+  // a new conversation starts with the history up to that step only (what came after it is gone from both).
+  const resumeConfirm = button("이어서 하기", async () => {
     const picked = resumeBody.querySelector("input[name=resume-from]:checked");
     const step = picked?.value === "end" ? null : resumeSteps[Number(picked?.value)];
+    if (!step) {
+      resumeDialog.close();
+      submitWith({ text: "모델 서버의 요청 제한으로 멈춘 작업을 이어서 해 주세요. 지금까지 한 일은 그대로 두고, 남은 일을 끝까지 진행해 주세요.",
+        attachments: [], images: [], skillIds: [], tags: [] });
+      return;
+    }
+    resumeConfirm.disabled = true;
+    let back;
+    try { back = await post("/api/work-agent/rewind", { sessionId: current?.id, runId: step.runId, step: step.step }); }
+    catch (error) { resumeConfirm.disabled = false; window.alert("되돌리지 못했습니다: " + error.message); return; }
+    resumeConfirm.disabled = false;
     resumeDialog.close();
-    submitWith({ text: step
-      ? `모델 서버의 요청 제한으로 멈춘 작업을 다시 진행해 주세요. "${step.label}" 단계부터 다시 하고, 그 전 단계까지 한 일은 그대로 둡니다.`
-      : "모델 서버의 요청 제한으로 멈춘 작업을 이어서 해 주세요. 지금까지 한 일은 그대로 두고, 남은 일을 끝까지 진행해 주세요.",
-      attachments: [], images: [], skillIds: [], tags: [] });
+    const index = resumeSteps.indexOf(step);
+    const earlier = resumeSteps.slice(0, index).map((item, number) => `${number + 1}. ${String(item.label).slice(0, 160)}`);
+    const text = [`모델 서버의 요청 제한으로 멈춘 작업을 "${String(step.label).slice(0, 160)}" 단계 직전으로 되돌렸습니다. 그 단계부터 다시 진행해 주세요.`,
+      "[처음 요청]\n" + String(resumeFirst?.goal ?? "").slice(0, 2500),
+      earlier.length ? "[그 단계 전까지 한 일]\n" + earlier.slice(-40).join("\n") : "",
+      "[작업 폴더] " + (back.restored.length ? `되돌린 파일 ${back.restored.length}개: ${back.restored.slice(0, 20).join(", ")}` : "되돌릴 파일 변경 없음") +
+        (back.missing.length ? `\n되돌리지 못한 파일(지금 내용 그대로): ${back.missing.slice(0, 20).join(", ")}` : "") +
+        "\n파일은 이 단계 직전 상태입니다. 그 뒤에 실행한 명령의 다른 효과(설치, Git, 서버 등)는 남아 있을 수 있으니 확인하세요."].filter(Boolean).join("\n\n");
+    nextFresh = true;
+    submitWith({ text: text.slice(0, 7800), attachments: [], images: [], skillIds: [], tags: [] });
   }, "button primary");
   resumeConfirm.dataset.resumeConfirm = "";
   resumeConfirm.autofocus = true;
@@ -2655,10 +2678,12 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     while (resumed(chain[0]) && at > 0) chain.unshift(runs[--at]);
     return chain;
   }
+  let resumeFirst = null;
   function openResume(run) {
     const chain = resumeChain(run);
-    resumeSteps = chain.flatMap((item, index) => (item.steps ?? []).filter(step => step.label && !["note", "user", "done"].includes(step.action))
-      .map(step => ({ ...step, part: index === 0 ? "처음 요청" : `${index}번째 이어서 하기` }))).slice(-40);
+    resumeFirst = chain[0];
+    resumeSteps = chain.flatMap((item, index) => (item.steps ?? []).filter(step => step.label && !["note", "user", "done", "reasoning", "say"].includes(step.action))
+      .map(step => ({ ...step, runId: item.id, part: index === 0 ? "처음 요청" : `${index}번째 이어서 하기` }))).slice(-40);
     // A command shows in the code font; a file change as its label says it (수정 · 경로).
     const choice = (value, label, note, checked, action = "") => {
       const row = make("label", "", "console-resume-choice");
@@ -2681,7 +2706,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     if (resumeSteps.length) {
       const list = make("div", "", "console-resume-steps");
       list.append(...resumeSteps.map((step, index) => choice(String(index), `${index + 1}. ${String(step.label).slice(0, 80)}`, chain.length > 1 ? step.part : "", false, step.action)));
-      resumeBody.append(make("h3", "특정 단계부터 다시"), make("p", "고른 단계 뒤에 바뀐 파일은 되돌리지 않고 그대로 둡니다."), list);
+      resumeBody.append(make("h3", "특정 단계부터 다시"), make("p", "고른 단계 직전으로 되돌아가 다시 합니다: 그 단계부터 바뀐 파일은 그 전 내용으로 돌아가고, 새 대화가 그 단계까지의 이력만 가지고 시작합니다. 명령의 다른 효과(설치, Git 등)는 되돌리지 않습니다."), list);
     }
     resumeDialog.showModal();
   }
