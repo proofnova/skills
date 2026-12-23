@@ -54,6 +54,7 @@ const icons = {
   right: ["M4 12h15m-6-6 6 6-6 6"],
   chevron: ["m9 18 6-6-6-6"],
   trash: ["M3 6h18M9 6V3h6v3M5 6l1 14h12l1-14M10 10v6m4-6v6"],
+  debug: ["M9 9h6v8a3 3 0 0 1-6 0z", "M10 6a2 2 0 0 1 4 0v3h-4z", "M4 12h5M15 12h5M5 18l4-2M19 18l-4-2M5 7l4 2M19 7l-4 2"],
 };
 const errors = {
   CONSOLE_PROVIDER_REQUIRED: "설정에서 AI API 연결을 저장하거나 SNC 관리자에게 서버 모델 연결을 요청하세요.",
@@ -598,6 +599,9 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     msg(deleteStatus, "");
     deleteDialog.showModal();
   }, "console-delete-session");
+  // 세션 진단: why a session broke — each run's state, its Codex conversation (continued or new, the record file),
+  // the model server's 429s, and the problems found; copied or saved as a file to look at or send.
+  const debugButton = iconButton("debug", "세션 진단", () => void openDebug(), "console-debug-session");
   const addContext = make("details", "", "console-context-menu");
   const addContextToggle = make("summary", "", "console-icon");
   addContextToggle.setAttribute("aria-label", "파일·폴더·이미지·스킬 추가");
@@ -671,6 +675,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     saveTitleButton.disabled = sessionTitle.disabled || savingTitle || !sessionTitle.value.trim() ||
       sessionTitle.value.trim() === current?.title;
     deleteButton.disabled = sessionTitle.disabled || savingTitle;
+    debugButton.disabled = !current;
   }
   function drawControls() {
     const active = current?.target ?? scope ?? picked;
@@ -2639,8 +2644,21 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   resumeActions.append(button("취소", () => resumeDialog.close(), "button secondary"), resumeConfirm);
   resumeDialog.append(resumeHeader, resumeBody, resumeActions);
   let resumeSteps = [];
+  // The work a 다시 이어서 하기 goes on with: the stopped run and, back through each earlier 다시 이어서 하기, the
+  // request that started it — so the steps to pick from build up over every rebind, not just the last run's.
+  const resumed = run => /요청 제한으로 멈춘 작업을/u.test(String(run?.goal ?? ""));
+  function resumeChain(run) {
+    const runs = workTurns.filter(turn => turn.sessionId === (current?.id ?? null)).map(turn => turn.work).sort((a, b) => (a.started ?? 0) - (b.started ?? 0));
+    let at = runs.findIndex(item => item.id === run.id);
+    if (at < 0) return [run];
+    const chain = [runs[at]];
+    while (resumed(chain[0]) && at > 0) chain.unshift(runs[--at]);
+    return chain;
+  }
   function openResume(run) {
-    resumeSteps = (run.steps ?? []).filter(step => step.label && !["note", "user", "done"].includes(step.action)).slice(-30);
+    const chain = resumeChain(run);
+    resumeSteps = chain.flatMap((item, index) => (item.steps ?? []).filter(step => step.label && !["note", "user", "done"].includes(step.action))
+      .map(step => ({ ...step, part: index === 0 ? "처음 요청" : `${index}번째 이어서 하기` }))).slice(-40);
     // A command shows in the code font; a file change as its label says it (수정 · 경로).
     const choice = (value, label, note, checked, action = "") => {
       const row = make("label", "", "console-resume-choice");
@@ -2654,12 +2672,81 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       return row;
     };
     resumeBody.replaceChildren(choice("end", "멈춘 곳부터 이어서", "지금까지 한 일은 그대로 두고 남은 일을 합니다.", true));
+    // Rebinds so far: the first request and each 다시 이어서 하기 (the steps below cover them all).
+    if (chain.length > 1) {
+      const history = make("p", `이 작업은 ${chain.length}번 멈췄습니다 · 처음 요청 "${String(chain[0].goal ?? "").slice(0, 60)}" 뒤 이어서 하기 ${chain.length - 1}번`, "console-resume-history");
+      history.dataset.resumeHistory = String(chain.length);
+      resumeBody.prepend(history);
+    }
     if (resumeSteps.length) {
       const list = make("div", "", "console-resume-steps");
-      list.append(...resumeSteps.map((step, index) => choice(String(index), `${index + 1}. ${String(step.label).slice(0, 80)}`, "", false, step.action)));
+      list.append(...resumeSteps.map((step, index) => choice(String(index), `${index + 1}. ${String(step.label).slice(0, 80)}`, chain.length > 1 ? step.part : "", false, step.action)));
       resumeBody.append(make("h3", "특정 단계부터 다시"), make("p", "고른 단계 뒤에 바뀐 파일은 되돌리지 않고 그대로 둡니다."), list);
     }
     resumeDialog.showModal();
+  }
+  const debugDialog = make("dialog", "", "console-resume-dialog console-debug-dialog");
+  debugDialog.setAttribute("aria-label", "세션 진단");
+  const debugHeader = make("header", "", "console-resume-header");
+  const debugNote = make("p", "");
+  debugHeader.append(make("h2", "세션 진단"), debugNote);
+  const debugBody = make("div", "", "console-resume-body");
+  const debugText = make("pre", "", "console-debug-text");
+  const debugStatus = make("span", "", "console-debug-status");
+  let debugReport = null;
+  const debugActions = make("footer", "", "console-resume-actions");
+  const debugCopy = button("복사", () => {
+    void navigator.clipboard?.writeText(JSON.stringify(debugReport, null, 2)).then(() => msg(debugStatus, "복사했습니다."), () => msg(debugStatus, "복사하지 못했습니다."));
+  }, "button secondary");
+  const debugSave = button("파일로 저장", () => {
+    const link = make("a");
+    link.href = URL.createObjectURL(new Blob([JSON.stringify(debugReport, null, 2)], { type: "application/json" }));
+    link.download = `세션진단-${(debugReport?.sessionId ?? "session").slice(0, 8)}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "")}.json`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+    msg(debugStatus, "저장했습니다.");
+  }, "button secondary");
+  debugActions.append(debugStatus, debugCopy, debugSave, button("닫기", () => debugDialog.close(), "button primary"));
+  debugBody.append(debugText);
+  debugDialog.append(debugHeader, debugBody, debugActions);
+  // The report as plain lines: problems first, then each run (request, state, Codex conversation, model requests,
+  // last steps, the end of Codex's record).
+  function debugLines(report) {
+    const out = [`세션 ${report.sessionId} · 작업 ${report.runs}개 · ${report.made}`, `Codex 기록 폴더: ${report.codexHome}`, ""];
+    out.push(report.problems.length ? "■ 찾은 문제" : "■ 찾은 문제 없음", ...report.problems.map(line => "  - " + line), "");
+    for (const run of report.report) {
+      out.push(`■ ${run.no}번 작업 · ${run.status}${run.result ? " · " + run.result : ""} · ${run.started}${run.finished ? " → " + run.finished : ""}`);
+      out.push("  요청: " + run.request.replace(/\s+/g, " "));
+      if (run.folder) out.push("  폴더: " + run.folder);
+      if (run.error) out.push("  오류: " + run.error.replace(/\s+/g, " "));
+      if (run.codex) {
+        out.push(`  Codex 대화: ${run.codex.thread ?? "(없음)"} · ${run.codex.continued === true ? "이어서" : run.codex.continued === false ? "새 대화" : "-"}`);
+        out.push("  Codex 기록 파일: " + (run.codex.record ? `${run.codex.record.path} (${run.codex.record.size} bytes, ${run.codex.record.modified})` : "없음"));
+      }
+      const statuses = Object.entries(run.modelRequests.byStatus).map(([code, count]) => `${code}×${count}`).join(", ");
+      out.push(`  모델 요청: ${run.modelRequests.total}번${statuses ? " (" + statuses + ")" : ""}`);
+      if (run.timing) out.push("  시간(ms): " + Object.entries(run.timing).map(([name, ms]) => `${name} ${ms}`).join(", "));
+      out.push(`  단계 ${run.steps}개 · 마지막: ` + run.lastSteps.map(step => `[${step.action}${step.ok === false ? " ✗" : ""}] ${step.label}`).join(" / "));
+      if (run.codex?.record?.tail?.length) out.push("  Codex 기록 끝부분:", ...run.codex.record.tail.map(line => "    " + line));
+      out.push("");
+    }
+    return out.join("\n");
+  }
+  async function openDebug() {
+    if (!current) return;
+    debugReport = null;
+    msg(debugStatus, "");
+    debugNote.textContent = "읽는 중…";
+    debugText.textContent = "";
+    debugCopy.disabled = debugSave.disabled = true;
+    debugDialog.showModal();
+    try {
+      debugReport = await post("/api/work-agent/debug", { sessionId: current.id });
+      debugReport.title = current.title ?? "";
+      debugNote.textContent = debugReport.problems.length ? `문제 ${debugReport.problems.length}개를 찾았습니다. 파일로 저장해 보내면 원인을 볼 수 있습니다.` : "찾은 문제가 없습니다.";
+      debugText.textContent = debugLines(debugReport);
+      debugCopy.disabled = debugSave.disabled = false;
+    } catch (error) { debugNote.textContent = "진단을 읽지 못했습니다: " + error.message; }
   }
   // Stopped by the model server's limits: 429, too many requests, a used-up plan window or balance.
   const limitStopped = text => /\b429\b|요청 제한|요청 한도|사용 한도|too many requests|rate[ _-]?limit|usage limit|1302|1308/iu.test(String(text ?? ""));
@@ -2696,7 +2783,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   sidebar.append(sidebarHeader, sessionList, listStatus);
   const header = make("header", "", "console-header");
   const titleEditor = make("div", "", "console-title-editor");
-  titleEditor.append(sessionTitle, saveTitleButton, deleteButton);
+  titleEditor.append(sessionTitle, saveTitleButton, debugButton, deleteButton);
   const folderChip = button("", () => void chooseFolder(), "console-folder-chip");
   header.append(titleEditor, folderChip);
   const actions = make("div", "", "console-compose-actions");
@@ -3069,7 +3156,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   const tools = make("section", "", "console-tools");
   tools.setAttribute("aria-label", "브라우저 및 Git 작업 도구");
   tools.append(browserView.element, fileChanges.element);
-  panel.append(sidebar, main, picker, deleteDialog, resumeDialog);
+  panel.append(sidebar, main, picker, deleteDialog, resumeDialog, debugDialog);
   drawTranscript();
   return {
     // Requests another screen hands over (지식 블로그 올리기): a new session, the first sent at once, the rest as the

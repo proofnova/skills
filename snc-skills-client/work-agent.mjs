@@ -5,7 +5,7 @@
 import {spawn} from 'node:child_process';
 import {createHash, randomUUID} from 'node:crypto';
 import {constants as fsConstants, existsSync} from 'node:fs';
-import {copyFile, link, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, unlink, writeFile} from 'node:fs/promises';
+import {copyFile, link, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, stat, unlink, writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {createRequire} from 'node:module';
 import os from 'node:os';
@@ -620,6 +620,41 @@ export function rateLimited(error) {
   return null;
 }
 
+// Codex's record files (sessions/YYYY/MM/DD/rollout-…-<thread>.jsonl) of the given threads: thread → {path, size, modified}.
+export async function threadFiles(folder, threads) {
+  const found = new Map();
+  if (!threads.size) return found;
+  const walk = async (dir, depth) => {
+    let entries = [];
+    try { entries = await readdir(dir, {withFileTypes: true}); } catch { return; }
+    for (const entry of entries) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory() && depth < 4) await walk(full, depth + 1);
+      else if (entry.isFile() && entry.name.endsWith('.jsonl')) {
+        const thread = [...threads].find(id => entry.name.includes(id));
+        if (thread) { const info = await stat(full).catch(() => null); if (info) found.set(thread, {path: full, size: info.size, modified: info.mtimeMs}); }
+      }
+    }
+  };
+  await walk(folder, 0);
+  return found;
+}
+
+// The last lines of a file (read from its last 64 KB), each cut to 400 characters.
+export async function tailLines(file, count) {
+  let handle;
+  try {
+    handle = await open(file, 'r');
+    const {size} = await handle.stat();
+    const length = Math.min(size, 64 * 1024);
+    const buffer = Buffer.alloc(length);
+    await handle.read(buffer, 0, length, size - length);
+    const lines = buffer.toString('utf8').split(/\r?\n/u).filter(Boolean);
+    if (size > length) lines.shift();
+    return lines.slice(-count).map(line => line.length > 400 ? line.slice(0, 400) + '…' : line);
+  } catch { return []; } finally { await handle?.close().catch(() => {}); }
+}
+
 // prepareBrowser(entry, url): a board's new browser made ready for its page (logged in to the company blog) before use.
 export function createWorkAgent({directory, codexData = null, codexAppDir = null, account = () => '', browser, prepareBrowser = null, renderPdf = null, folderOf, projectMap = async () => null, knowledge = null, lessons = null, retries = 4, retryDelay = 8000}) {
   const runs = new Map();
@@ -1149,7 +1184,7 @@ export function createWorkAgent({directory, codexData = null, codexAppDir = null
   // How Codex runs here: always on the app's AI API connection (the internal model) through the gateway, Responses API
   // only. A Codex login on this PC (its own account, model and settings in ~/.codex) is never used. mcp is the app's
   // tools as an MCP server; effort the reasoning level for this request. Throws, saying why, when Codex cannot run.
-  async function codexLaunch(model, {developer, mcp, sandbox = 'workspace-write', effort, onWait}) {
+  async function codexLaunch(model, {developer, mcp, sandbox = 'workspace-write', effort, onWait, onResult}) {
     const descriptor = model.workEngine ?? {};
     // The app's pinned Codex (a working SNC_CODEX_BIN still wins). Missing — not installed yet, the folder deleted or
     // moved — it is installed now (the clone's offline bundle: seconds, no network). Another Codex on this PC (a
@@ -1172,7 +1207,7 @@ export function createWorkAgent({directory, codexData = null, codexAppDir = null
     const put = async (file, text) => { const temporary = file + '.' + randomUUID().slice(0, 8); await writeFile(temporary, text, {mode: 0o600}); await rename(temporary, file); };
     await put(catalog, JSON.stringify(await codexCatalog({model: descriptor.model})));
     await put(path.join(home, 'config.toml'), codexConfig({model: descriptor.model, effort: descriptor.reasoningEffort, catalog}) + '\n' + await windowsSandboxSettings());
-    const gateway = await startCodexGateway({forward: model.forward, mcp, onWait});
+    const gateway = await startCodexGateway({forward: model.forward, mcp, onWait, onResult});
     const launch = {args: ['-s', sandbox, '-c', `model_providers.snc.base_url=${JSON.stringify(gateway.url)}`, '-c', `mcp_servers.snc.url=${JSON.stringify(gateway.url.replace(/\/v1$/u, '/mcp'))}`,
       '-c', `developer_instructions=${JSON.stringify(developer)}`,
       // The reasoning level chosen in the command prompt for this request (else the connection's, else the model's).
@@ -1262,7 +1297,13 @@ export function createWorkAgent({directory, codexData = null, codexAppDir = null
       if (last?.action === 'note' && last.label?.startsWith('모델 서버 대기')) Object.assign(last, {label});
       else run.steps.push({step: ++state.n, action: 'note', label, ok: true, started: Date.now(), output: '모델 서버가 바쁘거나 잠시 응답하지 않아 기다렸다가 같은 요청을 다시 보냅니다. 대화는 이어집니다.'});
     };
-    const {binary, launch, gateway} = await codexLaunch(model, {effort: run.effort, onWait, developer: codexRules(run, work, learned), mcp: mcpResponder(codexTools(run, root, state)),
+    // Each model request's end (status, time) kept with the run, the last 200: the session's debug view lists them.
+    const onResult = ({route, status, ms, limit, error}) => {
+      if (route !== '/responses') return;
+      (run.requests ??= []).push({at: Date.now(), status, ms, ...(limit ? {limit} : {}), ...(error ? {error} : {})});
+      if (run.requests.length > 200) run.requests.splice(0, run.requests.length - 200);
+    };
+    const {binary, launch, gateway} = await codexLaunch(model, {effort: run.effort, onWait, onResult, developer: codexRules(run, work, learned), mcp: mcpResponder(codexTools(run, root, state)),
       sandbox: run.fullAccess ? 'danger-full-access' : 'workspace-write'});
     mark(run,'launch');
     run.engine = 'codex';
@@ -1878,6 +1919,46 @@ export function createWorkAgent({directory, codexData = null, codexAppDir = null
       const stored = (await history_(sessionId)).filter(item => !active.some(run => run.id === item.id))
         .map(item => item.status === 'RUNNING' ? {...item, status: 'STOPPED', error: '앱이 다시 시작되어 중단된 작업입니다.'} : item);
       return {runs: [...stored, ...active].sort((a, b) => a.started - b.started)};
+    },
+    // A session's debug report (세션 진단): each run's state, Codex conversation (thread, continued or new, its record
+    // file and last lines), model requests (429s), timings, and the problems found — why a session broke, at a glance.
+    async debug({sessionId}) {
+      if (typeof sessionId !== 'string' || !/^[A-Za-z0-9-]{1,80}$/u.test(sessionId)) throw new Error('세션을 확인하세요.');
+      const {runs: list} = await this.list({sessionId});
+      const dataHome = path.join(directory, 'codex-home');
+      const home = codexAppDir ? await codexHome({dataHome, appDir: codexAppDir}).catch(() => dataHome) : dataHome;
+      const threads = new Set(list.map(run => run.codexThread).filter(Boolean));
+      const files = await threadFiles(path.join(home, 'sessions'), threads);
+      const problems = [];
+      const time = at => at ? new Date(at).toLocaleString('ko-KR', {hour12: false}) : '';
+      const report = [];
+      for (const [index, run] of list.entries()) {
+        const label = `${index + 1}번 작업 (${time(run.started)})`;
+        const earlier = list.slice(0, index).filter(item => item.codexThread && (item.codexMode ?? 'api') === (run.codexMode ?? 'api'));
+        const sameFolder = earlier.filter(item => item.folder === run.folder).at(-1);
+        if (run.engine === 'codex' && run.codexContinued === false && sameFolder)
+          problems.push(`${label}: 이력 끊김 — 앞 작업의 Codex 대화(${sameFolder.codexThread})를 잇지 못하고 새 대화로 시작했습니다.`);
+        else if (run.engine === 'codex' && run.codexContinued === false && earlier.length && !sameFolder)
+          problems.push(`${label}: 작업 폴더가 앞 작업과 달라 Codex 대화를 새로 시작했습니다 (${earlier.at(-1).folder ?? '-'} → ${run.folder ?? '-'}).`);
+        if (run.codexThread && !files.has(run.codexThread))
+          problems.push(`${label}: Codex 대화 기록 파일이 없습니다 (${run.codexThread}). 2주가 지나 정리됐거나 다른 PC·다른 앱 폴더의 대화입니다. 다음 요청은 새 대화로 시작합니다.`);
+        const refused = (run.requests ?? []).filter(item => item.status === 429).length;
+        if (refused) problems.push(`${label}: 모델 서버 429 ${refused}번`);
+        if (run.status === 'FAILED') problems.push(`${label}: 실패 — ${String(run.error ?? '').slice(0, 300)}`);
+        if (run.status === 'STOPPED' && run.error) problems.push(`${label}: 중단 — ${String(run.error).slice(0, 200)}`);
+        const file = files.get(run.codexThread);
+        const byStatus = {};
+        for (const item of run.requests ?? []) byStatus[item.status] = (byStatus[item.status] ?? 0) + 1;
+        report.push({no: index + 1, id: run.id, started: time(run.started), finished: time(run.finished), status: run.status, result: run.result ?? null,
+          request: String(run.goal ?? '').slice(0, 300), error: run.error ? String(run.error).slice(0, 1000) : null, folder: run.folder ?? null,
+          mode: run.mode, engine: run.engine ?? 'snc', effort: run.effort ?? null, browserKey: run.browserKey ?? null,
+          codex: run.engine === 'codex' ? {thread: run.codexThread ?? null, continued: run.codexContinued ?? null, rules: run.codexRules ?? null,
+            record: file ? {path: file.path, size: file.size, modified: time(file.modified), tail: await tailLines(file.path, 20)} : null} : null,
+          timing: run.timing ?? null, steps: (run.steps ?? []).length,
+          lastSteps: (run.steps ?? []).slice(-8).map(step => ({action: step.action, label: String(step.label ?? '').slice(0, 160), ok: step.ok ?? null})),
+          modelRequests: {total: (run.requests ?? []).length, byStatus, last: (run.requests ?? []).slice(-20).map(item => ({...item, at: time(item.at)}))}});
+      }
+      return {sessionId, made: time(Date.now()), codexHome: home, runs: report.length, problems, report};
     },
     // Every saved and running run in short, for 내 업무 기록 (the request, its answer and the 업무·직원·프로젝트 it was for).
     async records() {

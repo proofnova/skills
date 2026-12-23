@@ -491,3 +491,24 @@ test('rate limits in a Codex failure: a 429 stops at once, brief outages are wai
   assert.equal(rateLimited('file not found at line 13080'), null);
   assert.equal(rateLimited('invalid model'), null);
 });
+
+// 세션 진단: Codex's record file of a thread is found under sessions/YYYY/MM/DD, and its last lines are read.
+test('the session debug view finds a thread\'s Codex record and reads its last lines', async t => {
+  const {threadFiles, tailLines} = await import('../work-agent.mjs');
+  const folder = await mkdtemp(path.join(os.tmpdir(), 'snc-debug-'));
+  t.after(() => rm(folder, {recursive: true, force: true}));
+  const day = path.join(folder, '2026', '12', '23');
+  await mkdir(day, {recursive: true});
+  const file = path.join(day, 'rollout-2026-12-23T10-00-00-thread-abc.jsonl');
+  await writeFile(file, Array.from({length: 30}, (_, index) => JSON.stringify({n: index, text: 'x'.repeat(index === 29 ? 500 : 3)})).join('\n') + '\n');
+  await writeFile(path.join(day, 'rollout-other.jsonl'), '{}\n');
+  const found = await threadFiles(folder, new Set(['thread-abc', 'thread-gone']));
+  assert.equal(found.get('thread-abc')?.path, file);
+  assert.equal(found.has('thread-gone'), false);
+  const tail = await tailLines(file, 3);
+  assert.equal(tail.length, 3);
+  assert.match(tail[0], /"n":27/u);
+  assert.ok(tail[2].endsWith('…') && tail[2].length === 401);
+  assert.deepEqual(await tailLines(path.join(folder, 'none.jsonl'), 3), []);
+  assert.deepEqual([...(await threadFiles(path.join(folder, 'missing'), new Set(['a'])))], []);
+});

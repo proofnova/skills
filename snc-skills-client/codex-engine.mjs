@@ -419,7 +419,8 @@ export async function refusedInStream(response) {
   return {busy: false, response: new Response(body, {status: response.status, statusText: response.statusText, headers: response.headers})};
 }
 
-export async function startCodexGateway({forward, onRequest, onWait, mcp, waits = defaultWaits}) {
+// onResult({route, status, ms, error}) is told how each model request ended (the session's debug view lists them).
+export async function startCodexGateway({forward, onRequest, onResult, onWait, mcp, waits = defaultWaits}) {
   let clamped = false;
   const dropped = new Set();
   const token = randomBytes(24).toString('base64url');
@@ -457,6 +458,7 @@ export async function startCodexGateway({forward, onRequest, onWait, mcp, waits 
       } catch { return fail(400, 'invalid JSON'); }
     }
     onRequest?.({route, method: request.method, size});
+    const asked = Date.now();
     let upstream;
     const once = text => forward({route, method: request.method, body: text, signal: controller.signal,
       headers: {'content-type': 'application/json', accept: String(request.headers.accept ?? 'application/json')}});
@@ -507,8 +509,10 @@ export async function startCodexGateway({forward, onRequest, onWait, mcp, waits 
         upstream = await send(body);
       }
     } catch (error) {
+      onResult?.({route, status: 502, ms: Date.now() - asked, error: String(error?.cause?.code ?? error?.message ?? 'error').slice(0, 200)});
       return fail(502, 'AI API request failed: ' + (error?.cause?.code ?? error?.message ?? 'error'));
     }
+    onResult?.({route, status: upstream.status, ms: Date.now() - asked, ...(upstream.headers.get('x-snc-rate-limit') ? {limit: upstream.headers.get('x-snc-rate-limit')} : {})});
     const type = upstream.headers.get('content-type') ?? 'application/json';
     response.writeHead(upstream.status, {'content-type': type, 'cache-control': 'no-cache'});
     if (!upstream.body) return response.end();

@@ -66,6 +66,8 @@ function linkTree(from, to) {
 }
 
 const routeQuestions = [];
+// What the model got with each 다시 이어서 하기 request (the conversation so far: whether the history went along).
+const resumeInputs = [];
 // ── A stand-in model: "#N: <request>" (N = user messages it got), with markers for failures and tools ──
 function standIn() {
   const failed = new Set();
@@ -89,8 +91,10 @@ function standIn() {
       const all = JSON.stringify(json.input ?? []);
       const toolDone = (json.input ?? []).at(-1)?.type === 'function_call_output';
       const key = asked + '|' + toolDone;
+      if (asked.includes('멈춘 작업을') && !toolDone) resumeInputs.push(all);
       // 계속429: the server keeps refusing (the work stops on its limits; 다시 이어서 하기 goes on).
-      if (all.includes('계속429') && !asked.includes('멈춘 작업을 이어서 해 주세요')) {
+      // (the first 다시 이어서 하기 is refused too: a rebind after a rebind keeps the history)
+      if (all.includes('계속429') && (!asked.includes('멈춘 작업을 이어서 해 주세요') || resumeInputs.filter(input => input.includes('계속429')).length === 1)) {
         res.writeHead(429, {'content-type': 'application/json'});
         return res.end(JSON.stringify({error: {code: '1303', message: 'stand-in too many requests'}}));
       }
@@ -1265,8 +1269,9 @@ await scenario('Git이 없으면 폴더 선택 실패·재시작 때 사라짐 (
   expect(shown === path.basename(folders.big), `재시작 뒤 ${shown}`);
   return `재시작 뒤 ${shown}`;
 });
-await scenario('429면 재시도 없이 바로 다시 이어서 하기 (12-23)', '모델 서버 429 → 앱이 다시 보내지 않고 바로 멈춤 → "다시 이어서 하기" 팝업이 바로 뜸 → 이어갈 지점 고르기 → 같은 Codex 대화로 이어서 끝남', async () => {
+await scenario('429면 재시도 없이 바로 다시 이어서 하기 (12-23)', '모델 서버 429 → 앱이 다시 보내지 않고 바로 멈춤 → "다시 이어서 하기" 팝업이 바로 뜸 → 이어갈 지점 고르기 → 같은 Codex 대화로 이어서 끝남 (앞 대화·멈춘 요청이 함께 감)', async () => {
   await toConsole(c); await newSession(c); await chooseFolder(c, folders.big);
+  await say(c, '첫요청 앞대화 기억', {timeout: 120000});
   await say(c, '계속429 목록 정리해줘', {timeout: 120000});
   // No retries: the first 429 stops the work and the popup to go on opens by itself (the button stays for later).
   const asked = Date.now();
@@ -1276,15 +1281,32 @@ await scenario('429면 재시도 없이 바로 다시 이어서 하기 (12-23)',
   expect(/요청 제한\(429\)으로 작업이 멈췄습니다/u.test(stopped) && !/이어서 계속 \(\d\/3\)|모델 서버 대기/u.test(stopped) && await c.ev(`!!document.querySelector('#snc-console .console-resume')`),
     '재시도 없이 바로 멈추지 않음: ' + stopped.slice(-300));
   const choices = await c.ev(`[...document.querySelectorAll('.console-resume-dialog .console-resume-choice span')].map(item => item.textContent)`);
+  const before = resumeInputs.length;
+  // The first 다시 이어서 하기 meets a 429 again: the popup opens again, and the next one goes on.
+  await c.ev(`document.querySelector('.console-resume-dialog [data-resume-confirm]').click()`);
+  await c.until(`!document.querySelector('.console-resume-dialog[open]')`, '팝업 닫힘', 5000);
+  await c.until(`!!document.querySelector('.console-resume-dialog[open] input[name=resume-from][value=end]:checked')`, '두 번째 429 뒤 팝업', 90000);
+  // The popup keeps the rebinds so far: stopped twice, the steps from the first request on.
+  const history = await c.ev(`document.querySelector('.console-resume-dialog [data-resume-history]')?.textContent ?? ''`);
+  expect(/2번 멈췄습니다/u.test(history) && history.includes('계속429'), '팝업에 리바인드 이력이 없음: ' + history);
   await c.ev(`document.querySelector('.console-resume-dialog [data-resume-confirm]').click()`);
   await c.until(`/요청 제한으로 멈춘 작업을 이어서 해 주세요/.test(document.querySelector('#snc-console')?.innerText ?? '')`, '이어서 하기 요청', 30000);
-  // The resumed turn ends (its 작업 시간 line) without failing; the conversation is Codex's own (here new: the first
-  // request was refused before Codex had one).
   await c.until(`(() => { const text = document.querySelector('#snc-console')?.innerText ?? ''; return /작업 시간/.test(text.slice(text.lastIndexOf('멈춘 작업을 이어서 해 주세요'))); })()`, '이어서 끝남', 90000);
   const after = await consoleText(c);
   const resumed = after.slice(after.lastIndexOf('요청 제한으로 멈춘 작업을 이어서'));
-  expect(!/Codex 작업이 실패했습니다/u.test(resumed) && /Codex (?:대화 이어서|새 대화)/u.test(resumed), '이어서 하기가 끝나지 않음: ' + resumed.slice(0, 300));
-  return `429 → 재시도 없이 ${took}초 만에 팝업 → 지점 ${choices.length}개 중 "멈춘 곳부터" → 이어서 완료`;
+  expect(!/Codex 작업이 실패했습니다/u.test(resumed), '이어서 하기가 끝나지 않음: ' + resumed.slice(0, 300));
+  // The history goes on: the same Codex conversation, and the model gets the earlier request and the stopped one.
+  const sent = resumeInputs.slice(before).join('\n');
+  expect(/Codex 대화 이어서/u.test(resumed), '이어서 하기가 새 대화로 시작함(이력 끊김): ' + resumed.slice(0, 300));
+  expect(sent.includes('첫요청 앞대화 기억') && sent.includes('계속429 목록 정리해줘'), '이어서 하기에 앞 대화·멈춘 요청이 안 감: ' + sent.slice(0, 300));
+  // 세션 진단: the runs, their Codex conversation and the 429s, readable and saved as a file.
+  await c.ev(`document.querySelector('#snc-console .console-debug-session').click()`);
+  await c.until(`/모델 요청/.test(document.querySelector('.console-debug-dialog[open] .console-debug-text')?.textContent ?? '')`, '세션 진단', 20000);
+  const report = await c.ev(`document.querySelector('.console-debug-dialog .console-debug-text').textContent`);
+  await c.ev(`document.querySelector('.console-debug-dialog .console-resume-actions .button.primary').click()`);
+  expect(/429 \d+번/u.test(report) && /429×/u.test(report) && /Codex 대화: \S+ · 이어서/u.test(report) && /Codex 기록 파일: \//u.test(report) && /■ 4번 작업 · COMPLETED/u.test(report),
+    '세션 진단에 429·대화·기록 파일이 안 보임: ' + report.slice(0, 600));
+  return `429 → 재시도 없이 ${took}초 만에 팝업 → 다시 429 → 팝업에 "2번 멈춤" 이력 → 같은 Codex 대화로 이어서 완료 (앞 대화·멈춘 요청 함께) → 세션 진단에 작업 4개·429·기록 파일`;
 });
 
 if (args.has('--real')) {
