@@ -16,6 +16,7 @@ import {gentle} from './background.mjs';
 import {repairPatch} from './patch-text.mjs';
 import {codexCatalog, codexConfig, exploration, reasoningEfforts, windowsSandboxSettings, findCodex, mcpResponder, overrideCodex, quietCodexNotice, shownCommand, startCodexGateway} from './codex-engine.mjs';
 import {codexHome, codexPin, codexSetup, installedCodex, prepareCodex} from './codex-install.mjs';
+import {claudeEnvironment, claudeHome, claudePin, claudeSetup, installedClaude, overrideClaude, prepareClaude, startClaudeGateway} from './claude-engine.mjs';
 import {lessonsText, validScope} from './lessons.mjs';
 import {gitProgram} from './git-program.mjs';
 import {plainError} from './plain-error.mjs';
@@ -1216,6 +1217,210 @@ export function createWorkAgent({directory, codexData = null, codexAppDir = null
     return {binary, launch, gateway};
   }
 
+  // ── Claude Code ──
+  // How Claude Code runs here, like Codex: the app's pinned Claude Code, always on the app's AI API connection through
+  // the gateway (Messages ⇄ Responses), never a Claude login or key on this PC (its own config folder, the gateway's
+  // one-run token as its key). Every permission prompt goes to the app (manual mode, mcp__snc__approve — acceptEdits
+  // would let shell commands that write files run unasked): commands by the app's rules (read/build/test at once,
+  // others after the user's approval, dangerous ones refused), file edits only in the work folder; with 전체 허용
+  // nothing is asked.
+  async function claudeLaunch(model, {run, developer, mcp, effort, onWait, onResult}) {
+    const descriptor = model.workEngine ?? {};
+    const binary = await overrideClaude() ?? await installedClaude({dataDir: codexData}) ?? await prepareClaude({dataDir: codexData});
+    if (!binary) throw new Error(`앱의 Claude Code ${claudePin.version}를 설치하지 못했습니다${claudeSetup.error ? ': ' + claudeSetup.error : ''}. ` +
+      '인터넷이 막힌 PC는 SNC_MIRROR_NPM(사내 npm 미러)을 설정하거나, 운영자가 snc-skills-server/offline에 Claude Code 패키지를 넣어 주세요.');
+    if (descriptor.wire_api !== 'responses') throw new Error('Claude Code는 이 앱에서 Responses API로만 동작합니다. 설정 › AI API 연동에서 wire_api를 responses로 바꾸세요.');
+    if (typeof model.forward !== 'function') throw new Error('이 AI API 연결은 Claude Code를 지원하지 않습니다.');
+    const dataHome = path.join(directory, 'claude-home');
+    const home = codexAppDir ? await claudeHome({dataHome, appDir: codexAppDir}) : dataHome;
+    await mkdir(home, {recursive: true, mode: 0o700});
+    const gateway = await startClaudeGateway({forward: model.forward, mcp, model: descriptor.model,
+      effort: efforts.includes(effort) ? effort : descriptor.reasoningEffort || '', maxOutputTokens: descriptor.maxOutputTokens ?? 32768, onWait, onResult});
+    // The app's tools for this run only (its address and token), in a file only this user can read, removed after.
+    const mcpFile = path.join(home, `mcp-${randomUUID().slice(0, 8)}.json`);
+    await writeFile(mcpFile, JSON.stringify({mcpServers: {snc: {type: 'http', url: gateway.url + '/mcp', headers: {Authorization: 'Bearer ' + gateway.token}}}}), {mode: 0o600});
+    const full = run?.fullAccess === true;
+    const args = ['-p', '--output-format', 'stream-json', '--verbose', '--input-format', 'stream-json', '--model', descriptor.model || 'snc',
+      '--append-system-prompt', developer, '--mcp-config', mcpFile, '--strict-mcp-config', '--setting-sources', '',
+      '--settings', JSON.stringify({includeCoAuthoredBy: false, cleanupPeriodDays: 14, permissions: {deny: ['WebFetch', 'WebSearch']}}),
+      '--disallowedTools', 'WebFetch,WebSearch',
+      ...(full ? ['--permission-mode', 'bypassPermissions', '--allow-dangerously-skip-permissions'] : ['--permission-mode', 'manual', '--permission-prompt-tool', 'mcp__snc__approve'])];
+    const env = claudeEnvironment(commandEnvironment(), {home, url: gateway.url, token: gateway.token, model: descriptor.model || 'snc'});
+    // Windows: Claude Code's shell is Git Bash — the one beside the Git the app found (Git for Windows: cmd\git.exe, bin\bash.exe).
+    if (process.platform === 'win32' && !env.CLAUDE_CODE_GIT_BASH_PATH) {
+      const git = gitProgram();
+      const bash = [path.join(path.dirname(path.dirname(git)), 'bin', 'bash.exe'), path.join(path.dirname(git), 'bash.exe')].find(file => path.isAbsolute(file) && existsSync(file));
+      if (bash) env.CLAUDE_CODE_GIT_BASH_PATH = bash;
+    }
+    return {binary, launch: {args, env, home}, gateway: {...gateway, close: async () => { await rm(mcpFile, {force: true}).catch(() => {}); await gateway.close(); }}};
+  }
+
+  // The app's tools for Claude Code: Codex's, and approve (its permission prompts, answered by the app).
+  function claudeTools(run, root, state) {
+    const {tools, call} = codexTools(run, root, state);
+    const approve = {name: 'approve', description: 'Permission prompts of the SNC app (used by Claude Code itself, not to be called).',
+      inputSchema: {type: 'object', properties: {tool_name: {type: 'string'}, input: {type: 'object'}, tool_use_id: {type: 'string'}}, required: ['tool_name']}};
+    return {tools: [...tools, approve], call: async (name, args) => name === 'approve' ? JSON.stringify(await claudeApprove(run, root, args ?? {})) : call(name, args)};
+  }
+  async function claudeApprove(run, root, {tool_name: name, input = {}}) {
+    const allow = {behavior: 'allow', updatedInput: input ?? {}};
+    const deny = message => ({behavior: 'deny', message});
+    if (name === 'Bash' || name === 'PowerShell') {
+      const command = String(input?.command ?? '');
+      const opener = systemBrowserCommand(command);
+      if (opener) return deny('앱 밖의 브라우저는 열지 않습니다. 브라우저 확인은 mcp__snc__browser_open·browser_read·browser_act, 테스트는 mcp__snc__e2e_test로 하세요.');
+      const policy = commandPolicy(command, run.fullAccess || trusted.has(run.sessionId));
+      if (policy.allowed) return allow;
+      if (!policy.approval) return deny(policy.reason);
+      const decision = await waitApproval(run, {kind: 'run', command});
+      run.phase = 'ACTING';
+      if (decision === 'always') trusted.add(run.sessionId);
+      return decision === 'deny' ? deny('사용자가 이 명령의 실행을 허용하지 않았습니다. 다른 방법을 쓰거나 필요한 이유를 알리세요.') : allow;
+    }
+    if (['WebFetch', 'WebSearch'].includes(name)) return deny('이 앱에서는 웹 가져오기·검색을 쓰지 않습니다.');
+    // Files only in the work folder.
+    const file = input?.file_path ?? input?.notebook_path ?? input?.path;
+    if (typeof file === 'string' && file && relativeTo(root, file) === null && path.resolve(root, file) !== path.resolve(root))
+      return deny('작업 폴더 밖의 파일은 다루지 않습니다: ' + file);
+    return allow;
+  }
+
+  // One Claude Code turn (a new conversation, or the next turn of the same one, --resume): its stream-json events
+  // become steps as they come.
+  function claudeTurn(run, {binary, launch, root, prompt, thread, state, timeout, images = []}) {
+    state.items = new Map();
+    return new Promise(resolve => {
+      void (async () => {
+        const content = [{type: 'text', text: prompt}];
+        for (const file of images) {
+          const data = await readFile(file).catch(() => null);
+          const type = /\.png$/iu.test(file) ? 'image/png' : /\.gif$/iu.test(file) ? 'image/gif' : /\.webp$/iu.test(file) ? 'image/webp' : 'image/jpeg';
+          if (data) content.push({type: 'image', source: {type: 'base64', media_type: type, data: data.toString('base64')}});
+        }
+        const args = [...launch.args, ...(thread ? ['--resume', thread] : [])];
+        let child;
+        try {
+          child = spawn(binary, args, {cwd: root, windowsHide: true, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'], env: launch.env});
+        } catch (error) { resolve({error: error.message}); return; }
+        gentle(child);
+        run.child = child;
+        mark(run, 'spawn');
+        const stop = () => killTree(child);
+        run.controller.signal.addEventListener('abort', stop, {once: true});
+        let timedOut = false;
+        const timer = timeout ? setTimeout(() => { timedOut = true; stop(); }, timeout) : null;
+        let buffer = '', stderr = '', failure = null, queue = Promise.resolve();
+        const line = text => {
+          if (!text.trim()) return;
+          let event;
+          try { event = JSON.parse(text); } catch { return; }
+          queue = queue.then(() => claudeEvent(run, event, state)).catch(() => {});
+        };
+        child.stdout.setEncoding('utf8');
+        child.stdout.on('data', chunk => {
+          buffer += chunk;
+          for (let index; (index = buffer.indexOf('\n')) >= 0;) { line(buffer.slice(0, index)); buffer = buffer.slice(index + 1); }
+        });
+        child.stderr.setEncoding('utf8');
+        child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-6000); });
+        child.on('error', error => { failure = error.message; });
+        child.on('close', async code => {
+          clearTimeout(timer);
+          run.controller.signal.removeEventListener('abort', stop);
+          run.child = null;
+          line(buffer);
+          await queue;
+          if (state.pending && !state.final && !state.error) { state.final = state.pending; state.pending = ''; }
+          const tail = stderr.split('\n').filter(item => item.trim() && !/unrecognized_model|^\[claude-code:/u.test(item)).slice(-3).join(' ');
+          resolve({timedOut, error: failure ?? state.error ?? (code && !state.final ? `종료 코드 ${code}${tail ? ': ' + tail.slice(0, 400) : ''}` : null)});
+        });
+        child.stdin.on('error', () => {});
+        child.stdin.end(JSON.stringify({type: 'user', message: {role: 'user', content}}) + '\n');
+      })();
+    });
+  }
+
+  // Claude Code's events: what it says and thinks, its tool calls (commands, reads, searches, file edits, its plan)
+  // and their results, and the turn's end.
+  async function claudeEvent(run, event, state) {
+    if (event.type === 'system' && event.subtype === 'init') { mark(run, 'thread'); state.thread = event.session_id; run.phase = 'THINKING'; state.error = null; return; }
+    if (event.type === 'result') {
+      state.usage.input += Number(event.usage?.input_tokens) || 0;
+      state.usage.output += Number(event.usage?.output_tokens) || 0;
+      if (event.session_id) state.thread = event.session_id;
+      if (event.is_error || event.subtype !== 'success') { state.error = String(event.result || (event.errors ?? []).join(' ') || event.subtype || 'Claude Code 오류'); return; }
+      state.final = String(event.result ?? '').trim() || state.pending;
+      state.pending = '';
+      return;
+    }
+    const blocks = Array.isArray(event.message?.content) ? event.message.content : [];
+    if (event.type === 'assistant') {
+      mark(run, 'first');
+      for (const block of blocks) {
+        if (block.type === 'thinking' && String(block.thinking ?? '').trim()) {
+          run.phase = 'THINKING';
+          if (state.pending) run.steps.push({step: ++state.n, action: 'say', label: '', thought: said(state), ok: true, started: Date.now()});
+          run.steps.push({step: ++state.n, action: 'reasoning', label: '', output: String(block.thinking).trim(), ok: true, started: Date.now()});
+        } else if (block.type === 'text' && String(block.text ?? '').trim()) {
+          if (state.pending) run.steps.push({step: ++state.n, action: 'say', label: '', thought: said(state), ok: true, started: Date.now()});
+          state.pending = String(block.text).trim();
+        } else if (block.type === 'tool_use') claudeToolUse(run, block, state);
+      }
+      return;
+    }
+    if (event.type === 'user') {
+      for (const block of blocks) {
+        if (block.type !== 'tool_result') continue;
+        const known = state.items.get(block.tool_use_id);
+        if (!known) continue;
+        state.items.delete(block.tool_use_id);
+        const text = typeof block.content === 'string' ? block.content : Array.isArray(block.content) ? block.content.filter(part => part?.type === 'text').map(part => part.text).join('\n') : '';
+        if (known.file) {
+          const name = relativeTo(state.root, known.file);
+          if (name) await noteChange(run, state, name, {thought: known.thought, failed: block.is_error === true});
+          void persist(run);
+          continue;
+        }
+        const entry = known.entry;
+        if (!entry) continue;
+        const seconds = Math.round((Date.now() - entry.started) / 100) / 10;
+        entry.seconds = seconds;
+        entry.ok = block.is_error !== true;
+        entry.output = entry.action === 'run' ? `${entry.ok ? '완료' : '오류'} · ${seconds}초\n${text || '(출력 없음)'}` : text || '(출력 없음)';
+        run.live = '';
+        run.phase = 'THINKING';
+        if (entry.action === 'run') await syncChanges(run, state);
+        void persist(run);
+      }
+    }
+  }
+  function claudeToolUse(run, block, state) {
+    const input = block.input ?? {};
+    const name = String(block.name ?? '');
+    // The app's own tools show themselves (codexTools); approve is the app answering a permission prompt.
+    if (name.startsWith('mcp__snc__')) return;
+    const add = entry => { run.steps.push(entry); state.items.set(block.id, {entry}); run.phase = 'ACTING'; run.live = ''; };
+    const base = () => ({step: ++state.n, thought: said(state), started: Date.now()});
+    const where = file => relativeTo(state.root, file) ?? String(file ?? '');
+    if (name === 'Bash' || name === 'PowerShell') {
+      const shown = String(input.command ?? '');
+      const look = exploration(shown);
+      return add({...base(), action: look?.action ?? 'run', label: look ? `${labels[look.action]} · ${look.target.slice(0, 160)}` : '명령 실행 · ' + shown.split('\n')[0].slice(0, 160),
+        ...(look ? {} : {command: shown.slice(0, 20000)})});
+    }
+    if (name === 'Read') return add({...base(), action: 'read', label: `${labels.read} · ${where(input.file_path).slice(0, 160)}`});
+    if (name === 'Grep') return add({...base(), action: 'search', label: `${labels.search} · ${String(input.pattern ?? '').slice(0, 120)}${input.path ? ' · ' + where(input.path) : ''}`});
+    if (name === 'Glob' || name === 'LS') return add({...base(), action: 'list', label: `${labels.list} · ${String(input.pattern ?? input.path ?? '.').slice(0, 160)}`});
+    if (['Edit', 'Write', 'MultiEdit', 'NotebookEdit'].includes(name)) { state.items.set(block.id, {file: input.file_path ?? input.notebook_path, thought: said(state)}); run.phase = 'ACTING'; return; }
+    if (name === 'TodoWrite') {
+      run.todo = (Array.isArray(input.todos) ? input.todos : []).map(todo => ({title: String(todo.content ?? todo.subject ?? '').slice(0, 200), done: todo.status === 'completed'}));
+      run.steps.push({...base(), action: 'plan', label: '계획 업데이트', ok: true, output: run.todo.map((todo, index) => `${todo.done ? '[x]' : '[ ]'} ${index}. ${todo.title}`).join('\n')});
+      return;
+    }
+    if (name === 'ToolSearch') return;
+    add({...base(), action: 'note', label: name === 'Task' || name === 'Agent' ? '하위 에이전트 · ' + String(input.description ?? '').slice(0, 120) : `도구 · ${name}`, output: ''});
+  }
+
   // One Codex task outside a run's thread (an agent of a swarm): its own `codex exec` in an empty folder, read-only,
   // with only the tools given. Resolves with its last message.
   async function codexAgent(model, {developer, tools, prompt, signal, onPhase = () => {}, timeout = null, effort}) {
@@ -1303,10 +1508,18 @@ export function createWorkAgent({directory, codexData = null, codexAppDir = null
       (run.requests ??= []).push({at: Date.now(), status, ms, ...(limit ? {limit} : {}), ...(error ? {error} : {})});
       if (run.requests.length > 200) run.requests.splice(0, run.requests.length - 200);
     };
-    const {binary, launch, gateway} = await codexLaunch(model, {effort: run.effort, onWait, onResult, developer: codexRules(run, work, learned), mcp: mcpResponder(codexTools(run, root, state)),
-      sandbox: run.fullAccess ? 'danger-full-access' : 'workspace-write'});
+    // The work engine chosen in 설정 › AI API 연동: Codex, or Claude Code (both on the app's AI API through a gateway).
+    const claude = model.workEngine?.engine === 'claude';
+    run.engine = claude ? 'claude' : 'codex';
+    const engineName = claude ? 'Claude' : 'Codex';
+    if (claude && !await overrideClaude() && !await installedClaude({dataDir: codexData}))
+      run.steps.push({step: ++state.n, action: 'note', label: `앱의 Claude Code ${claudePin.version} 설치 중 (처음 한 번)`, ok: true, started: Date.now(),
+        output: '고정 버전의 Claude Code를 npm 저장소(SNC_MIRROR_NPM이 있으면 사내 미러)에서 받아 SHA-512로 확인한 뒤 앱 폴더에 설치합니다.'});
+    const {binary, launch, gateway} = claude
+      ? await claudeLaunch(model, {run, effort: run.effort, onWait, onResult, developer: codexRules(run, work, learned), mcp: mcpResponder(claudeTools(run, root, state))})
+      : await codexLaunch(model, {effort: run.effort, onWait, onResult, developer: codexRules(run, work, learned), mcp: mcpResponder(codexTools(run, root, state)),
+        sandbox: run.fullAccess ? 'danger-full-access' : 'workspace-write'});
     mark(run,'launch');
-    run.engine = 'codex';
     run.codexMode = 'api';
     // The conversation is Codex's own, as in the Codex app: the user's words go to Codex unchanged, each session
     // continues one Codex thread, and what Codex says, thinks, runs and changes is shown as it comes.
@@ -1345,12 +1558,13 @@ export function createWorkAgent({directory, codexData = null, codexAppDir = null
         const timeout = limit ? turnTimeout({total: limit * 60000, used: Date.now() - run.started, budget: run.budget, wrapped}) : null;
         // Whether this turn goes on with the session's Codex conversation (shown under the answer).
         if (round === 0) run.codexContinued = Boolean(thread);
-        let turn = await codexTurn(run, {binary, launch, root, prompt, thread, state, timeout, images: round === 0 ? images : []});
+        const engineTurn = claude ? claudeTurn : codexTurn;
+        let turn = await engineTurn(run, {binary, launch, root, prompt, thread, state, timeout, images: round === 0 ? images : []});
         // A thread Codex no longer has (older than two weeks, another PC): the conversation starts anew.
         if (turn.error && thread && !state.thread && !state.final && round === 0) {
           run.codexContinued = false;
           thread = null;
-          turn = await codexTurn(run, {binary, launch, root, prompt, thread, state, timeout, images});
+          turn = await engineTurn(run, {binary, launch, root, prompt, thread, state, timeout, images});
         }
         thread = state.thread ?? thread;
         run.codexThread = thread;
@@ -1392,7 +1606,7 @@ export function createWorkAgent({directory, codexData = null, codexAppDir = null
           }
           if (limit === 'usage') throw new Error('모델 사용 한도를 다 썼습니다(요금제의 사용 시간대 한도 또는 잔액). 한도가 풀린 뒤 다시 요청하세요: ' + plainError(turn.error).slice(0, 300));
         }
-        if (turn.error && !state.final) throw new Error('Codex 작업이 실패했습니다: ' + plainError(turn.error));
+        if (turn.error && !state.final) throw new Error(`${engineName} 작업이 실패했습니다: ` + plainError(turn.error));
         // Messages the user sent while Codex worked are its next turn.
         if (run.notes.length && thread) {
           const said = run.notes.splice(0).join('\n');
@@ -1483,6 +1697,7 @@ export function createWorkAgent({directory, codexData = null, codexAppDir = null
   // The app's own rules for Codex (its tools, connections, PDFs, the work browser); they go in every new thread's
   // developer instructions, and once into a thread started before they last changed (see codexLoop).
   function appRules(run) {
+    if (run.engine === 'claude') return [claudeRule(run), ...appRules({...run, engine: 'codex'}).slice(1)];
     return [(run.fullAccess
       ? 'You are running inside the SNC Workspace app with full access (the user turned off your sandbox and the app\'s approvals): run commands, installs, network and Git yourself. Never change the system or do what cannot be undone (sudo, formatting disks, deleting outside the work folder, force push). The SNC tools (MCP server snc) also give you: run_command (dev servers in the background)'
       : 'You are running inside the SNC Workspace app. Your sandbox has no network and cannot write .git. The SNC tools (MCP server snc) do what it cannot: run_command (network, package installs, Git writes, dev servers in the background, with the user\'s approval where needed)') + ', serve_folder, e2e_test (Playwright in the SNC work browser, import from \'snc-e2e\'), the SNC work browser itself (browser_open, browser_read, browser_act) and browser_swarm (several Codex agents at once, each with its own tab and cursor, for independent parts), save_pdf (a PDF report in the SNC PDF template the user chose; use it whenever a PDF or report document is asked for), the team\'s knowledge bank (search_knowledge, read_knowledge: skills, 업무, 직원, 프로젝트, wiki, past work records) and the user\'s API/MCP connections (list_connections, call_connection).',
@@ -1491,8 +1706,18 @@ export function createWorkAgent({directory, codexData = null, codexAppDir = null
       'PDFs and report documents: always make them with save_pdf, which lays them out in the PDF template the user chose in SNC (설정 › PDF 양식). Gather the content first (read files, run commands, call connections), then pass it as title, summary, facts and sections; give path when the user names a file. Never make a PDF yourself (no PDF skill or plugin of yours, reportlab, cairo, LaTeX, a browser\'s print, or a converter); if save_pdf fails, say why instead.',
       'Browser work and browser tests run only in the SNC work browser, which the app shows: use browser_open/browser_read/browser_act, browser_swarm, e2e_test, or run_command for a project\'s own Playwright (its launch connects to the work browser by itself). Never open the system browser (start, xdg-open, open, explorer, Start-Process, python -m webbrowser), never start a browser of your own (chrome/msedge --headless, a headed run, Selenium, Puppeteer launch) and do not run browser tests inside your sandbox.'];
   }
+  // Claude Code's first rule: no sandbox of its own — its Bash commands that need network, installs or Git writes wait
+  // for the user's approval in the app (mcp__snc__approve), and the app's tools are mcp__snc__*.
+  function claudeRule(run) {
+    return (run.fullAccess
+      ? 'You are Claude Code running inside the SNC Workspace app with full access (the user turned off the app\'s approvals): run commands, installs, network and Git yourself. Never change the system or do what cannot be undone (sudo, formatting disks, deleting outside the work folder, force push).'
+      : 'You are Claude Code running inside the SNC Workspace app, on the app\'s own model. Work in the work folder. Your Bash commands that only read, build or test run at once; ones that need network, installs or Git writes wait for the user\'s approval in the app, and dangerous ones are refused. Web fetch and web search are not available.') +
+      ' The SNC tools (MCP server snc, named mcp__snc__…; find them with ToolSearch when they are deferred) also give you: run_command (dev servers in the background), serve_folder, e2e_test (Playwright in the SNC work browser, import from \'snc-e2e\'), the SNC work browser itself (browser_open, browser_read, browser_act) and browser_swarm (several agents at once, each with its own tab and cursor, for independent parts), save_pdf (a PDF report in the SNC PDF template the user chose; use it whenever a PDF or report document is asked for), the team\'s knowledge bank (search_knowledge, read_knowledge: skills, 업무, 직원, 프로젝트, wiki, past work records) and the user\'s API/MCP connections (list_connections, call_connection). Answer the user in Korean.';
+  }
   function codexRules(run, work, learned = []) {
-    const notes = (work?.guides ?? []).filter(guide => guide.name !== 'AGENTS.md').map(guide => guide.text);
+    // The project's own agent file is read by the engine itself (Codex: AGENTS.md, Claude Code: CLAUDE.md).
+    const own = run.engine === 'claude' ? 'CLAUDE.md' : 'AGENTS.md';
+    const notes = (work?.guides ?? []).filter(guide => guide.name !== own).map(guide => guide.text);
     return [...appRules(run),
       learned.length ? 'Lessons from earlier work here (SNC 학습: saved by you or the user in earlier runs for this 업무·직원·프로젝트, this work folder or everywhere). Reuse them instead of finding the same thing out again; when one no longer matches the files, follow the files and save the corrected lesson:\n' + lessonsText(learned) : '',
       run.context ? `Work target of this request (SNC 업무·직원·프로젝트${run.route?.name ? `: ${run.route.name}, identified from the request` : ', chosen by the user for the session'}). Apply it as far as the request covers it, and name it when asked:\n` + clip(run.context, 4000) : '',
@@ -1973,17 +2198,20 @@ export function createWorkAgent({directory, codexData = null, codexAppDir = null
       const dataHome = path.join(directory, 'codex-home');
       const home = codexAppDir ? await codexHome({dataHome, appDir: codexAppDir}).catch(() => dataHome) : dataHome;
       const threads = new Set(list.map(run => run.codexThread).filter(Boolean));
-      const files = await threadFiles(path.join(home, 'sessions'), threads);
+      // Codex keeps its conversations under sessions/, Claude Code under projects/<folder>/.
+      const claudeData = path.join(directory, 'claude-home');
+      const claudeFolder = codexAppDir ? await claudeHome({dataHome: claudeData, appDir: codexAppDir}).catch(() => claudeData) : claudeData;
+      const files = new Map([...await threadFiles(path.join(home, 'sessions'), threads), ...await threadFiles(path.join(claudeFolder, 'projects'), threads)]);
       const problems = [];
       const time = at => at ? new Date(at).toLocaleString('ko-KR', {hour12: false}) : '';
       const report = [];
       for (const [index, run] of list.entries()) {
         const label = `${index + 1}번 작업 (${time(run.started)})`;
-        const earlier = list.slice(0, index).filter(item => item.codexThread && (item.codexMode ?? 'api') === (run.codexMode ?? 'api'));
+        const earlier = list.slice(0, index).filter(item => item.codexThread && (item.codexMode ?? 'api') === (run.codexMode ?? 'api') && (item.engine ?? 'codex') === (run.engine ?? 'codex'));
         const sameFolder = earlier.filter(item => item.folder === run.folder).at(-1);
-        if (run.engine === 'codex' && run.codexContinued === false && sameFolder)
+        if (['codex', 'claude'].includes(run.engine) && run.codexContinued === false && sameFolder && !run.fresh)
           problems.push(`${label}: 이력 끊김 — 앞 작업의 Codex 대화(${sameFolder.codexThread})를 잇지 못하고 새 대화로 시작했습니다.`);
-        else if (run.engine === 'codex' && run.codexContinued === false && earlier.length && !sameFolder)
+        else if (['codex', 'claude'].includes(run.engine) && run.codexContinued === false && earlier.length && !sameFolder)
           problems.push(`${label}: 작업 폴더가 앞 작업과 달라 Codex 대화를 새로 시작했습니다 (${earlier.at(-1).folder ?? '-'} → ${run.folder ?? '-'}).`);
         if (run.codexThread && !files.has(run.codexThread))
           problems.push(`${label}: Codex 대화 기록 파일이 없습니다 (${run.codexThread}). 2주가 지나 정리됐거나 다른 PC·다른 앱 폴더의 대화입니다. 다음 요청은 새 대화로 시작합니다.`);
@@ -1997,7 +2225,7 @@ export function createWorkAgent({directory, codexData = null, codexAppDir = null
         report.push({no: index + 1, id: run.id, started: time(run.started), finished: time(run.finished), status: run.status, result: run.result ?? null,
           request: String(run.goal ?? '').slice(0, 300), error: run.error ? String(run.error).slice(0, 1000) : null, folder: run.folder ?? null,
           mode: run.mode, engine: run.engine ?? 'snc', effort: run.effort ?? null, browserKey: run.browserKey ?? null,
-          codex: run.engine === 'codex' ? {thread: run.codexThread ?? null, continued: run.codexContinued ?? null, rules: run.codexRules ?? null,
+          codex: ['codex', 'claude'].includes(run.engine) ? {engine: run.engine, fresh: run.fresh === true, thread: run.codexThread ?? null, continued: run.codexContinued ?? null, rules: run.codexRules ?? null,
             record: file ? {path: file.path, size: file.size, modified: time(file.modified), tail: await tailLines(file.path, 20)} : null} : null,
           timing: run.timing ?? null, steps: (run.steps ?? []).length,
           lastSteps: (run.steps ?? []).slice(-8).map(step => ({action: step.action, label: String(step.label ?? '').slice(0, 160), ok: step.ok ?? null})),

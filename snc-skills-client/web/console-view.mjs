@@ -1962,7 +1962,8 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     result.append(responseBody((ended ? "" : workVerdict(run) + "\n\n") + ((run.status === "FAILED" ? run.error : run.summary) || "")));
     const took = Math.round(((run.finished ?? Date.now()) - run.started) / 1000);
     // Each session is one Codex conversation: say whether this turn continued it or Codex started a new one.
-    const thread = run.codexThread && typeof run.codexContinued === "boolean" ? (run.codexContinued ? " · Codex 대화 이어서" : " · Codex 새 대화") : "";
+    const engineName = run.engine === "claude" ? "Claude" : "Codex";
+    const thread = run.codexThread && typeof run.codexContinued === "boolean" ? (run.codexContinued ? ` · ${engineName} 대화 이어서` : ` · ${engineName} 새 대화`) : "";
     result.append(make("p", "작업 시간 " + (took >= 60 ? Math.floor(took / 60) + "분 " + took % 60 + "초" : took + "초") + thread, "console-feed-sep"));
     // Stopped by the model server's limits: one press goes on (a popup picks from where).
     if (["FAILED", "STOPPED"].includes(run.status) && limitStopped(run.error) && !liveTurn() && !runningWork()) {
@@ -2745,7 +2746,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       if (run.folder) out.push("  폴더: " + run.folder);
       if (run.error) out.push("  오류: " + run.error.replace(/\s+/g, " "));
       if (run.codex) {
-        out.push(`  Codex 대화: ${run.codex.thread ?? "(없음)"} · ${run.codex.continued === true ? "이어서" : run.codex.continued === false ? "새 대화" : "-"}`);
+        out.push(`  ${run.codex.engine === "claude" ? "Claude" : "Codex"} 대화: ${run.codex.thread ?? "(없음)"} · ${run.codex.continued === true ? "이어서" : run.codex.continued === false ? (run.codex.fresh ? "새 대화(과거 단계에서 다시)" : "새 대화") : "-"}`);
         out.push("  Codex 기록 파일: " + (run.codex.record ? `${run.codex.record.path} (${run.codex.record.size} bytes, ${run.codex.record.modified})` : "없음"));
       }
       const statuses = Object.entries(run.modelRequests.byStatus).map(([code, count]) => `${code}×${count}`).join(", ");

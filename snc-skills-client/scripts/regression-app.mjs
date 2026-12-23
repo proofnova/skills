@@ -18,7 +18,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createFakeKnowledgeBlog} from './fake-knowledge-blog.mjs';
-import {defaultLayout, postBody} from '../knowledge-blog.mjs';
+import {commonDocuments, createBlogStore, defaultLayout, postBody} from '../knowledge-blog.mjs';
 import {taskMarker} from '../task-board.mjs';
 
 const client = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -50,6 +50,9 @@ function copyApp() {
   const key = `${process.platform}-${process.arch}`;
   const codex = path.join(client, 'codex', key);
   if (existsSync(codex)) linkTree(codex, path.join(app, 'codex', key));
+  // The app's Claude Code too, when it is installed here (it is never kept in the repository).
+  const claude = path.join(client, 'claude', key);
+  if (existsSync(claude)) linkTree(claude, path.join(app, 'claude', key));
   // The clone's offline bundle beside it, so the app can install its Codex again with no network.
   const offline = path.join(workspace, 'snc-skills-server', 'offline');
   if (existsSync(offline)) { mkdirSync(path.join(root, 'app', 'snc-skills-server'), {recursive: true}); linkTree(offline, path.join(root, 'app', 'snc-skills-server', 'offline')); }
@@ -85,8 +88,9 @@ function standIn() {
         return res.end(JSON.stringify({choices: [{message: {content: JSON.stringify(choice)}}], usage: {total_tokens: 3}}));
       }
       const json = JSON.parse(body || '{}'), n = ++count;
-      const text = item => (item.content ?? []).map(part => part.text ?? '').join(' ');
-      const users = (json.input ?? []).filter(item => item.role === 'user').map(text).filter(t => !/^<environment_context>|^# AGENTS|<user_instructions>/u.test(t.trim()));
+      // (Claude Code's reminders and its environment message are not the user's words.)
+      const text = item => (item.content ?? []).filter(part => !/^<system-reminder>/u.test(part.text ?? '')).map(part => part.text ?? '').join(' ');
+      const users = (json.input ?? []).filter(item => item.role === 'user').map(text).filter(t => t.trim() && !/^<environment_context>|^# AGENTS|<user_instructions>|^# Environment/u.test(t.trim()));
       const asked = (users.at(-1) ?? '').replace(/^[\s\S]*\[요청\]\n/u, '');
       const all = JSON.stringify(json.input ?? []);
       const toolDone = (json.input ?? []).at(-1)?.type === 'function_call_output';
@@ -120,6 +124,12 @@ function standIn() {
       const learn = request.includes('학습해'), file = request.includes('파일');
       const knows = all.includes('테스트는 npm test로 돌린다');
       const item = !toolDone && learn ? {type: 'function_call', id: 'f' + n, call_id: 'c' + n, name: 'mcp__snc__save_lesson', arguments: JSON.stringify({text: '테스트는 npm test로 돌린다.'})}
+        // Claude Code's own shell, for a command that needs the user's approval in the app.
+        : !toolDone && request.includes('승인명령') && (json.tools ?? []).some(tool => tool.name === 'Bash') ? {type: 'function_call', id: 'f' + n, call_id: 'c' + n, name: 'Bash',
+          arguments: JSON.stringify({command: 'echo ok > approved.txt', description: 'write a file'})}
+        // Claude Code writes files with its Write tool (a full path in its work folder).
+        : !toolDone && file && (json.tools ?? []).some(tool => tool.name === 'Write') ? {type: 'function_call', id: 'f' + n, call_id: 'c' + n, name: 'Write',
+          arguments: JSON.stringify({file_path: (/Primary working directory: (.+?)\\n/u.exec(all)?.[1] ?? '.') + `/note-${n}.txt`, content: `${n}\n`})}
         : !toolDone && file ? {type: 'function_call', id: 'f' + n, call_id: 'c' + n, name: 'apply_patch', arguments: JSON.stringify({input: `*** Begin Patch\n*** Add File: note-${n}.txt\n+${n}\n*** End Patch\n`})}
         : {type: 'message', id: 'm' + n, role: 'assistant', content: [{type: 'output_text', text: `#${users.length}: ${request.slice(0, 60)}${knows ? ' [학습 받음]' : ''}${tagged ? ` [태그 ${tagged}]` : ''}`}]};
       send({type: 'response.output_item.done', output_index: 0, item});
@@ -181,7 +191,7 @@ const capture = (c, params) => Promise.race([c.send('Page.captureScreenshot', pa
 // ── Helpers on the command prompt ──
 const consoleText = c => c.ev(`document.querySelector('#snc-console')?.innerText ?? ''`);
 const folderShown = c => c.ev(`document.querySelector('.console-folder-name')?.textContent ?? ''`);
-const marks = async c => (await consoleText(c)).match(/Codex (?:새 대화|대화 이어서)/g) ?? [];
+const marks = async c => (await consoleText(c)).match(/(?:Codex|Claude) (?:새 대화|대화 이어서)/g) ?? [];
 async function toConsole(c) { await c.ev(`location.hash = '#console'`); await c.until(`!!document.querySelector('[aria-label="새 세션"]')`, '명령 프롬프트'); await sleep(800); }
 async function newSession(c) { await c.ev(`document.querySelector('[aria-label="새 세션"]').click()`); await sleep(500); }
 async function chooseFolder(c, folder) {
@@ -201,7 +211,7 @@ async function say(c, text, {timeout = 90000} = {}) {
       await c.until(`!!document.querySelector('#snc-console .console-send:not([hidden])')`, '보내기 가능', Math.max(30000, timeout)).catch(() => {});
       const after = (await consoleText(c));
       const m = new RegExp('#(\\d+): ' + text.slice(0, 40).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).exec(after);
-      return {n: m ? Number(m[1]) : null, mark: now.at(-1), text: after, failed: /Codex 작업이 실패했습니다/u.test(after.slice(after.lastIndexOf(text)))};
+      return {n: m ? Number(m[1]) : null, mark: now.at(-1), text: after, failed: /(?:Codex|Claude) 작업이 실패했습니다/u.test(after.slice(after.lastIndexOf(text)))};
     }
     await sleep(150);
   }
@@ -724,7 +734,8 @@ async function shownBlog(blog, name) {
   throw new Error(name + ' 화면이 브라우저 작업 화면에 없음');
 }
 await scenario('지식 블로그로 지식 지도 관리 (12-22)', '지식 블로그: 주소 없으면 잠금 → 설정 › 블로그 연결에 주소·회사 계정 ID·패스워드 → 틀린 패스워드는 로그인 실패, 맞으면 앱이 SSO 화면에서 스스로 로그인 → 화면을 열면 비교, 블로그 새 글 받기, 없는 글은 Codex에 올리기 요청 → 올린 뒤 비교하면 같음', async () => {
-  const fake = createFakeKnowledgeBlog({accounts: {E7777: 'pw-7777'}});
+  // (The blog shows posts as its editor's HTML: other spaces and line breaks, no markdown signs — still the same posts.)
+  const fake = createFakeKnowledgeBlog({accounts: {E7777: 'pw-7777'}, rich: true});
   await fake.ready;
   await watchSent();
   try {
@@ -1339,6 +1350,88 @@ await scenario('429 뒤 과거 단계로 되돌아가 다시 (12-23)', '파일�
   expect(/되돌린 파일 1개/u.test(redo) && !/Codex 작업이 실패했습니다/u.test(redo), '되돌리기·다시 하기 결과가 다름: ' + redo.slice(0, 300));
   for (const name of readdirSync(folders.big)) if (/^note-\d+\.txt$/u.test(name) && !before.has(name)) rmSync(path.join(folders.big, name), {force: true});
   return `${made[0]} 만든 뒤 429 → 그 단계 골라 되돌림(파일 지움) → 새 대화(그 단계 전 이력만) → 그 단계부터 다시 → ${now.join(', ') || '새 파일 없음'}`;
+});
+
+await scenario('Claude Code로도 작업 (12-23)', '설정 › AI API 연동에서 작업 엔진을 Claude Code로 → 명령 프롬프트 요청을 Claude Code가 앱의 AI API로 답(Claude 새 대화) → 파일 만들기 → 다음 요청은 같은 Claude 대화 → 429면 재시도 없이 바로 팝업', async () => {
+  if (!existsSync(path.join(client, 'claude', `${process.platform}-${process.arch}`))) return '건너뜀: 이 PC에 앱의 Claude Code가 설치되어 있지 않음';
+  const saved = (await c.api('/api/local-model/profile')).body;
+  const save = engine => c.api('/api/local-model/save', {...saved, baseUrl: modelUrl, model: 'stand-in', wire_api: 'responses', apiKey: '', clearKey: false, engine});
+  expect((await save('claude')).status === 200, '작업 엔진 저장 실패');
+  try {
+    expect((await c.api('/api/local-model/profile')).body.engine === 'claude', '설정에 Claude Code가 저장되지 않음');
+    // 설정 › AI API 연동 shows it: the 작업 엔진 select on Claude Code.
+    await c.ev(`location.hash = '#settings'`);
+    await c.until(`[...document.querySelectorAll('.model-provider-settings legend')].some(item => item.textContent === '작업 엔진') && [...document.querySelectorAll('.model-provider-settings select')].some(item => item.value === 'claude' && [...item.options].map(option => option.textContent).join() === 'Codex,Claude Code')`, '설정의 작업 엔진 선택', 20000);
+    await toConsole(c); await newSession(c); await chooseFolder(c, folders.big);
+    const hello = await say(c, '클로드 안녕', {timeout: 120000});
+    expect(!hello.failed && /Claude 새 대화/u.test(hello.text.slice(hello.text.lastIndexOf('클로드 안녕'))), 'Claude Code가 답하지 않음: ' + hello.text.slice(-400));
+    const before = new Set(readdirSync(folders.big));
+    const made = await say(c, '클로드 파일 만들어', {timeout: 120000});
+    const added = readdirSync(folders.big).filter(name => !before.has(name));
+    const tail = made.text.slice(made.text.lastIndexOf('클로드 파일 만들어'));
+    expect(!made.failed && added.length === 1 && /Claude 대화 이어서/u.test(tail) && tail.includes(added[0]), 'Claude Code 파일 작업·대화 이어짐이 다름: ' + added.join() + ' ' + tail.slice(0, 400));
+    for (const name of added) rmSync(path.join(folders.big, name), {force: true});
+    // Its shell: a command that writes waits for the app's approval card (mcp__snc__approve), then runs.
+    await c.ev(`(() => { const p = document.querySelector('#snc-console textarea'); p.value = '클로드 승인명령'; p.dispatchEvent(new Event('input', {bubbles: true})); })()`);
+    await c.ev(`document.querySelector('#snc-console .console-send:not([hidden])').click()`);
+    await c.until(`!!document.querySelector('#snc-console .console-approval .console-primary')`, 'Claude 명령 승인 카드', 60000);
+    const card = await c.ev(`document.querySelector('#snc-console .console-approval code')?.textContent ?? ''`);
+    await c.ev(`document.querySelector('#snc-console .console-approval .console-primary').click()`);
+    await c.until(`!!document.querySelector('#snc-console .console-send:not([hidden])') && /승인명령[\\s\\S]*작업 시간/.test(document.querySelector('#snc-console').innerText)`, '승인 뒤 끝남', 60000);
+    expect(card.includes('echo ok > approved.txt') && existsSync(path.join(folders.big, 'approved.txt')), 'Claude 명령 승인·실행이 다름: ' + card);
+    rmSync(path.join(folders.big, 'approved.txt'), {force: true});
+    // The app's tools (mcp__snc__…): a lesson saved through save_lesson.
+    const learned = await say(c, '클로드 학습해', {timeout: 120000});
+    expect(!learned.failed && /학습/u.test(learned.text.slice(learned.text.lastIndexOf('클로드 학습해'))) && /테스트는 npm test로 돌린다/u.test(learned.text), 'Claude가 앱 도구(save_lesson)를 쓰지 못함: ' + learned.text.slice(-400));
+    await say(c, '계속429 클로드', {timeout: 120000});
+    await c.until(`!!document.querySelector('.console-resume-dialog[open]')`, 'Claude 429 뒤 팝업', 60000);
+    const stopped = await consoleText(c);
+    expect(/요청 제한\(429\)으로 작업이 멈췄습니다/u.test(stopped), 'Claude 429가 바로 멈추지 않음: ' + stopped.slice(-300));
+    await c.ev(`document.querySelector('.console-resume-dialog .console-resume-actions .button.secondary').click()`);
+    return `Claude Code ${hello.mark} → 파일 ${added[0]} (Claude 대화 이어서) → 명령 승인 카드 "${card}" → 실행 → 앱 도구 save_lesson → 429 바로 팝업`;
+  } finally { await save('codex'); }
+});
+
+await scenario('블로그마다 다른 조회 방법 (12-23)', '목록·본문이 iframe이고 글이 javascript:goView로만 열리는 사내 블로그: 앱이 올린 글을 못 찾으면 "블로그에 없음"만 띄우지 않고 Codex가 그 블로그의 조회 방법을 다시 익힘 → 익힌 방법(iframe·글 번호→글 주소·스크립트 다음 페이지)으로 다시 비교하면 같음', async () => {
+  const fake = createFakeKnowledgeBlog({accounts: {E7777: 'pw-7777'}, rich: true, custom: true});
+  await fake.ready;
+  await watchSent();
+  try {
+    const blog = fake.blogUrl();
+    const saved = await c.api('/api/knowledge-blog/save', {settings: {urls: {common: blog + '/common', personal: blog + '/personal', resources: blog + '/resources'}, login: {account: 'E7777', password: 'pw-7777'}, layouts: {knowledge: {layout: defaultLayout}}}});
+    expect(saved.status === 200, '블로그 설정 저장 실패: ' + JSON.stringify(saved.body).slice(0, 200));
+    // (Saved without the screen: the page reads the blogs again.)
+    await c.ev(`location.reload()`);
+    await sleep(4000);
+    await c.until(`!!document.querySelector('[data-nav=knowledge]') && !document.querySelector('[data-nav=knowledge]').classList.contains('locked')`, '지식 뱅크 열림', 30000);
+    await watchSent();
+    // The app's posts are already there (put earlier, by Codex or the app's learned way): every 지식 지도 document.
+    const local = await commonDocuments(path.join(app, 'knowledge'), createBlogStore(path.join(app, 'ai-data-bank')));
+    for (const doc of local.filter(doc => doc.origin === 'app')) fake.write('common', {title: doc.title, body: postBody(doc), author: 'E7777'});
+    const posted = fake.boards.get('common').length;
+    expect(posted > 20, '블로그에 올라간 글 ' + posted);
+    // 블로그와 비교: the plain-link way finds none of them → not "블로그에 없음" for all, but Codex learns this blog's way.
+    await c.ev(`location.hash = '#knowledge'`);
+    await c.until(`!!document.querySelector('.knowledge-blog-board[data-board=common] [data-blog-action=compare]:not([disabled])')`, '비교 단추', 30000);
+    await c.ev(`document.querySelector('.knowledge-blog-board[data-board=common] [data-blog-action=compare]').click()`);
+    await attached(/다시 익히는 이유: 앱이 이 게시판[\s\S]*찾지 못했습니다[\s\S]*idPattern[\s\S]*postFrame/u, '조회 방법 다시 익히기 요청');
+    const learn = (await c.api('/api/knowledge-blog/state', {})).body.last?.common?.learn;
+    expect(learn?.folder, '익히기 폴더 없음');
+    // What Codex saves after looking at the pages: this blog's own read way.
+    writeFileSync(path.join(learn.folder, 'layout.json'), JSON.stringify({frame: '#list-frame', item: 'tr.row', link: 'td.subj a', title: 'td.subj a', next: 'a.pg-next',
+      idFrom: 'onclick', idPattern: "goView\\('(\\d+)'\\)", postUrl: '/common/view?seq={id}', postFrame: '#body-frame', postTitle: '.view-title', postBody: '.content', postDate: '.date',
+      checked: {listItems: 20, firstTitle: '', markers: 1}}));
+    let last = null;
+    for (const end = Date.now() + 300000; Date.now() < end; await sleep(1000)) {
+      const now = (await c.api('/api/knowledge-blog/state', {})).body;
+      if (now.job?.error && !now.job.running && now.settings?.layouts?.knowledge?.layout?.idPattern) throw new Error('익힌 방법으로 비교 실패: ' + now.job.error);
+      // (The compare after learning replaces the learning's record, which still carried the earlier counts.)
+      if (!now.job?.running && now.last?.common?.counts && !now.last.common.learn && now.settings?.layouts?.knowledge?.layout?.idPattern) { last = now.last.common; break; }
+    }
+    expect(last, '익힌 조회 방법으로 다시 비교하지 않음');
+    expect(last.counts.same === posted && last.counts.upload === local.length - posted && last.counts.toApp === 0, '익힌 방법으로 비교: ' + JSON.stringify(last.counts) + ` (블로그 글 ${posted}, 앱 문서 ${local.length})`);
+    return `iframe·goView 블로그에서 앱의 글 ${posted}개를 못 찾음 → Codex에 조회 방법 다시 익히기 → 익힌 방법으로 같음 ${last.counts.same} · 블로그에 없음 ${last.counts.upload}`;
+  } finally { await fake.close(); }
 });
 
 if (args.has('--real')) {
