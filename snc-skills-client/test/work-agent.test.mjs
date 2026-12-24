@@ -537,5 +537,10 @@ test('rewind puts the work folder back to right before a chosen step', async t =
   assert.equal(await readFile(path.join(folder, 'b.txt'), 'utf8'), 'b0');
   assert.deepEqual(back.missing, ['big.bin']);
   assert.equal(back.restored.length, 3);
+  // The conversation goes back too, and stays so after a restart: run a up to step 2, run b hidden.
+  assert.deepEqual([back.cut, back.hidden], [{runId: 'a', step: 2}, ['b']]);
+  const again = createWorkAgent({directory, browser: null, folderOf: async () => folder});
+  const {runs: listed} = await again.list({sessionId: 's1'});
+  assert.deepEqual(listed.map(run => [run.id, run.rewoundFrom ?? null, run.rewound ?? false]), [['a', 2, false], ['b', null, true]]);
   await assert.rejects(agent.rewind({sessionId: 's1', runId: 'zz', step: 1}), /찾지 못했습니다/u);
 });

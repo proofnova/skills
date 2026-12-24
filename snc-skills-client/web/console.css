@@ -1058,6 +1058,7 @@ button.console-target-choice:is(:hover,:focus-visible,[aria-pressed="true"]) { b
   border-top: 1px solid var(--line); font-size: 13px; letter-spacing: normal;
 }
 .console-resume-history { margin: 0 0 10px; color: var(--muted); font-size: 12.5px; line-height: 1.6; }
+.console-rewind-note { margin: 4px 0 8px; padding: 6px 10px; border-left: 3px solid var(--accent, #4b7bec); color: var(--muted); font-size: 12.5px; line-height: 1.5; }
 .console-debug-dialog { width: min(920px, calc(100vw - 32px)); }
 .console-debug-text { margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: color-mix(in srgb, var(--line) 18%, transparent);
   font-family: var(--font-code, Consolas, monospace); font-size: 12px; line-height: 1.55; white-space: pre-wrap; word-break: break-all; user-select: text; }

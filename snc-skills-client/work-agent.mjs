@@ -2060,7 +2060,7 @@ export function createWorkAgent({directory, codexData = null, codexAppDir = null
     // minutes: a time budget (1–1440) the work is planned to and ends by; estimate: estimate the time before working.
     // attachments [{name, text}], images [{name, mime, base64}], skills [id] and references (file and folder tags,
     // [{path, kind: 'file'|'folder'}]) go to Codex with the request.
-    start({sessionId, goal, mode = 'task', level, size, route, target, context = '', connection, script, language, integrations, minutes, estimate, attachments, images, skills, references, effort, browserKey, browserUrl, fresh}) {
+    start({sessionId, goal, mode = 'task', level, size, route, target, context = '', connection, script, language, integrations, minutes, estimate, attachments, images, skills, references, effort, browserKey, browserUrl, fresh, prompt}) {
       if (typeof sessionId !== 'string' || !/^[A-Za-z0-9-]{1,80}$/u.test(sessionId)) throw new Error('세션을 확인하세요.');
       if (typeof goal !== 'string' || !goal.trim() || goal.length > 8000) throw new Error('작업 내용을 확인하세요.');
       if (mode === 'script' && (typeof script !== 'string' || !script.trim() || script.length > 20000 || !scriptShells.test(String(language ?? ''))))
@@ -2084,7 +2084,8 @@ export function createWorkAgent({directory, codexData = null, codexAppDir = null
         ...(typeof browserKey === 'string' && /^[a-z0-9-]{1,40}$/u.test(browserKey) ? {browserKey} : {}),
         ...(typeof browserUrl === 'string' && /^https?:\/\/\S{1,2000}$/u.test(browserUrl) ? {browserUrl} : {}),
         // A new conversation (다시 이어서 하기 from a past step: the history up to it goes in the request instead).
-        ...(fresh === true ? {fresh: true} : {}),
+        // That history goes to the model only (prompt); the conversation shows the short request (goal).
+        ...(fresh === true ? {fresh: true, ...(typeof prompt === 'string' && prompt.trim() ? {prompt: prompt.slice(0, 8000)} : {})} : {}),
         ...(integrations ? {integrations} : {}), ...(minutes ? {budget: minutes} : {}), ...(along ? {along} : {}), ...(along?.references.length ? {tags: along.references} : {}), ...(effort ? {effort} : {}),
         // The 업무·직원·프로젝트 the user chose for this work (its page, or the session's): lessons are saved and found for it.
         ...(validScope(target) ? {target: validScope(target)} : {})};
@@ -2188,7 +2189,16 @@ export function createWorkAgent({directory, codexData = null, codexAppDir = null
           } catch { missing.push(entry.path); }
         }
       }
-      return {restored, missing};
+      // The conversation goes back too: the run shows its steps up to that one, and the session's later runs are
+      // hidden (kept with the run, so the app shows the same after a restart).
+      const hidden = list.slice(at + 1).map(run => run.id);
+      for (const id of [runId, ...hidden]) {
+        const run = runs.get(id) ?? (await history()).find(item => item.id === id);
+        if (!run) continue;
+        if (id === runId) run.rewoundFrom = step; else run.rewound = true;
+        await persist(run);
+      }
+      return {restored, missing, cut: {runId, step}, hidden};
     },
     // A session's debug report (세션 진단): each run's state, Codex conversation (thread, continued or new, its record
     // file and last lines), model requests (429s), timings, and the problems found — why a session broke, at a glance.

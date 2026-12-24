@@ -96,8 +96,10 @@ function standIn() {
       const toolDone = (json.input ?? []).at(-1)?.type === 'function_call_output';
       const key = asked + '|' + toolDone;
       if (asked.includes('멈춘 작업을') && !toolDone) resumeInputs.push(all);
-      // 파일후429: a file is made, then the server refuses (until 다시 이어서 하기 — from where it stopped or a past step).
-      if (all.includes('파일후429') && toolDone && !asked.includes('멈춘 작업을')) {
+      // 파일후429: two files are made, then the server refuses (until 다시 이어서 하기 — from where it stopped or a past step).
+      const outputs = (json.input ?? []).filter(item => item.type === 'function_call_output').length;
+      const twoFiles = all.includes('파일후429') && !asked.includes('멈춘 작업을');
+      if (twoFiles && toolDone && outputs >= 2) {
         res.writeHead(429, {'content-type': 'application/json'});
         return res.end(JSON.stringify({error: {code: '1302', message: 'stand-in too many at once'}}));
       }
@@ -121,7 +123,7 @@ function standIn() {
       // File and folder tags come after the request: counted ("[태그 N]"), and not read as the request itself.
       const tagged = (asked.match(/^- (?:파일|폴더): /gmu) ?? []).length;
       const request = asked.split('\n\n사용자가 태그로')[0];
-      const learn = request.includes('학습해'), file = request.includes('파일');
+      const learn = request.includes('학습해'), file = request.includes('파일') && (!toolDone || twoFiles);
       const knows = all.includes('테스트는 npm test로 돌린다');
       const item = !toolDone && learn ? {type: 'function_call', id: 'f' + n, call_id: 'c' + n, name: 'mcp__snc__save_lesson', arguments: JSON.stringify({text: '테스트는 npm test로 돌린다.'})}
         // Claude Code's own shell, for a command that needs the user's approval in the app.
@@ -130,7 +132,7 @@ function standIn() {
         // Claude Code writes files with its Write tool (a full path in its work folder).
         : !toolDone && file && (json.tools ?? []).some(tool => tool.name === 'Write') ? {type: 'function_call', id: 'f' + n, call_id: 'c' + n, name: 'Write',
           arguments: JSON.stringify({file_path: (/Primary working directory: (.+?)\\n/u.exec(all)?.[1] ?? '.') + `/note-${n}.txt`, content: `${n}\n`})}
-        : !toolDone && file ? {type: 'function_call', id: 'f' + n, call_id: 'c' + n, name: 'apply_patch', arguments: JSON.stringify({input: `*** Begin Patch\n*** Add File: note-${n}.txt\n+${n}\n*** End Patch\n`})}
+        : file ? {type: 'function_call', id: 'f' + n, call_id: 'c' + n, name: 'apply_patch', arguments: JSON.stringify({input: `*** Begin Patch\n*** Add File: note-${n}.txt\n+${n}\n*** End Patch\n`})}
         : {type: 'message', id: 'm' + n, role: 'assistant', content: [{type: 'output_text', text: `#${users.length}: ${request.slice(0, 60)}${knows ? ' [학습 받음]' : ''}${tagged ? ` [태그 ${tagged}]` : ''}`}]};
       send({type: 'response.output_item.done', output_index: 0, item});
       send({type: 'response.completed', response: {id, usage: {input_tokens: 1, output_tokens: 1, total_tokens: 2}}});
@@ -1325,31 +1327,48 @@ await scenario('429면 재시도 없이 바로 다시 이어서 하기 (12-23)',
   return `429 → 재시도 없이 ${took}초 만에 팝업 → 다시 429 → 팝업에 "2번 멈춤" 이력 → 같은 Codex 대화로 이어서 완료 (앞 대화·멈춘 요청 함께) → 세션 진단에 작업 4개·429·기록 파일`;
 });
 
-await scenario('429 뒤 과거 단계로 되돌아가 다시 (12-23)', '파일을 만든 뒤 429 → 팝업에서 파일을 만든 단계를 고름 → 그 파일이 되돌려지고(지워짐) 새 대화가 그 단계까지의 이력만 가지고 시작 → 그 단계부터 다시 해서 끝남', async () => {
+await scenario('429 뒤 과거 단계로 되돌아가 다시 (12-23)', '파일 2개를 만든 뒤 429 → 팝업 단계 목록은 최근 단계가 맨 위 → 먼저 파일을 만든 단계를 고름 → 두 파일이 되돌려지고(지워짐) 새 대화가 그 단계까지의 이력만 가지고 시작 → 그 단계부터 다시 해서 끝남', async () => {
   await toConsole(c); await newSession(c); await chooseFolder(c, folders.big);
   const before = new Set(readdirSync(folders.big).filter(name => /^note-\d+\.txt$/u.test(name)));
   await say(c, '파일후429 파일 만들어줘', {timeout: 120000});
   await c.until(`!!document.querySelector('.console-resume-dialog[open]')`, '429 뒤 팝업', 60000);
-  const made = readdirSync(folders.big).filter(name => /^note-\d+\.txt$/u.test(name) && !before.has(name));
-  expect(made.length === 1, '파일이 하나 만들어지지 않음: ' + made.join());
-  // The step that made it, picked from the popup.
+  const made = readdirSync(folders.big).filter(name => /^note-\d+\.txt$/u.test(name) && !before.has(name)).sort((a, b) => parseInt(a.slice(5)) - parseInt(b.slice(5)));
+  expect(made.length === 2, '파일이 두 개 만들어지지 않음: ' + made.join());
+  // Newest first: the step where the work stopped (the second file) is the top row.
+  const rows = await c.ev(`[...document.querySelectorAll('.console-resume-dialog .console-resume-steps .console-resume-choice')].map(item => ({value: Number(item.querySelector('input').value), text: item.textContent}))`);
+  const order = rows.map(row => row.value);
+  expect(order.length > 1 && order.every((value, index) => !index || value < order[index - 1]) && rows[0].text.includes(made[1]),
+    '단계 목록이 최근 순이 아님: ' + rows.map(row => row.text).join(' / '));
+  // The step that made the first file, picked from the popup: both files go back.
   const picked = await c.ev(`(() => { const rows = [...document.querySelectorAll('.console-resume-dialog .console-resume-steps .console-resume-choice')];
     const row = rows.find(item => item.textContent.includes(${JSON.stringify(made[0])})); if (!row) return ''; row.querySelector('input').click(); return row.textContent; })()`);
   expect(picked, '팝업에 파일을 만든 단계가 없음');
   const asked = resumeInputs.length;
   await c.ev(`document.querySelector('.console-resume-dialog [data-resume-confirm]').click()`);
-  await c.until(`/단계 직전으로 되돌렸습니다/.test(document.querySelector('#snc-console')?.innerText ?? '')`, '되돌린 뒤 다시 하기 요청', 30000);
-  await c.until(`(() => { const text = document.querySelector('#snc-console')?.innerText ?? ''; return /작업 시간/.test(text.slice(text.lastIndexOf('단계 직전으로 되돌렸습니다'))); })()`, '다시 해서 끝남', 90000);
+  await c.until(`/단계 직전으로 되돌려 다시 합니다/.test(document.querySelector('#snc-console')?.innerText ?? '')`, '되돌린 뒤 다시 하기 요청', 30000);
+  await c.until(`(() => { const text = document.querySelector('#snc-console')?.innerText ?? ''; return /작업 시간/.test(text.slice(text.lastIndexOf('단계 직전으로 되돌려 다시 합니다'))); })()`, '다시 해서 끝남', 90000);
   const text = await consoleText(c);
-  const redo = text.slice(text.indexOf('단계 직전으로 되돌렸습니다'));
+  const redo = text.slice(text.indexOf('단계 직전으로 되돌려 다시 합니다'));
+  // The conversation went back to that step: the stopped work shows its steps before it (not the files made from it
+  // on, not the 429 stop), and the redo goes on below it under one ↩ line.
+  const back = await c.ev(`(() => { const cut = document.querySelector('#snc-console [data-rewound-from]'); const note = document.querySelector('#snc-console [data-rewind-note]');
+    return {cut: cut?.innerText ?? null, note: note?.innerText ?? null, stop: /요청 제한\(429\)으로 작업이 멈췄습니다/u.test(document.querySelector('#snc-console')?.innerText ?? ''),
+      again: document.querySelectorAll('#snc-console .console-resume').length}; })()`);
+  expect(back.cut !== null && !made.some(name => back.cut.includes(name)) && back.note?.includes('↩') && !back.stop && back.again === 0,
+    '대화가 되돌린 시점으로 돌아가지 않음: ' + JSON.stringify(back));
+  await c.ev(`(() => { document.querySelectorAll('.app-toast').forEach(toast => toast.remove()); const turn = document.querySelector('#snc-console [data-rewound-from]')?.closest('.console-turn'); const box = turn?.parentElement; if (box) box.scrollTop = Math.max(0, turn.offsetTop - box.offsetTop - 8); })()`);
+  const shot = await capture(c, {format: 'png'});
+  if (shot.result?.data) writeFileSync(path.join(root, 'console-rewind.png'), Buffer.from(shot.result.data, 'base64'));
+  // The conversation shows one short line; the long history (처음 요청, 한 일, 작업 폴더) went to the model only.
+  expect(!/\[처음 요청\]|\[그 단계 전까지 한 일\]|\[작업 폴더\]/u.test(redo.split('작업 시간')[0]), '화면에 긴 이력 명령이 그대로 보임: ' + redo.slice(0, 300));
   const sent = resumeInputs.slice(asked).join('\n');
   const now = readdirSync(folders.big).filter(name => /^note-\d+\.txt$/u.test(name) && !before.has(name));
-  expect(!existsSync(path.join(folders.big, made[0])), '되돌린 파일이 남아 있음: ' + made[0]);
+  expect(made.every(name => !existsSync(path.join(folders.big, name))), '되돌린 파일이 남아 있음: ' + made.join());
   expect(/Codex 새 대화/u.test(redo), '과거 단계에서 새 대화로 시작하지 않음: ' + redo.slice(0, 300));
   expect(sent.includes('[처음 요청]') && sent.includes('파일후429') && !/function_call/u.test(sent), '새 대화에 그 단계 뒤의 이력이 들어감: ' + sent.slice(0, 400));
-  expect(/되돌린 파일 1개/u.test(redo) && !/Codex 작업이 실패했습니다/u.test(redo), '되돌리기·다시 하기 결과가 다름: ' + redo.slice(0, 300));
+  expect(/되돌린 파일 2개/u.test(redo) && !/Codex 작업이 실패했습니다/u.test(redo), '되돌리기·다시 하기 결과가 다름: ' + redo.slice(0, 300));
   for (const name of readdirSync(folders.big)) if (/^note-\d+\.txt$/u.test(name) && !before.has(name)) rmSync(path.join(folders.big, name), {force: true});
-  return `${made[0]} 만든 뒤 429 → 그 단계 골라 되돌림(파일 지움) → 새 대화(그 단계 전 이력만) → 그 단계부터 다시 → ${now.join(', ') || '새 파일 없음'}`;
+  return `${made.join(', ')} 만든 뒤 429 → 팝업 단계 ${order.length}개 최근 순(맨 위 ${order[0] + 1}번 ${made[1]}) → ${made[0]} 단계 골라 되돌림(파일 2개 지움) → 대화도 그 시점으로(뒤 단계·429 멈춤 숨김, ↩ 한 줄) → 새 대화(그 단계 전 이력만) → 그 단계부터 다시 → ${now.join(', ') || '새 파일 없음'}`;
 });
 
 await scenario('Claude Code로도 작업 (12-23)', '설정 › AI API 연동에서 작업 엔진을 Claude Code로 → 명령 프롬프트 요청을 Claude Code가 앱의 AI API로 답(Claude 새 대화) → 파일 만들기 → 다음 요청은 같은 Claude 대화 → 429면 재시도 없이 바로 팝업', async () => {

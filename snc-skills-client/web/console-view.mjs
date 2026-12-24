@@ -235,7 +235,9 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   const keepSessionBrowsers = () => { try { window.localStorage.setItem("snc.sessionBrowsers", JSON.stringify([...sessionBrowsers].slice(-200))); } catch {} };
   let nextBrowserKey = null, nextBrowserUrl = null;
   // The next work starts a new conversation (다시 이어서 하기 from a past step).
-  let nextFresh = false;
+  let nextFresh = false, nextPrompt = null;
+  // The line a work gone back to a past step starts with (shown as a note, not as the user's request).
+  const rewindLine = /^↩ 요청 제한으로 멈춘 작업을 .* 단계 직전으로 되돌려 다시 합니다/u;
   // The app's work shows in a conversation about it (its 업무) or in a new one, not in unrelated sessions.
   let revealActivity = false;
   // Where the app's work goes now: a press (reveal) on an unrelated session opens a new one for it, once 명령 프롬프트 is
@@ -1044,7 +1046,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   // The session's turns with its work runs and lookups, oldest first; chatTurn: one of the session's own (read in pages).
   function transcriptItems() {
     return [...(current?.turns ?? []), ...monitoringTurns.filter(turn => turn.sessionId === (current?.id ?? null)),
-      ...workTurns.filter(turn => turn.sessionId === (current?.id ?? null))]
+      ...workTurns.filter(turn => turn.sessionId === (current?.id ?? null) && !turn.work.rewound)]
       .sort((left, right) => left.started - right.started);
   }
   const chatTurn = turn => !turn.monitoring;
@@ -1105,6 +1107,15 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     }
     for (const turn of turns) {
       const item = make("article", "", "console-turn");
+      // A work gone back to a past step goes on below it: one line, not a request of the user's.
+      if (turn.work && rewindLine.test(turn.request ?? "")) {
+        item.classList.add("console-work-turn");
+        const note = make("p", turn.request, "console-rewind-note");
+        note.dataset.rewindNote = "";
+        item.append(note, workResult(turn));
+        transcript.append(item);
+        continue;
+      }
       const request = make("div", "", "console-user-message");
       request.append(make("div", turn.request, "console-user-text"));
       const target = turn.monitoring ? null : current?.target ?? turn.route?.target;
@@ -1829,6 +1840,13 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     const running = run.status === "RUNNING" || !run.status;
     const result = make("div", "", "console-result console-work");
     result.dataset.run = run.id ?? "";
+    // Gone back to a past step: the conversation shows the work as it was then (its steps before that one); how it
+    // ended (the stop, its answer, its files) is gone with what came after.
+    if (run.rewoundFrom && !running) {
+      result.dataset.rewoundFrom = String(run.rewoundFrom);
+      result.append(feedView({ ...run, steps: (run.steps ?? []).filter(step => step.step < run.rewoundFrom) }, turn, false));
+      return result;
+    }
     if (run.mode === "goal") {
       const banner = make("div", "", "console-goal");
       banner.dataset.state = running ? "running" : run.status === "COMPLETED" && run.result === "pass" ? "met" : "open";
@@ -2265,9 +2283,9 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       // The board's page, opened in its browser when its first work starts.
       const browserUrl = browserKey && nextBrowserUrl ? nextBrowserUrl : null;
       nextBrowserUrl = null;
-      const fresh = nextFresh;
-      nextFresh = false;
-      const { id } = await post("/api/work-agent/start", { sessionId, goal: work.goal, mode: work.mode, context, ...(fresh ? { fresh: true } : {}), ...(browserKey ? { browserKey } : {}), ...(browserUrl ? { browserUrl } : {}), ...(level ? { level } : {}), ...(effort ? { effort } : {}), ...(target ? { target } : {}), ...(routed ? { route: { ...target, by: routeBy } } : {}),
+      const fresh = nextFresh, modelPrompt = fresh ? nextPrompt : null;
+      nextFresh = false; nextPrompt = null;
+      const { id } = await post("/api/work-agent/start", { sessionId, goal: work.goal, mode: work.mode, context, ...(fresh ? { fresh: true } : {}), ...(modelPrompt ? { prompt: modelPrompt } : {}), ...(browserKey ? { browserKey } : {}), ...(browserUrl ? { browserUrl } : {}), ...(level ? { level } : {}), ...(effort ? { effort } : {}), ...(target ? { target } : {}), ...(routed ? { route: { ...target, by: routeBy } } : {}),
         ...(work.minutes ? { minutes: work.minutes } : {}), ...(estimate ? { estimate: true } : {}),
         ...(work.script ? { script: work.script, language: work.language } : {}),
         ...(along.attachments?.length ? { attachments: along.attachments } : {}), ...(along.images?.length ? { images: along.images } : {}),
@@ -2652,16 +2670,25 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     catch (error) { resumeConfirm.disabled = false; window.alert("되돌리지 못했습니다: " + error.message); return; }
     resumeConfirm.disabled = false;
     resumeDialog.close();
+    // The conversation goes back to that step: the run shows its steps up to it, later runs are gone from view.
+    for (const turn of workTurns) {
+      if (turn.work.id === back.cut?.runId) turn.work.rewoundFrom = back.cut.step;
+      if (back.hidden?.includes(turn.work.id)) turn.work.rewound = true;
+    }
+    drawTranscript(true);
     const index = resumeSteps.indexOf(step);
     const earlier = resumeSteps.slice(0, index).map((item, number) => `${number + 1}. ${String(item.label).slice(0, 160)}`);
+    // The conversation shows one short line; the history up to that step goes to the model only.
+    const shown = `↩ 요청 제한으로 멈춘 작업을 "${String(step.label).slice(0, 80)}" 단계 직전으로 되돌려 다시 합니다` +
+      (back.restored.length ? ` · 되돌린 파일 ${back.restored.length}개` : "") + (back.missing.length ? ` · 못 되돌린 파일 ${back.missing.length}개` : "");
     const text = [`모델 서버의 요청 제한으로 멈춘 작업을 "${String(step.label).slice(0, 160)}" 단계 직전으로 되돌렸습니다. 그 단계부터 다시 진행해 주세요.`,
       "[처음 요청]\n" + String(resumeFirst?.goal ?? "").slice(0, 2500),
       earlier.length ? "[그 단계 전까지 한 일]\n" + earlier.slice(-40).join("\n") : "",
       "[작업 폴더] " + (back.restored.length ? `되돌린 파일 ${back.restored.length}개: ${back.restored.slice(0, 20).join(", ")}` : "되돌릴 파일 변경 없음") +
         (back.missing.length ? `\n되돌리지 못한 파일(지금 내용 그대로): ${back.missing.slice(0, 20).join(", ")}` : "") +
         "\n파일은 이 단계 직전 상태입니다. 그 뒤에 실행한 명령의 다른 효과(설치, Git, 서버 등)는 남아 있을 수 있으니 확인하세요."].filter(Boolean).join("\n\n");
-    nextFresh = true;
-    submitWith({ text: text.slice(0, 7800), attachments: [], images: [], skillIds: [], tags: [] });
+    nextFresh = true; nextPrompt = text.slice(0, 7800);
+    submitWith({ text: shown, attachments: [], images: [], skillIds: [], tags: [] });
   }, "button primary");
   resumeConfirm.dataset.resumeConfirm = "";
   resumeConfirm.autofocus = true;
@@ -2672,7 +2699,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   // request that started it — so the steps to pick from build up over every rebind, not just the last run's.
   const resumed = run => /요청 제한으로 멈춘 작업을/u.test(String(run?.goal ?? ""));
   function resumeChain(run) {
-    const runs = workTurns.filter(turn => turn.sessionId === (current?.id ?? null)).map(turn => turn.work).sort((a, b) => (a.started ?? 0) - (b.started ?? 0));
+    const runs = workTurns.filter(turn => turn.sessionId === (current?.id ?? null) && !turn.work.rewound).map(turn => turn.work).sort((a, b) => (a.started ?? 0) - (b.started ?? 0));
     let at = runs.findIndex(item => item.id === run.id);
     if (at < 0) return [run];
     const chain = [runs[at]];
@@ -2683,7 +2710,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   function openResume(run) {
     const chain = resumeChain(run);
     resumeFirst = chain[0];
-    resumeSteps = chain.flatMap((item, index) => (item.steps ?? []).filter(step => step.label && !["note", "user", "done", "reasoning", "say"].includes(step.action))
+    resumeSteps = chain.flatMap((item, index) => (item.steps ?? []).filter(step => step.label && !["note", "user", "done", "reasoning", "say"].includes(step.action) && !(item.rewoundFrom && step.step >= item.rewoundFrom))
       .map(step => ({ ...step, runId: item.id, part: index === 0 ? "처음 요청" : `${index}번째 이어서 하기` }))).slice(-40);
     // A command shows in the code font; a file change as its label says it (수정 · 경로).
     const choice = (value, label, note, checked, action = "") => {
@@ -2706,8 +2733,9 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     }
     if (resumeSteps.length) {
       const list = make("div", "", "console-resume-steps");
-      list.append(...resumeSteps.map((step, index) => choice(String(index), `${index + 1}. ${String(step.label).slice(0, 80)}`, chain.length > 1 ? step.part : "", false, step.action)));
-      resumeBody.append(make("h3", "특정 단계부터 다시"), make("p", "고른 단계 직전으로 되돌아가 다시 합니다: 그 단계부터 바뀐 파일은 그 전 내용으로 돌아가고, 새 대화가 그 단계까지의 이력만 가지고 시작합니다. 명령의 다른 효과(설치, Git 등)는 되돌리지 않습니다."), list);
+      // Newest first: the step where the work stopped is the top row (the numbers still count from the first step).
+      list.append(...resumeSteps.map((step, index) => choice(String(index), `${index + 1}. ${String(step.label).slice(0, 80)}`, chain.length > 1 ? step.part : "", false, step.action)).reverse());
+      resumeBody.append(make("h3", "특정 단계부터 다시 (최근 단계가 위)"), make("p", "고른 단계 직전으로 되돌아가 다시 합니다: 그 단계부터 바뀐 파일은 그 전 내용으로 돌아가고, 새 대화가 그 단계까지의 이력만 가지고 시작합니다. 명령의 다른 효과(설치, Git 등)는 되돌리지 않습니다."), list);
     }
     resumeDialog.showModal();
   }
