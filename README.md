@@ -1,20 +1,28 @@
 # skills — 변경된 파일만 (changed 브랜치)
 
-원본 커밋: snc-skills-client c0e3abb..ed2a723 (2026-12-23) · snc-skills-server e87098f · ai-data-bank c64ec55 (변경 없음)
+원본 커밋: snc-skills-client c0e3abb..a3a83ff (2026-12-24) · snc-skills-server e87098f · ai-data-bank c64ec55 (변경 없음)
 
 ## 이 브랜치
 
 - **전체 소스 반영(client c0e3abb) 뒤로 바뀐 파일만 들어 있습니다.** 회사 PC의 기존 폴더(예: `C:\SNC\snc-skills-client`)에 같은 경로로 덮어쓰고 앱을 다시 시작하세요.
-- 바뀐 파일(`snc-skills-client`, 25개):
+- 바뀐 파일(`snc-skills-client`, 27개):
   - 엔진·작업: `work-agent.mjs`, `codex-engine.mjs`, `claude-engine.mjs`(새 파일), `claude-version.json`(새 파일), `model-provider.mjs`, `desktop.mjs`
-  - 지식 블로그: `knowledge-blog.mjs`, `knowledge-blog-service.mjs`, `blog-reader.mjs`
-  - 화면: `web/console-view.mjs`, `web/console.css`, `web/model-provider-view.mjs`, `web/knowledge-blog-view.mjs`
+  - 지식 블로그: `knowledge-blog.mjs`, `knowledge-blog-service.mjs`, `blog-reader.mjs`, `blog-recipes.mjs`
+  - 화면: `web/console-view.mjs`, `web/console.css`, `web/model-provider-view.mjs`, `web/knowledge-blog-view.mjs`, `web/blog-progress.mjs`
   - 설정·패키징: `.gitignore`, `package.json`, `packaging/build.sh`, `packaging/deb_from_zip.py`, `README.md`
   - 시험: `scripts/regression-app.mjs`, `scripts/fake-knowledge-blog.mjs`, `test/claude-engine.test.mjs`(새 파일), `test/codex-engine.test.mjs`, `test/knowledge-blog.test.mjs`, `test/model-provider.test.mjs`, `test/work-agent.test.mjs`
 - 서버와 ai-data-bank는 바뀐 것이 없습니다.
 
-## 바뀐 내용 (12-23)
+## 바뀐 내용 (12-23 ~ 12-24)
 
+- **지식 지도 블로그 중복 방지·정리 (12-24)**
+  - 목록에서 못 읽은 글을 "블로그에 없음"으로 보고 다시 올려 중복 글이 쌓이던 문제를 고쳤습니다.
+  - **올린 글의 주소를 남깁니다:** 앱이 올린 글, Codex가 올린 글(올리기 폴더의 `posted.json`), 비교 때 찾은 글의 주소를 게시판마다 `knowledge-blog/posted.json`에 기록합니다.
+  - **올리기 전에 확인합니다:** 목록에 안 보이는 글은 기록한 주소로 열어 보고, 없으면 게시판 검색으로 제목을 찾습니다. 같은 `[SNC id=…]` 글이 있으면 올리지 않습니다. 검색 방법은 Codex가 화면 규격을 익힐 때 함께 익힙니다(`searchUrl`, 또는 `searchInput`·`searchButton`).
+  - **중복은 1개만 남기고 지웁니다:** 남길 글은 마지막에 바뀐 글 → 기록한 주소의 글 → 먼저 올린 글 순서로 고릅니다. "블로그와 비교"는 중복 수만 보여 주고, "블로그에 올리기" 때 지웁니다.
+    - 학습한 삭제 방법이 있으면 앱이 지웁니다. 지우기 전에 그 글에 같은 `[SNC id=…]` 줄이 있는지 확인하고, 없으면 지우지 않습니다.
+    - 삭제 방법이 없으면 지울 글·남길 글 주소를 붙여 Codex에 맡기고, Codex가 삭제 방법을 저장합니다.
+  - 시험: 사내 블로그 같은 가짜 블로그(iframe 목록, 확인 창이 뜨는 삭제 단추)에서 기록한 주소로 1개·검색으로 1개 찾아 다시 안 올림, 중복 2개 삭제(원래 글 남김), 다시 비교하면 중복 0.
 - **지식 지도 블로그 비교 고침 (블로그마다 다른 조회 방법)**
   - 올렸는데도 비교하면 전부 "블로그에 없음"으로 나오던 문제를 고쳤습니다. 앱은 평범한 링크만 따라가서, 목록·본문이 iframe이거나 글이 `javascript:goView('123')` 같은 스크립트로만 열리는 사내 블로그의 글을 하나도 읽지 못했습니다.
   - Codex가 익히는 화면 규격에 그 블로그의 조회 방법을 함께 남깁니다: 목록·글 iframe, 글 번호를 뽑아 글 주소 만들기, 스크립트 다음 단추, 페이지 주소 규칙. 주소가 없는 글은 목록에서 눌러 엽니다. 본문 선택자가 빗나가도 `[SNC id=…]` 줄이 있는 부분을 본문으로 읽습니다.
@@ -33,5 +41,5 @@
 
 ## 확인
 
-- 클라이언트 단위 시험 260개, 앱 회귀 시험 44개가 모두 통과했습니다(Linux, CPU·메모리 제한). Claude Code는 실제 2.1.357로 앱 안에서 확인했습니다.
+- 클라이언트 단위 시험 263개, 앱 회귀 시험 45개가 모두 통과했습니다(Linux, CPU·메모리 제한). Claude Code는 실제 2.1.357로 앱 안에서 확인했습니다.
 - **확인하지 못한 것:** 실제 사내 블로그·메신저, 실제 GLM 서버, 실제 Windows PC

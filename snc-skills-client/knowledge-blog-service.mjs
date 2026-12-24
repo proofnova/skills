@@ -4,7 +4,7 @@
 import {mkdir, readFile, rename, stat, unlink, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
-import {allBoards, boardNames, commonDocuments, compare, configured, layoutKeys, layoutReady, learnRequest, lessonFromPost, personalDocuments, planCounts,
+import {allBoards, boardNames, canSearch, commonDocuments, compare, configured, copiesOf, copiesRequest, layoutKeys, layoutReady, learnRequest, lessonFromPost, personalDocuments, planCounts,
   postBody, resourceDocuments, siteNames, siteOf, sites, taskBoards, uploadRequest, validSettings} from './knowledge-blog.mjs';
 import {completeRequest, endPost, mergeTasks, newTaskId, readTask, taskCounts, taskKinds, taskMarker, taskRequest} from './task-board.mjs';
 import {createRecipes, recipeLines} from './blog-recipes.mjs';
@@ -56,6 +56,26 @@ export function createKnowledgeBlogService({file, store, knowledgeRoot, lessons,
   const readStateFile = () => path.join(store.root, 'read-state.json');
   const readState = async () => { try { return JSON.parse(await readFile(readStateFile(), 'utf8')); } catch { return {}; } };
   const noteRead = async (board, change) => { const all = await readState(); all[board] = {...all[board], ...change(all[board] ?? {})}; await writeJson(readStateFile(), all); };
+  // The address of each post of the app on a board (posted by the app, by Codex — its posted.json — or found there),
+  // per board and its address: {id: url}. A post the list does not show is looked for at its address before it
+  // counts as missing, so it is not posted a second time.
+  const addressFile = () => path.join(store.root, 'posted.json');
+  const addressesOf = async key => { try { return JSON.parse(await readFile(addressFile(), 'utf8'))[key] ?? {}; } catch { return {}; } };
+  async function noteAddresses(key, change) {
+    let all = {};
+    try { all = JSON.parse(await readFile(addressFile(), 'utf8')); } catch {}
+    all[key] = change({...all[key]});
+    await writeJson(addressFile(), all);
+  }
+  // What Codex wrote down as it posted (posted.json in the upload folder), taken once.
+  async function adoptPosted(board, key) {
+    const file = path.join(store.root, 'outbox', board, 'posted.json');
+    let list;
+    try { list = JSON.parse(await readFile(file, 'utf8')); } catch { return; }
+    await rename(file, file.replace(/\.json$/u, '.used.json')).catch(() => {});
+    const good = (Array.isArray(list) ? list : []).filter(item => typeof item?.id === 'string' && /^https?:\/\//u.test(String(item?.url ?? '')));
+    if (good.length) await noteAddresses(key, before => Object.assign(before, Object.fromEntries(good.map(item => [item.id, item.url]))));
+  }
   const relearn = {};
   const last = {};
   async function load() {
@@ -187,25 +207,70 @@ export function createKnowledgeBlogService({file, store, knowledgeRoot, lessons,
     if (site === 'task') return listTasks();
     job.step = '블로그 글 읽는 중';
     const read = await readBoard(board, url);
+    const layout = settings.layouts[site].layout, key = board + ' ' + url;
     const remote = read.filter(post => post.id);
-    job.step = '앱과 비교하는 중';
     const local = await localDocs(board);
+    await adoptPosted(board, key);
+    const addresses = await addressesOf(key);
+    const there = () => new Set(remote.map(post => post.id));
+    // The app's documents the list did not show: looked for at the address written down when each was posted, then
+    // in the board's search (its title) — posting one again would put it on the blog twice.
+    const gone = [];
+    let byAddress = 0, bySearch = 0;
+    const atAddress = reader.read ? local.filter(doc => addresses[doc.id] && !there().has(doc.id)) : [];
+    for (const [index, doc] of atAddress.entries()) {
+      job.step = '기록한 주소로 글 확인 중'; job.done = index; job.total = atAddress.length;
+      let post;
+      try { post = await reader.read(addresses[doc.id], layout); } catch { continue; }
+      if (post?.id === doc.id) { remote.push(post); byAddress++; } else gone.push(doc.id);
+    }
+    const unseen = canSearch(layout) && reader.search ? local.filter(doc => !there().has(doc.id)) : [];
+    for (const [index, doc] of unseen.entries()) {
+      job.step = '게시판 검색으로 확인 중'; job.done = index; job.total = unseen.length;
+      const found = await reader.search(url, layout, doc.title).catch(() => []);
+      for (const post of found) if (post.id && !remote.some(known => known.url && known.url === post.url)) remote.push(post);
+      if (found.some(post => post.id === doc.id)) bySearch++;
+    }
+    job.step = '앱과 비교하는 중';
     // None of the app's own posts found where it put some: this blog is not read the way it is built.
-    const known = (await readState())[board + ' ' + url] ?? {};
+    const known = (await readState())[key] ?? {};
     // (Asked Codex to post and nothing read: perhaps not posted yet — unless the page is built of iframes or script
     // links the read way missed.)
-    const unreadable = !read.length && (read.look?.frames > 0 || read.look?.scriptLinks >= 3);
+    // (An iframe the read way already reads in, holding no posts: an empty board.)
+    const unreadable = !read.length && ((read.look?.frames > 0 && !layout.frame) || read.look?.missingFrame || read.look?.scriptLinks >= 3);
     if (!remote.length && local.length && (known.found > 0 || known.posted > 0 || (known.asked && read.length > 0) || unreadable)) {
       const reason = `앱이 이 게시판(${url})에 글을 올렸는데, 지금 조회 방법으로는 ${read.length ? `글 ${read.length}개를 읽었지만 앱이 올린 글([SNC id=… 줄)을 하나도` : '글을 하나도'} 찾지 못했습니다` +
         `${known.found ? ` (전에는 ${known.found}개 찾음)` : ''}. 이 블로그에 맞는 조회 방법으로 다시 익혀 주세요.`;
       relearn[site] = reason;
       throw Object.assign(new Error(`${boardNames[board]}: 블로그에서 앱이 올린 글을 찾지 못했습니다(읽은 글 ${read.length}개). 이 블로그의 조회 방법을 Codex가 다시 익힌 뒤 이어서 비교합니다.`), {code: 'LAYOUT'});
     }
-    if (remote.length) await noteRead(board + ' ' + url, before => ({found: Math.max(before.found ?? 0, remote.length)}));
-    const plan = compare(local, remote);
-    const result = {at: now().toISOString(), url, counts: planCounts(plan),
+    if (remote.length) await noteRead(key, before => ({found: Math.max(before.found ?? 0, remote.length)}));
+    // The same document posted more than once: one post stays (its address written down), the others are copies.
+    const {keep, copies} = copiesOf(remote, addresses);
+    await noteAddresses(key, before => {
+      for (const id of gone) delete before[id];
+      for (const post of keep) if (post.url) before[post.id] = post.url;
+      return before;
+    });
+    const plan = compare(local, keep);
+    const result = {at: now().toISOString(), url, counts: {...planCounts(plan), copies: copies.length}, found: {byAddress, bySearch},
       titles: {upload: plan.upload.slice(0, 50).map(doc => doc.title), download: plan.download.slice(0, 50).map(doc => doc.title),
-        toBlog: plan.toBlog.slice(0, 50).map(doc => doc.title), toApp: plan.toApp.slice(0, 50).map(doc => doc.title)}};
+        toBlog: plan.toBlog.slice(0, 50).map(doc => doc.title), toApp: plan.toApp.slice(0, 50).map(doc => doc.title), copies: copies.slice(0, 50).map(copy => copy.title)}};
+    // Copies deleted when the app writes to the blog (not on a compare): the learned way, after checking each
+    // address still shows that document's [SNC id=…]; what it could not delete goes to Codex.
+    let copiesLeft = [], copiesFailed = '';
+    if (copies.length && (action === 'prepare' || action === 'sync')) {
+      const way = reader.remove ? await recipes.get('knowledge') : null;
+      copiesLeft = way?.delete ? [] : copies;
+      if (way?.delete) for (const [index, copy] of copies.entries()) {
+        job.step = '학습한 방법으로 중복 글 삭제 중'; job.done = index; job.total = copies.length;
+        try { await reader.remove({postUrl: copy.url, recipe: way, expect: `[SNC id=${copy.id} updated=`}); }
+        catch (error) { copiesLeft.push(copy); copiesFailed = `"${copy.title}" 삭제: ${error.message}`; }
+      }
+      result.removed = copies.length - copiesLeft.length;
+      if (copiesLeft.length) result.copies = {count: copiesLeft.length, text: copiesRequest({board, url, copies: copiesLeft}),
+        request: [copiesRequest({board, url, copies: copiesLeft}), ...await recipeNote('knowledge', copiesFailed)].join('\n')};
+    }
     if (action === 'pull' || action === 'sync') {
       job.step = '블로그에서 받는 중';
       for (const post of [...plan.download, ...plan.toApp]) {
@@ -225,12 +290,17 @@ export function createKnowledgeBlogService({file, store, knowledgeRoot, lessons,
         for (const [index, doc] of docs.entries()) {
           job.step = '학습한 방법으로 블로그에 올리는 중'; job.done = index; job.total = docs.length;
           const body = postBody(doc);
-          try { await reader.write({boardUrl: url, postUrl: doc.url ?? null, recipe, title: doc.title, body, marker: body.slice(body.lastIndexOf('[SNC id='))}); }
+          let written;
+          try { written = await reader.write({boardUrl: url, postUrl: doc.url ?? null, recipe, title: doc.title, body, marker: body.slice(body.lastIndexOf('[SNC id='))}); }
           catch (error) { failed = `"${doc.title}" ${error.message}`; rest = docs.slice(index); break; }
           rest = docs.slice(index + 1);
+          // Its address written down (found in the board's search when the page after posting did not show it).
+          let address = doc.url ?? written?.url ?? null;
+          if (!address && canSearch(layout) && reader.search) address = (await reader.search(url, layout, doc.title).catch(() => [])).find(post => post.id === doc.id)?.url ?? null;
+          if (address) await noteAddresses(key, before => ({...before, [doc.id]: address}));
         }
         result.posted = docs.length - rest.length;
-        if (result.posted) await noteRead(board + ' ' + url, before => ({asked: true, posted: (before.posted ?? 0) + result.posted}));
+        if (result.posted) await noteRead(key, before => ({asked: true, posted: (before.posted ?? 0) + result.posted}));
         if (failed) result.recipeError = failed;
       }
       if (rest.length) {
@@ -239,9 +309,12 @@ export function createKnowledgeBlogService({file, store, knowledgeRoot, lessons,
         // Many posts: Codex posts only the first one and saves (or fixes) the way; the app then posts the rest by
         // itself as soon as the way is saved (watchRecipe), instead of Codex working through hundreds of posts.
         const learnFirst = rest.length > 1 && Boolean(reader.write);
-        const request = [uploadRequest({board, url, folder: box.folder, list: box.list, learnFirst}), ...await recipeNote('knowledge', failed)].join('\n');
+        // (Copies the app could not delete go in the same request: one Codex session for the board.)
+        const request = [...(result.copies ? [result.copies.text, ''] : []), uploadRequest({board, url, folder: box.folder, list: box.list, learnFirst}),
+          ...await recipeNote('knowledge', failed || copiesFailed)].join('\n');
+        if (result.copies) result.copies.inUpload = true;
         result.upload = {count: rest.length, folder: box.folder, request, ...(learnFirst ? {learnFirst: true} : {})};
-        await noteRead(board + ' ' + url, () => ({asked: true}));
+        await noteRead(key, () => ({asked: true}));
         if (learnFirst) watchRecipe(board, rest.length);
       } else result.upload = {count: 0};
     }

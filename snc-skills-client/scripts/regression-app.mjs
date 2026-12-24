@@ -1434,6 +1434,67 @@ await scenario('블로그마다 다른 조회 방법 (12-23)', '목록·본문�
   } finally { await fake.close(); }
 });
 
+await scenario('블로그 중복 글 정리 (12-24)', '올린 글의 주소를 남기고, 목록에 안 보이는 글은 그 주소·게시판 검색으로 확인해 다시 올리지 않음 · 같은 글이 두 번 이상 올라가 있으면 1개만 남기고 학습한 방법으로 삭제(확인 창 있는 삭제 단추, iframe 블로그)', async () => {
+  const fake = createFakeKnowledgeBlog({accounts: {E5555: 'pw-5555'}, rich: true, custom: true});
+  await fake.ready;
+  try {
+    const blog = fake.blogUrl();
+    const bank = path.join(app, 'ai-data-bank', 'knowledge-blog');
+    mkdirSync(path.join(bank, 'recipes'), {recursive: true});
+    // What Codex saved: the write page, and the delete button of a post (a browser confirm box follows).
+    writeFileSync(path.join(bank, 'recipes', 'knowledge.json'), JSON.stringify({write: {open: '{board}/write', title: 'input[name=title]', body: 'textarea[name=body]', submit: 'button[type=submit]'},
+      delete: {button: '.btn-del'}}));
+    // This blog's read way, with its search (a box and a script button in the list's iframe).
+    const layout = {frame: '#list-frame', item: 'tr.row', link: 'td.subj a', title: 'td.subj a', next: 'a.pg-next', idFrom: 'onclick', idPattern: "goView\\('(\\d+)'\\)",
+      postUrl: 'view?seq={id}', postFrame: '#body-frame', postTitle: '.view-title', postBody: '.content', postDate: '.date', searchInput: '#kw', searchButton: '.btn-search'};
+    const saved = await c.api('/api/knowledge-blog/save', {settings: {urls: {common: blog + '/common', personal: blog + '/personal', resources: blog + '/resources'}, login: {account: 'E5555', password: 'pw-5555'},
+      layouts: {knowledge: {layout}}}});
+    expect(saved.status === 200 && saved.body.recipes?.knowledge, '블로그 설정 저장 실패: ' + JSON.stringify(saved.body).slice(0, 200));
+    for (const text of ['중복 시험: 올린 글은 주소를 남긴다.', '중복 시험: 올리기 전에 게시판을 검색한다.', '중복 시험: 같은 글은 1개만 남긴다.'])
+      expect((await c.api('/api/lessons/add', {text})).status === 200, '학습 추가 실패');
+    const run = async action => {
+      expect((await c.api('/api/knowledge-blog/start', {board: 'personal', action})).status === 200, action + ' 시작 실패');
+      for (const end = Date.now() + 300000; Date.now() < end; await sleep(500)) {
+        const now = (await c.api('/api/knowledge-blog/state', {})).body;
+        if (!now.job?.running) { if (now.job?.error) throw new Error(action + ' 실패: ' + now.job.error); return now.last.personal; }
+      }
+      throw new Error(action + ' 끝나지 않음');
+    };
+    // First: every lesson posted the learned way, each address written down.
+    const first = await run('prepare');
+    const mine = () => fake.boards.get('personal/E5555') ?? [];
+    expect(first.posted > 0 && first.upload.count === 0 && mine().length === first.posted, '처음 올리기: ' + JSON.stringify({posted: first.posted, left: first.upload, error: first.recipeError, onBlog: mine().length}));
+    const addressFile = path.join(bank, 'posted.json');
+    // (Earlier scenarios' blogs have their own lines: this blog's board, by its address.)
+    const key = Object.keys(JSON.parse(readFileSync(addressFile, 'utf8'))).find(name => name.startsWith(`personal ${blog}/personal/E5555`));
+    const addresses = JSON.parse(readFileSync(addressFile, 'utf8'))[key];
+    expect(Object.keys(addresses).length === first.posted, '남긴 주소: ' + JSON.stringify(addresses));
+    // Then: one post copied twice (posted again by mistake), one the list misses (its address known), one the list
+    // misses with no address kept (only the search finds it).
+    const posts = [...mine()];
+    expect(posts.length >= 3, '시험할 글이 3개 미만: ' + posts.length);
+    const [copied, atAddress, bySearch] = posts;
+    for (const day of [1, 2]) fake.write('personal/E5555', {title: copied.title, body: copied.body, author: 'E5555', updatedAt: new Date(Date.now() + day * 1000).toISOString()});
+    fake.hidden.add(atAddress.id).add(bySearch.id);
+    const searchId = /\[SNC id=(\S+)/u.exec(bySearch.body)[1];
+    const all = JSON.parse(readFileSync(addressFile, 'utf8'));
+    delete all[key][searchId];
+    writeFileSync(addressFile, JSON.stringify(all));
+    const before = mine().length;
+    // 블로그에 올리기: nothing posted again, the two copies deleted (the first posted one stays).
+    const second = await run('prepare');
+    const left = mine();
+    expect(second.removed === 2 && second.counts.copies === 2 && second.found?.byAddress === 1 && second.found?.bySearch === 1 && second.counts.upload === 0 && !second.posted,
+      '중복 정리: ' + JSON.stringify({counts: second.counts, found: second.found, removed: second.removed, copies: second.copies, posted: second.posted, error: second.recipeError}));
+    expect(left.length === before - 2 && left.filter(post => post.title === copied.title && post.body === copied.body).map(post => post.id).join() === String(copied.id),
+      '블로그에 남은 글: ' + JSON.stringify(left.map(post => [post.id, post.title])));
+    // Once more: all the same, nothing twice.
+    const third = await run('compare');
+    expect(third.counts.copies === 0 && third.counts.upload === 0 && third.counts.same === left.length, '다시 비교: ' + JSON.stringify(third.counts));
+    return `개별 글 ${first.posted}개 올림·주소 기록 → 같은 글 2개 더 올라감·2개는 목록에 안 보임 → 기록한 주소로 ${second.found.byAddress}·검색으로 ${second.found.bySearch} 찾아 다시 안 올림, 중복 ${second.removed}개 삭제(원래 글 남김) → 다시 비교 같음 ${third.counts.same}·중복 0`;
+  } finally { await fake.close(); }
+});
+
 if (args.has('--real')) {
   console.log('\n[실제 AI API]');
   c.close();

@@ -137,7 +137,8 @@ const pageAddress = (template, boardUrl, number) => new URL(template.replaceAll(
 const listScript = new Function('arg', `
   let doc = document;
   if (arg.frame) { try { doc = document.querySelector(arg.frame)?.contentDocument ?? null; } catch { doc = null; } }
-  if (!doc || !doc.body) return {items: [], ready: false, here: location.href};
+  // (The iframe of the read way not there: the read way does not fit this page.)
+  if (!doc || !doc.body) return {items: [], ready: false, here: location.href, look: {frames: document.querySelectorAll('iframe').length, scriptLinks: 0, missingFrame: Boolean(arg.frame)}};
   let pattern = null;
   if (arg.idPattern) { try { pattern = new RegExp(arg.idPattern); } catch {} }
   // A link that leads somewhere (not "#", not the page itself, not a script).
@@ -350,13 +351,23 @@ export function createBlogReader({endpoint, pages = 4, timeout = 20000}) {
       });
     },
     // remove: a post deleted with its delete button (a browser confirm box is accepted; a page's own confirm button pressed).
-    async remove({postUrl, recipe}) {
+    // expect: a text the post must show (e.g. its [SNC id=…] line), or it is not deleted — the address may now hold
+    // another post.
+    async remove({postUrl, recipe, expect = null}) {
       const way = recipe.delete;
       if (!way) throw new Error('학습한 삭제 방법이 없습니다.');
       return withBrowser(async browser => {
         const page = await newPage(browser, {timeout});
         try {
           await open(page, postUrl);
+          if (expect) {
+            let shows = false;
+            for (const end = Date.now() + 5000; !shows && Date.now() < end; await new Promise(resolve => setTimeout(resolve, 250)))
+              shows = await page.evaluate(new Function('line', `const texts = [document.body?.innerText ?? ''];
+                for (const frame of document.querySelectorAll('iframe')) { try { texts.push(frame.contentDocument?.body?.innerText ?? ''); } catch {} }
+                return texts.join(' ').replace(/\\s+/g, '').includes(line.replace(/\\s+/g, ''));`), expect).catch(() => false);
+            if (!shows) throw new Error(`지울 글이 맞는지 확인하지 못했습니다(${expect} 없음).`);
+          }
           await waitFor(page, null, way.button, '삭제 단추');
           const dialog = browser.once('Page.javascriptDialogOpening', page.sessionId, timeout)
             .then(() => browser.send('Page.handleJavaScriptDialog', {accept: true}, page.sessionId)).catch(() => {});
@@ -444,91 +455,122 @@ export function createBlogReader({endpoint, pages = 4, timeout = 20000}) {
     //   postUrl with {id}, e.g. javascript:goView('123')); a post with neither is opened by clicking it on its page;
     // - the post's title, body and date in the page or in an iframe (postFrame). A body selector that misses the
     //   app's marker line: the smallest part of the page that holds it is read instead.
-    async posts(boardUrl, layout, onProgress = () => {}) {
+    posts: (boardUrl, layout, onProgress = () => {}) => withBrowser(browser => gather(browser, {boardUrl, layout, onProgress})),
+    // The posts the board's search finds for these words (the first pages of results): searchUrl with {query}, or the
+    // search box and button on the board's page. Read like the list.
+    search: (boardUrl, layout, query, onProgress = () => {}) => withBrowser(browser => gather(browser, {boardUrl, layout, onProgress, query: String(query), most: 3})),
+    // One post at its address (the address the app wrote down when it was posted); null when it is not there.
+    async read(url, layout) {
       return withBrowser(async browser => {
         const page = await newPage(browser, {timeout});
-        const links = [];
-        let look = null;
-        const add = entry => { if (!links.some(known => (entry.url ? known.url === entry.url : known.page === entry.page && known.index === entry.index))) links.push(entry); };
-        const list = () => page.evaluate(listScript, layout).catch(() => ({items: [], ready: false}));
-        // The list once it shows (an iframe or a script may fill it after the page loaded): up to 5 s.
-        const settled = async () => {
-          let found = await list();
-          for (const end = Date.now() + 5000; (!found.ready || !found.items.length) && Date.now() < end;) { await new Promise(resolve => setTimeout(resolve, 250)); found = await list(); }
-          return found;
-        };
         try {
-          if (layout.listUrl) {
-            for (let number = 1; number <= 200; number++) {
-              await open(page, pageAddress(layout.listUrl, boardUrl, number));
-              const found = await settled();
-              look ??= found.look ?? null;
-              const before = links.length;
-              for (const item of found.items) add({...item, page: number});
-              if (links.length === before) break;
-            }
-          } else {
-            await open(page, boardUrl);
-            for (let number = 1; number <= 200; number++) {
-              const found = await settled();
-              look ??= found.look ?? null;
-              for (const item of found.items) add({...item, page: number});
-              if (found.next && found.next !== found.here) { await open(page, found.next); continue; }
-              if (!found.nextClick) break;
-              // A "next" the page's script handles: clicked, then the list waited for until it shows other posts.
-              await click(page, layout.frame || null, layout.next);
-              let moved = false;
-              for (const end = Date.now() + 10000; Date.now() < end && !moved;) {
-                await new Promise(resolve => setTimeout(resolve, 300));
-                const now = await list();
-                moved = now.ready && now.items.length > 0 && now.signature !== found.signature;
-              }
-              if (!moved) break;
-            }
-          }
+          await page.goto(url);
+          const read = await readPage(page, layout);
+          return read.body ? readPost({url, title: read.title, body: read.body, date: read.date}) : null;
         } finally { await page.close(); }
-        const out = new Array(links.length);
-        let cursor = 0, done = 0;
-        const readHere = async reader => {
-          let read = null;
-          for (const end = Date.now() + 3000; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 250))) {
-            read = await reader.evaluate(postScript, layout).catch(() => null);
-            if (read?.body) break;
-          }
-          return read ?? {title: '', body: '', date: null};
-        };
-        async function worker() {
-          const reader = await newPage(browser, {timeout});
-          try {
-            while (cursor < links.length) {
-              const index = cursor++;
-              const link = links[index];
-              let url = link.url;
-              if (url) await open(reader, url);
-              else {
-                // Opened by clicking it on its list page (pages before it reached the same way as the list was read).
-                if (layout.listUrl) await open(reader, pageAddress(layout.listUrl, boardUrl, link.page));
-                else {
-                  await open(reader, boardUrl);
-                  for (let number = 1; number < link.page; number++) { await click(reader, layout.frame || null, layout.next); await new Promise(resolve => setTimeout(resolve, 800)); }
-                }
-                const opened = await reader.evaluate(clickScript, {...layout, index: link.index}).catch(() => false);
-                if (!opened) { out[index] = readPost({url: null, title: link.title, body: '', date: null}); onProgress(++done, links.length); continue; }
-                await new Promise(resolve => setTimeout(resolve, 1200));
-                url = await reader.url().catch(() => null);
-              }
-              const read = await readHere(reader);
-              out[index] = readPost({url, title: read.title || link.title, body: read.body, date: read.date});
-              onProgress(++done, links.length);
-            }
-          } finally { await reader.close(); }
-        }
-        // Posts opened by clicking go one after another (each needs its list page); the others in parallel.
-        const parallel = links.every(link => link.url) ? Math.min(pages, links.length) : Math.min(1, links.length);
-        await Promise.all(Array.from({length: parallel}, worker));
-        // (The first list page's iframes and script links go along: read nothing from such a page, the read way is wrong.)
-        return Object.assign(out, {look});
       });
     },
   };
+  async function readPage(reader, layout) {
+    let read = null;
+    for (const end = Date.now() + 3000; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 250))) {
+      read = await reader.evaluate(postScript, layout).catch(() => null);
+      if (read?.body) break;
+    }
+    return read ?? {title: '', body: '', date: null};
+  }
+  async function gather(browser, {boardUrl, layout, onProgress, query = null, most = 200}) {
+    const page = await newPage(browser, {timeout});
+    const links = [];
+    let look = null;
+    const add = entry => { if (!links.some(known => (entry.url ? known.url === entry.url : known.page === entry.page && known.index === entry.index))) links.push(entry); };
+    const list = on => on.evaluate(listScript, layout).catch(() => ({items: [], ready: false}));
+    // The list once it shows (an iframe or a script may fill it after the page loaded): up to 5 s.
+    const settled = async (on, before = null) => {
+      let found = await list(on);
+      for (const end = Date.now() + 5000; (!found.ready || !found.items.length || (before && found.signature === before)) && Date.now() < end;) {
+        await new Promise(resolve => setTimeout(resolve, 250)); found = await list(on);
+      }
+      return found;
+    };
+    // The first page: the board, or the search's results (by address, or typed in the board's search box).
+    async function first(on) {
+      if (query === null) return open(on, boardUrl);
+      if (layout.searchUrl) return open(on, new URL(layout.searchUrl.replaceAll('{board}', boardUrl).replaceAll('{query}', encodeURIComponent(query)), boardUrl).href);
+      await open(on, boardUrl);
+      const frame = layout.frame || null;
+      await waitFor(on, frame, layout.searchInput, '검색 칸');
+      const before = (await settled(on)).signature;
+      await fill(on, frame, layout.searchInput, query);
+      if (layout.searchButton) await click(on, frame, layout.searchButton);
+      else await on.press('Enter');
+      await new Promise(resolve => setTimeout(resolve, 300));
+      await settled(on, before);
+    }
+    const byAddress = layout.listUrl && query === null;
+    try {
+      if (byAddress) {
+        for (let number = 1; number <= most; number++) {
+          await open(page, pageAddress(layout.listUrl, boardUrl, number));
+          const found = await settled(page);
+          look ??= found.look ?? null;
+          const before = links.length;
+          for (const item of found.items) add({...item, page: number});
+          if (links.length === before) break;
+        }
+      } else {
+        await first(page);
+        for (let number = 1; number <= most; number++) {
+          const found = await settled(page);
+          look ??= found.look ?? null;
+          for (const item of found.items) add({...item, page: number});
+          if (number === most) break;
+          if (found.next && found.next !== found.here) { await open(page, found.next); continue; }
+          if (!found.nextClick) break;
+          // A "next" the page's script handles: clicked, then the list waited for until it shows other posts.
+          await click(page, layout.frame || null, layout.next);
+          let moved = false;
+          for (const end = Date.now() + 10000; Date.now() < end && !moved;) {
+            await new Promise(resolve => setTimeout(resolve, 300));
+            const now = await list(page);
+            moved = now.ready && now.items.length > 0 && now.signature !== found.signature;
+          }
+          if (!moved) break;
+        }
+      }
+    } finally { await page.close(); }
+    const out = new Array(links.length);
+    let cursor = 0, done = 0;
+    async function worker() {
+      const reader = await newPage(browser, {timeout});
+      try {
+        while (cursor < links.length) {
+          const index = cursor++;
+          const link = links[index];
+          let url = link.url;
+          if (url) await open(reader, url);
+          else {
+            // Opened by clicking it on its list page (pages before it reached the same way as the list was read).
+            if (byAddress) await open(reader, pageAddress(layout.listUrl, boardUrl, link.page));
+            else {
+              await first(reader);
+              for (let number = 1; number < link.page; number++) { await click(reader, layout.frame || null, layout.next); await new Promise(resolve => setTimeout(resolve, 800)); }
+            }
+            const opened = await reader.evaluate(clickScript, {...layout, index: link.index}).catch(() => false);
+            if (!opened) { out[index] = readPost({url: null, title: link.title, body: '', date: null}); onProgress(++done, links.length); continue; }
+            await new Promise(resolve => setTimeout(resolve, 1200));
+            url = await reader.url().catch(() => null);
+          }
+          const read = await readPage(reader, layout);
+          out[index] = readPost({url, title: read.title || link.title, body: read.body, date: read.date});
+          onProgress(++done, links.length);
+        }
+      } finally { await reader.close(); }
+    }
+    // Posts opened by clicking go one after another (each needs its list page); the others in parallel.
+    const parallel = links.every(link => link.url) ? Math.min(pages, links.length) : Math.min(1, links.length);
+    await Promise.all(Array.from({length: parallel}, worker));
+    // (The first list page's iframes and script links go along: read nothing from such a page, the read way is wrong.)
+    return Object.assign(out, {look});
+  }
 }

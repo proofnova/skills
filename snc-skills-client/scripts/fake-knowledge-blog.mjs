@@ -56,11 +56,13 @@ const cookieOf = request => Object.fromEntries((request.headers.cookie || '').sp
 // custom: the boards are built like many company blogs — the list inside an iframe, each post opened by the page's
 // script (javascript: links with onclick="parent.goView('N')"), the next page by a script button, and the post's
 // title, body and date inside an iframe of the post page. Plain links (.post a.post-link) are not there.
+// Both builds have a search by title: ?q= on the board (a form), or in the custom list frame a box and a script button.
 export function createFakeKnowledgeBlog({ssoPort = 0, blogPort = 0, perPage = 20, accounts = null, pageDelay = 0, rich = false, custom = false} = {}) {
   const sessions = new Map(); // token -> employee id
   const messages = []; // sent on the messenger: {from, to, text, at}
   const logins = []; // who logged in, in order (tests: the app's own login to the task blog)
   const boards = new Map(); // board path -> [{id, title, body, author, updatedAt}]
+  const hidden = new Set(); // post ids the list leaves out (a list that misses some posts); the search still finds them
   let nextId = 1;
   const board = name => { if (!boards.has(name)) boards.set(name, []); return boards.get(name); };
   const who = request => sessions.get(cookieOf(request).snc_sso);
@@ -145,15 +147,20 @@ export function createFakeKnowledgeBlog({ssoPort = 0, blogPort = 0, perPage = 20
         <iframe id="list-frame" src="/${name}/list?page=1" style="width:100%;height:600px"></iframe>`));
       if (part === 'list') {
         const pageNo = Math.max(1, Number(url.searchParams.get('page')) || 1);
-        const shown = [...posts].sort((a, b) => b.id - a.id).slice((pageNo - 1) * perPage, pageNo * perPage);
-        const more = posts.length > pageNo * perPage;
-        return send(`<!doctype html><html><body><table class="board">${shown.map(post =>
+        // The search (by title) in the list's own frame: a box and a script button.
+        const q = (url.searchParams.get('q') ?? '').trim();
+        const matching = q ? posts.filter(post => post.title.includes(q)) : posts.filter(post => !hidden.has(post.id));
+        const shown = [...matching].sort((a, b) => b.id - a.id).slice((pageNo - 1) * perPage, pageNo * perPage);
+        const more = matching.length > pageNo * perPage;
+        return send(`<!doctype html><html><body><div class="search"><input id="kw" value="${escape(q)}"><a class="btn-search" href="#" onclick="location.replace('/${name}/list?page=1&q='+encodeURIComponent(document.getElementById('kw').value));return false;">검색</a></div>
+          <table class="board">${shown.map(post =>
           `<tr class="row"><td class="no">${post.id}</td><td class="subj"><a href="javascript:void(0)" onclick="parent.goView('${post.id}');return false;">${escape(post.title)}</a></td><td>${post.updatedAt.slice(0, 10)}</td></tr>`).join('')}</table>
-          ${more ? `<a class="pg-next" href="#" onclick="location.replace('/${name}/list?page=${pageNo + 1}');return false;">다음</a>` : ''}</body></html>`);
+          ${more ? `<a class="pg-next" href="#" onclick="location.replace('/${name}/list?page=${pageNo + 1}&q=${encodeURIComponent(q)}');return false;">다음</a>` : ''}</body></html>`);
       }
       const post = posts.find(item => item.id === seq);
       if (!post) return send(page('없음', '<p>없는 글입니다.</p>'));
-      if (part === 'view') return send(page(post.title, `<div class="top">게시판 ${escape(name)}</div><iframe id="body-frame" src="/${name}/view-body?seq=${post.id}" style="width:100%;height:600px"></iframe>`));
+      if (part === 'view') return send(page(post.title, `<div class="top">게시판 ${escape(name)}</div><iframe id="body-frame" src="/${name}/view-body?seq=${post.id}" style="width:100%;height:600px"></iframe>
+        <form method="post" action="/${name}/post/${post.id}/delete" onsubmit="return confirm('삭제할까요?')"><button class="btn-del" type="submit">삭제</button></form>`));
       return send(`<!doctype html><html><body><h2 class="view-title">${escape(post.title)}</h2><span class="date">${post.updatedAt}</span>
         <div class="content">${rich ? richBody(post.body) : `<pre>${escape(post.body)}</pre>`}</div></body></html>`);
     }
@@ -169,11 +176,15 @@ export function createFakeKnowledgeBlog({ssoPort = 0, blogPort = 0, perPage = 20
       <button type="submit">등록</button></form>`;
     if (!action) {
       const pageNo = Math.max(1, Number(url.searchParams.get('page')) || 1);
-      const shown = [...posts].sort((a, b) => b.id - a.id).slice((pageNo - 1) * perPage, pageNo * perPage);
-      const more = posts.length > pageNo * perPage;
-      return html(200, name, `<h1>${escape(name)}</h1>${canWrite ? `<a class="write" href="/${name}/write">글쓰기</a>` : ''}<ul class="post-list">${shown.map(post =>
+      // The search (by title): ?q=, a box on the board's page.
+      const q = (url.searchParams.get('q') ?? '').trim();
+      const matching = q ? posts.filter(post => post.title.includes(q)) : posts.filter(post => !hidden.has(post.id));
+      const shown = [...matching].sort((a, b) => b.id - a.id).slice((pageNo - 1) * perPage, pageNo * perPage);
+      const more = matching.length > pageNo * perPage;
+      return html(200, name, `<h1>${escape(name)}</h1><form class="search" method="get"><input name="q" class="search-box" value="${escape(q)}"><button class="search-button" type="submit">검색</button></form>
+        ${canWrite ? `<a class="write" href="/${name}/write">글쓰기</a>` : ''}<ul class="post-list">${shown.map(post =>
         `<li class="post"><a class="post-link" href="/${name}/post/${post.id}"><span class="post-title">${escape(post.title)}</span></a>
-        <span class="post-date">${post.updatedAt}</span></li>`).join('')}</ul>${more ? `<a class="next" href="/${name}?page=${pageNo + 1}">다음</a>` : ''}`);
+        <span class="post-date">${post.updatedAt}</span></li>`).join('')}</ul>${more ? `<a class="next" href="/${name}?page=${pageNo + 1}${q ? '&amp;q=' + encodeURIComponent(q) : ''}">다음</a>` : ''}`);
     }
     if (action === 'write') {
       if (!canWrite) return html(403, '권한 없음', '<p>다른 사람의 게시판입니다.</p>');
@@ -212,7 +223,7 @@ export function createFakeKnowledgeBlog({ssoPort = 0, blogPort = 0, perPage = 20
   const blogUrl = () => `http://localhost:${blogPortNow ||= blog.address()?.port ?? 0}`;
   const ready = Promise.all([new Promise(r => sso.listen(ssoPort, '127.0.0.1', r)), new Promise(r => blog.listen(blogPort, '127.0.0.1', r))]).then(() => { ssoUrl(); blogUrl(); });
   return {
-    ready, ssoUrl, blogUrl, boards, logins, failures, messages,
+    ready, ssoUrl, blogUrl, boards, logins, failures, messages, hidden,
     // For tests: what a person writes on the blog directly.
     write(name, {title, body, author = 'someone', updatedAt = new Date().toISOString()}) {
       const post = {id: nextId++, title, body, author, updatedAt};

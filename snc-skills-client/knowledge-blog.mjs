@@ -36,7 +36,13 @@ const isoOf = value => { const time = new Date(value).getTime(); return Number.i
 //   idPattern — a regular expression whose first group is that number (e.g. goView\('(\d+)'\))
 //   postUrl   — a post's address made from that number, {id}
 //   postFrame — the iframe that holds the post's title, body and date (empty: the page itself)
-export const layoutKeys = ['item', 'link', 'title', 'next', 'postTitle', 'postBody', 'postDate', 'frame', 'listUrl', 'idFrom', 'idPattern', 'postUrl', 'postFrame'];
+// The board's search (검색), to find a post by its title before posting it and to find copies of it:
+//   searchUrl    — the search results' address, {query} the words searched ({board}: the board's address)
+//   searchInput  — else the search box on the board's page (in frame when the list is in an iframe), and
+//   searchButton — its search button (empty: Enter). The results are read like the list (item, link, next).
+export const layoutKeys = ['item', 'link', 'title', 'next', 'postTitle', 'postBody', 'postDate', 'frame', 'listUrl', 'idFrom', 'idPattern', 'postUrl', 'postFrame',
+  'searchUrl', 'searchInput', 'searchButton'];
+export const canSearch = layout => Boolean(layout?.searchUrl || layout?.searchInput);
 export const requiredLayout = ['item', 'link', 'postBody'];
 export const layoutReady = layout => requiredLayout.every(key => typeof layout?.[key] === 'string' && layout[key].trim());
 export const defaultLayout = {
@@ -100,6 +106,25 @@ export function compare(local, remote) {
   return plan;
 }
 export const planCounts = plan => Object.fromEntries(Object.entries(plan).map(([key, list]) => [key, list.length]));
+
+// ── Copies: the same document (the same [SNC id=…]) posted more than once ──
+// remote: the posts read (with id); kept: {id: url} of the post the app knows it put there (its posted address).
+// One post of each document stays: the one changed last (its marker's time, or the blog's date if edited there),
+// then the one at the known address, then the first posted (earliest date). The others are copies to delete —
+// only those with an address (a post opened by clicking cannot be deleted by the app).
+export function copiesOf(remote, kept = {}) {
+  const groups = new Map();
+  for (const post of remote) if (post.id) { if (!groups.has(post.id)) groups.set(post.id, []); groups.get(post.id).push(post); }
+  const keep = [], copies = [];
+  for (const [id, posts] of groups) {
+    const order = [...posts].sort((a, b) => (b.updated ?? '').localeCompare(a.updated ?? '') || (Number(b.url && b.url === kept[id]) - Number(a.url && a.url === kept[id]))
+      || (a.blogDate ?? '').localeCompare(b.blogDate ?? '') || Number(Boolean(b.url)) - Number(Boolean(a.url)));
+    keep.push(order[0]);
+    // (Two reads of one address are one post.)
+    for (const post of order.slice(1)) if (post.url && post.url !== order[0].url && !copies.some(copy => copy.url === post.url)) copies.push({...post, keep: order[0].url ?? null});
+  }
+  return {keep, copies};
+}
 
 // ── Local documents of each map ──
 function frontmatter(text) {
@@ -255,6 +280,11 @@ export const configured = settings => Object.fromEntries(Object.entries(sites).m
 
 // ── The upload request Codex gets ──
 // learnFirst: Codex posts only the first one and saves the way it did it; the app posts the rest by itself with it.
+// Posted twice is what must not happen: a post without an address is looked for on the board first (its title in the
+// board's search, the [SNC id=…] line in what is found), and every post's address is written down (posted.json), so
+// the app checks it at that address the next time and never posts it again.
+const checkFirst = '먼저 게시판 검색으로 그 제목을 찾아, 본문 끝에 같은 [SNC id=…] 줄이 있는 글이 이미 있는지 확인한다(검색이 없으면 목록에서 찾는다). 있으면 새로 쓰지 않고 그 글을 수정 화면으로 연다(같은 글을 두 번 올리지 않는다).';
+const record = 'posted.json(작업 폴더)에 [{"id": "list.json의 id", "url": "그 글의 주소"}, …] 형식으로 글마다 주소를 남긴다(이미 있던 글을 고쳤으면 그 글의 주소). 앱은 다음 비교 때 이 주소로 글을 확인한다.';
 export function uploadRequest({board, url, folder, list, learnFirst = false}) {
   const name = boardNames[board];
   if (learnFirst) return [
@@ -263,8 +293,8 @@ export function uploadRequest({board, url, folder, list, learnFirst = false}) {
     `작업 폴더의 list.json에 올릴 글 목록이 있고, 글마다 파일이 하나씩 있다(첫 줄이 제목, 둘째 줄부터 끝까지가 본문).`,
     '순서:',
     `1. browser_open으로 ${url} 을 열어 게시판을 확인한다. 로그인 화면이 나오면 멈추고 "블로그 로그인이 필요합니다"라고 알린다(비밀번호는 입력하지 않는다).`,
-    '2. list.json의 첫 글 하나만: url이 있으면 그 글을 열어 수정 화면으로, 없으면 글쓰기 화면으로 간다. 제목 칸에 제목, 본문 칸에 본문 전체를 그대로 넣는다(맨 끝 [SNC id=… updated=… hash=…] 줄까지 한 글자도 바꾸지 않는다). 등록(저장)을 누른다.',
-    '3. 등록 뒤 글 화면에 제목과 [SNC id=…] 줄이 보이는지 browser_read로 확인한다.',
+    '2. list.json의 첫 글 하나만: url이 있으면 그 글을 열어 수정 화면으로 간다. url이 없으면 ' + checkFirst + ' 그런 글이 없을 때만 글쓰기 화면으로 간다. 제목 칸에 제목, 본문 칸에 본문 전체를 그대로 넣는다(맨 끝 [SNC id=… updated=… hash=…] 줄까지 한 글자도 바꾸지 않는다). 등록(저장)을 누른다.',
+    '3. 등록 뒤 글 화면에 제목과 [SNC id=…] 줄이 보이는지 browser_read로 확인하고, ' + record,
     '4. 아래 [지식 블로그 글쓰기·수정] 안내대로 조작 방법(선택자)을 저장하고 멈춘다. 나머지 글은 올리지 않는다(앱이 올린다).',
     '   화면이 앱이 따라 할 수 없는 구조여서(다른 사이트의 iframe 편집기, 선택자로 잡히지 않는 칸 등) 방법을 저장할 수 없으면, 그 이유를 알리고 나머지 글도 직접 올린다.',
     '5. 올린 글, 저장한 방법, 실패한 것이 있으면 이유를 짧게 보고한다.',
@@ -276,8 +306,8 @@ export function uploadRequest({board, url, folder, list, learnFirst = false}) {
     `작업 폴더의 list.json에 올릴 글 목록이 있고, 글마다 파일이 하나씩 있다(첫 줄이 제목, 둘째 줄부터 끝까지가 본문).`,
     '순서:',
     `1. browser_open으로 ${url} 을 열어 게시판을 확인한다. 로그인 화면이 나오면 멈추고 "블로그 로그인이 필요합니다"라고 알린다(비밀번호는 입력하지 않는다).`,
-    '2. 글마다: list.json의 url이 있으면 그 글을 열어 수정 화면으로, 없으면 글쓰기 화면으로 간다. 제목 칸에 제목, 본문 칸에 본문 전체를 그대로 넣는다(맨 끝 [SNC id=… updated=… hash=…] 줄까지 한 글자도 바꾸지 않는다). 등록(저장)을 누른다.',
-    '3. 등록 뒤 글 화면에 제목과 [SNC id=…] 줄이 보이는지 browser_read로 확인한다.',
+    '2. 글마다: list.json의 url이 있으면 그 글을 열어 수정 화면으로 간다. url이 없으면 ' + checkFirst + ' 그런 글이 없을 때만 글쓰기 화면으로 간다. 제목 칸에 제목, 본문 칸에 본문 전체를 그대로 넣는다(맨 끝 [SNC id=… updated=… hash=…] 줄까지 한 글자도 바꾸지 않는다). 등록(저장)을 누른다.',
+    '3. 등록 뒤 글 화면에 제목과 [SNC id=…] 줄이 보이는지 browser_read로 확인하고, ' + record,
     '4. 다 올리면 올린 개수, 실패한 글과 이유를 짧게 보고한다.',
     '파일을 고치거나 새로 만들지 않는다. 다른 게시판이나 다른 글은 건드리지 않는다.',
   ].join('\n');
@@ -300,8 +330,23 @@ export function learnRequest({url, folder, site = 'knowledge', reason = ''}) {
     '   frame: 목록이 iframe 안이면 그 iframe 선택자 · listUrl: 페이지를 주소로 넘기면 그 주소 규칙({page}는 페이지 번호, 아니면 빈 문자열)',
     '   글 링크가 실제 주소가 아니면: idFrom(글 번호가 든 속성, 예: onclick, href, data-seq) · idPattern(그 값에서 글 번호를 첫 번째 괄호로 잡는 정규식, 예: goView\\(\'(\\d+)\'\\)) · postUrl(글 번호로 글 화면을 여는 주소, {id}가 글 번호)',
     '   postTitle: 글 화면의 제목 · postBody: 글 화면의 본문 · postDate: 글 화면의 작성·수정 날짜(없으면 빈 문자열) · postFrame: 글 화면의 제목·본문이 iframe 안이면 그 iframe 선택자',
-    '4. 정한 방법으로 실제로 확인한다: 목록에서 글이 여러 개 잡히는지, 다음 페이지로 넘어가는지, 글 화면을 주소로 열었을 때 제목·본문·날짜가 잡히는지. 앱이 올린 글(본문 끝에 [SNC id=… updated=… hash=…] 줄이 있는 글)이 있으면 그 글을 찾아 본문에서 그 줄까지 읽히는지 꼭 확인한다.',
-    `5. layout.json에 {"item": "...", "link": "...", "title": "...", "next": "...", "frame": "...", "listUrl": "...", "idFrom": "...", "idPattern": "...", "postUrl": "...", "postTitle": "...", "postBody": "...", "postDate": "...", "postFrame": "...", "checked": {"listItems": 목록에서 잡힌 글 수, "firstTitle": "첫 글 제목", "markers": 본문에서 [SNC id= 줄을 읽은 글 수}} 형식으로 저장한다(쓰지 않는 항목은 빈 문자열).`,
+    '   게시판 검색(앱이 글을 올리기 전에 이미 있는지, 같은 글이 두 번 올라갔는지 찾는 데 쓴다): searchUrl(검색 결과를 주소로 열 수 있으면 그 주소 규칙, {query}가 검색어) · 아니면 searchInput(게시판 화면의 검색 칸, 목록이 iframe 안이면 그 안의 칸)과 searchButton(검색 단추, Enter로 찾으면 빈 문자열). 검색 결과는 목록과 같은 item·link로 읽힌다(다르면 알린다).',
+    '4. 정한 방법으로 실제로 확인한다: 목록에서 글이 여러 개 잡히는지, 다음 페이지로 넘어가는지, 글 화면을 주소로 열었을 때 제목·본문·날짜가 잡히는지, 글 하나의 제목으로 검색하면 그 글이 결과에 나오는지. 앱이 올린 글(본문 끝에 [SNC id=… updated=… hash=…] 줄이 있는 글)이 있으면 그 글을 찾아 본문에서 그 줄까지 읽히는지 꼭 확인한다.',
+    `5. layout.json에 {"item": "...", "link": "...", "title": "...", "next": "...", "frame": "...", "listUrl": "...", "idFrom": "...", "idPattern": "...", "postUrl": "...", "postTitle": "...", "postBody": "...", "postDate": "...", "postFrame": "...", "searchUrl": "...", "searchInput": "...", "searchButton": "...", "checked": {"listItems": 목록에서 잡힌 글 수, "firstTitle": "첫 글 제목", "markers": 본문에서 [SNC id= 줄을 읽은 글 수}} 형식으로 저장한다(쓰지 않는 항목은 빈 문자열).`,
     '6. 정한 조회 방법과 확인 결과를 짧게 보고한다.',
+  ].join('\n');
+}
+
+// ── The request Codex gets to delete the copies (the app has no way to delete learned yet, or it failed) ──
+// copies: [{id, title, url, keep}] — each a post to delete, keep the address of the one that stays.
+export function copiesRequest({board, url, copies}) {
+  return [
+    `지식 블로그의 ${boardNames[board]} 게시판(${url})에 같은 글이 두 번 이상 올라가 있다. 글마다 1개만 남기고 아래 중복 글 ${copies.length}개를 삭제해줘.`,
+    '순서:',
+    '1. 글마다 그 주소를 열어, 본문 끝 [SNC id=…] 줄의 id가 아래 id와 같은지 확인한다. 다르거나 그 줄이 없으면 지우지 않고 알린다(앱이 올린 글이 아니다).',
+    '2. 같으면 삭제 단추로 삭제한다. "남길 글" 주소의 글은 절대 지우지 않는다.',
+    '3. 삭제에 쓴 방법(글 화면의 삭제 단추, 확인 창의 확인 단추)을 아래 [지식 블로그 글쓰기·수정·삭제] 조작 방법 파일의 "delete"에 저장한다(다음부터 앱이 바로 지운다). 파일의 다른 항목은 그대로 둔다.',
+    '4. 다 지우면 지운 개수와 지우지 못한 글·이유를 짧게 보고한다.',
+    ...copies.map(copy => `- id=${copy.id} · ${copy.title} · 지울 글 ${copy.url}${copy.keep ? ` · 남길 글 ${copy.keep}` : ''}`),
   ].join('\n');
 }

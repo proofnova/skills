@@ -3,12 +3,14 @@
 // posting goes to Codex in 명령 프롬프트. The addresses, accounts and layouts of every blog (the knowledge blog and the
 // task blog of 대시보드) are set in one place: 설정 › 블로그 연결 (mountBlogSettings).
 const boardNames = {common: '지식 지도', personal: '개별 지식 지도', resources: '리소스 지도', task: 'task', 'task-end': 'task-end'};
-const countNames = [['same', '같음'], ['upload', '블로그에 없음'], ['download', '블로그에만 있음'], ['toBlog', '앱이 최신'], ['toApp', '블로그가 최신']];
+const countNames = [['same', '같음'], ['upload', '블로그에 없음'], ['download', '블로그에만 있음'], ['toBlog', '앱이 최신'], ['toApp', '블로그가 최신'], ['copies', '중복']];
 const layoutFields = [['item', '목록의 글 하나'], ['link', '글 링크'], ['title', '목록의 제목'], ['next', '다음 페이지 링크'],
   ['postTitle', '글 화면 제목'], ['postBody', '글 화면 본문'], ['postDate', '글 화면 날짜'],
   // The blog's own read way (조회 방법), when its pages are not plain links (Codex fills them in as it learns).
   ['frame', '목록 iframe'], ['listUrl', '목록 페이지 주소 규칙 ({page})'], ['idFrom', '글 번호가 든 속성'], ['idPattern', '글 번호 정규식'],
-  ['postUrl', '글 주소 규칙 ({id})'], ['postFrame', '글 화면 iframe']];
+  ['postUrl', '글 주소 규칙 ({id})'], ['postFrame', '글 화면 iframe'],
+  // The board's search: the app looks a post up before posting it and finds copies posted twice.
+  ['searchUrl', '검색 결과 주소 규칙 ({query})'], ['searchInput', '검색 칸'], ['searchButton', '검색 단추']];
 
 function el(tag, text, className) {
   const node = document.createElement(tag);
@@ -91,7 +93,7 @@ export function mountBlogSettings(root, {api, onSaved = () => {}}) {
     // 학습한 조작 방법: how Codex worked the blog's write page and the messenger, which the app now does by itself.
     const ways = el('fieldset', null, 'settings-group blog-settings-group blog-recipes');
     ways.append(el('legend', '학습한 조작 방법'), el('p', 'Codex가 블로그 글쓰기·삭제와 메신저 보내기를 한 번 하면서 화면 조작 방법을 저장합니다. 그 뒤로는 앱이 그 방법으로 바로 처리하고, 안 되면 Codex가 다시 익혀 고칩니다.', 'form-note'));
-    for (const [kind, name] of [['knowledge', '지식 블로그 글쓰기·수정'], ['task', 'task 블로그 글쓰기·삭제'], ['messenger', '메신저 보내기']]) {
+    for (const [kind, name] of [['knowledge', '지식 블로그 글쓰기·수정·삭제'], ['task', 'task 블로그 글쓰기·삭제'], ['messenger', '메신저 보내기']]) {
       const kept = state.recipes?.[kind];
       const line = el('div', null, 'blog-recipe');
       line.dataset.recipe = kind;
@@ -170,7 +172,8 @@ export function mountKnowledgeBlog(root, {api, boards, progress, auto = true}) {
         counts.append(item);
       }
       card.append(counts, el('p', `마지막 비교 ${new Date(last.at).toLocaleString('ko-KR')}${last.taken ? ` · 받은 글 ${last.taken}개` : ''}` +
-        (last.upload?.count ? ` · 올릴 글 ${last.upload.count}개 준비` : ''), 'form-note'));
+        (last.upload?.count ? ` · 올릴 글 ${last.upload.count}개 준비` : '') + (last.removed ? ` · 중복 삭제 ${last.removed}개` : ''), 'form-note'));
+      if (last.counts.copies && !last.removed && !last.copies) card.append(el('p', `같은 글이 두 번 이상 올라간 중복 ${last.counts.copies}개: "블로그에 올리기"를 누르면 글마다 1개만 남기고 삭제합니다.`, 'form-note'));
     }
     const actions = el('div', null, 'knowledge-blog-actions');
     // Pressable while another board's job runs: the press waits its turn in 블로그 작업 (명령 프롬프트).

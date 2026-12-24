@@ -84,22 +84,31 @@ function httpReader(fake) {
     return response.text();
   };
   const text = html => html.replace(/<[^>]+>/gu, '').replace(/&lt;/gu, '<').replace(/&gt;/gu, '>').replace(/&quot;/gu, '"').replace(/&#39;/gu, "'").replace(/&amp;/gu, '&');
+  const one = async url => {
+    const post = await get(url);
+    const title = /<h1 class="post-title">([\s\S]*?)<\/h1>/u.exec(post);
+    if (!title) return null;
+    return readPost({url, title: text(title[1]), body: text(/<div class="post-body">([\s\S]*?)<\/div>/u.exec(post)[1]), date: /<time class="post-date">([^<]+)</u.exec(post)[1]});
+  };
+  const hidden = new Set(); // addresses the list does not show (a list the read way misses in part)
+  async function listed(board, start, hide = hidden) {
+    const out = [];
+    let next = start;
+    while (next) {
+      const html = await get(next);
+      for (const [, href] of html.matchAll(/class="post-link" href="([^"]+)"/gu))
+        if (!hide.has(new URL(href, board).href)) out.push(await one(new URL(href, board).href));
+      const more = /class="next" href="([^"]+)"/u.exec(html);
+      next = more ? new URL(more[1].replaceAll('&amp;', '&'), board).href : null;
+    }
+    return out;
+  }
   return {
-    async posts(board) {
-      const out = [];
-      let next = board;
-      while (next) {
-        const html = await get(next);
-        for (const [, href] of html.matchAll(/class="post-link" href="([^"]+)"/gu)) {
-          const post = await get(new URL(href, board).href);
-          out.push(readPost({url: new URL(href, board).href, title: text(/<h1 class="post-title">([\s\S]*?)<\/h1>/u.exec(post)[1]),
-            body: text(/<div class="post-body">([\s\S]*?)<\/div>/u.exec(post)[1]), date: /<time class="post-date">([^<]+)</u.exec(post)[1]}));
-        }
-        const more = /class="next" href="([^"]+)"/u.exec(html);
-        next = more ? new URL(more[1].replaceAll('&amp;', '&'), board).href : null;
-      }
-      return out;
-    },
+    hidden, searched: [],
+    posts: board => listed(board, board),
+    // The board's search (by title), and one post at its address.
+    async search(board, layout, query) { this.searched.push(query); return listed(board, board + '?q=' + encodeURIComponent(query), new Set()); },
+    read: url => one(url),
     // The company login (SSO) with the account and password from 설정.
     // The link of the menu named `name` on the page at `url`.
     async menuLink({url, name}) {
@@ -134,8 +143,9 @@ function learnedReader(fake, fail = {}) {
       done.push(['write', title]);
       return {url: new URL(response.headers.get('location'), boardUrl).href, shown: true};
     },
-    async remove({postUrl}) {
+    async remove({postUrl, expect = null}) {
       if (fail.remove) throw new Error(fail.remove);
+      if (expect && !(await (await fetch(postUrl, {headers: {cookie: reader.cookie()}})).text()).replace(/\s+/gu, '').includes(expect.replace(/\s+/gu, ''))) throw new Error('not that post');
       await post(postUrl + '/delete', {});
       done.push(['remove', postUrl]);
       return {removed: true};
@@ -218,7 +228,7 @@ test('sync with the knowledge blog: compare, take what is new, prepare the rest 
   // 공통: initial setup — the app's 3 public pages go up (by Codex), the blog-only page comes down.
   await service.start('common', 'sync');
   const first = await service.wait();
-  assert.deepEqual(first.counts, {same: 0, upload: 3, download: 1, toBlog: 0, toApp: 0});
+  assert.deepEqual(first.counts, {same: 0, upload: 3, download: 1, toBlog: 0, toApp: 0, copies: 0});
   assert.equal(first.taken, 1);
   assert.deepEqual(indexed.map(doc => doc.id), ['wiki/blog-only'], 'the page from the blog is searchable');
   assert.match(first.upload.request, /지식 블로그의 지식 지도 게시판/u);
@@ -227,7 +237,7 @@ test('sync with the knowledge blog: compare, take what is new, prepare the rest 
   assert.equal(await postAs(fake, reader.cookie(), blog + '/common', first.upload.folder), 3);
   await service.start('common', 'compare');
   const second = await service.wait();
-  assert.deepEqual(second.counts, {same: 4, upload: 0, download: 0, toBlog: 0, toApp: 0}, 'after Codex posted: all the same (5 posts over 2 pages)');
+  assert.deepEqual(second.counts, {same: 4, upload: 0, download: 0, toBlog: 0, toApp: 0, copies: 0}, 'after Codex posted: all the same (5 posts over 2 pages)');
 
   // Edited on the blog later: the blog's is newer → the app takes it.
   const posted = [...fake.boards.get('common')].find(post => post.title === '가 문서');
@@ -247,7 +257,7 @@ test('sync with the knowledge blog: compare, take what is new, prepare the rest 
   await postAs(fake, reader.cookie(), blog + '/personal/E1001', mine.upload.folder);
   fake.write('personal/E1001', {title: '학습', body: postBody({id: 'lesson/1b2c3d4e-0000-4000-8000-000000000001', content: '배포 전 회귀 시험을 돌린다.', updated: '2026-12-21T00:00:00.000Z'})});
   await service.start('personal', 'sync');
-  assert.deepEqual((await service.wait()).counts, {same: 1, upload: 0, download: 1, toBlog: 0, toApp: 0});
+  assert.deepEqual((await service.wait()).counts, {same: 1, upload: 0, download: 1, toBlog: 0, toApp: 0, copies: 0});
   const list = await lessons.list();
   assert(list.some(lesson => lesson.id === '1b2c3d4e-0000-4000-8000-000000000001' && /회귀 시험/u.test(lesson.text)));
   await service.start('personal', 'compare');
@@ -535,4 +545,109 @@ test('compare: a post the blog only shows differently is the same; real edits go
   assert.deepEqual(compare([changed], [post]).toBlog.map(item => [item.id, item.url]), [['wiki/a', 'u']]);
   // …unless the blog's post is dated after the app's change.
   assert.deepEqual(compare([changed], [{...edited, blogDate: '2026-12-20T00:00:00.000Z'}]).toApp.map(item => item.id), ['wiki/a']);
+});
+
+// The same post put on the blog more than once (12-24): one stays, the copies are deleted; a post the list misses is
+// found at the address written down when it was posted, or in the board's search, and is not posted again.
+test('copies: one post of each document stays — the one changed last, then the known address, then the first posted', async () => {
+  const {copiesOf} = await import('../knowledge-blog.mjs');
+  const post = (url, updated, blogDate, id = 'wiki/a') => ({id, url, updated, blogDate, title: id});
+  const older = post('u1', '2026-12-01T00:00:00.000Z', '2026-12-02T00:00:00.000Z');
+  const first = post('u2', '2026-12-05T00:00:00.000Z', '2026-12-06T00:00:00.000Z');
+  const second = post('u3', '2026-12-05T00:00:00.000Z', '2026-12-07T00:00:00.000Z');
+  const other = post('u4', '2026-12-05T00:00:00.000Z', '2026-12-07T00:00:00.000Z', 'wiki/b');
+  const plain = copiesOf([older, second, first, other]);
+  assert.deepEqual(plain.keep.map(item => item.url), ['u2', 'u4']);
+  assert.deepEqual(plain.copies.map(item => [item.url, item.keep]), [['u3', 'u2'], ['u1', 'u2']]);
+  // The address the app wrote down wins among equals.
+  assert.deepEqual(copiesOf([older, second, first], {'wiki/a': 'u3'}).keep.map(item => item.url), ['u3']);
+  // A post with no address (opened by clicking) is never a copy to delete; one address read twice is one post.
+  assert.deepEqual(copiesOf([first, {...older, url: null}, {...first}]).copies, []);
+});
+
+test('no post twice: found at its written-down address or in the search; copies deleted the learned way', async t => {
+  const temp = await mkdtemp(path.join(os.tmpdir(), 'snc-copies-'));
+  const fake = createFakeKnowledgeBlog();
+  await fake.ready;
+  t.after(async () => { await fake.close(); await rm(temp, {recursive: true, force: true}); });
+  const knowledge = path.join(temp, 'knowledge');
+  await mkdir(path.join(knowledge, 'wiki'), {recursive: true});
+  for (const name of ['a', 'b', 'c', 'd'])
+    await writeFile(path.join(knowledge, 'wiki', name + '.md'), `---\nid: snc-${name}\ntitle: ${name} 문서\nupdated: 2026-11-01\nvisibility: public\n---\n\n# ${name}\n본문 ${name}\n`);
+  const store = createBlogStore(temp);
+  const reader = learnedReader(fake);
+  const service = createKnowledgeBlogService({file: path.join(temp, 'blog.json'), store, knowledgeRoot: knowledge, lessons: () => null, projects: async () => [], reader});
+  const blog = fake.blogUrl();
+  await service.save({urls: {common: blog + '/common', personal: blog + '/personal', resources: blog + '/resources'}, login: {account: 'E8001', password: 'pw'},
+    layouts: {knowledge: {layout: {...defaultLayout, searchUrl: '{board}?q={query}'}}}});
+  const docs = Object.fromEntries((await (await import('../knowledge-blog.mjs')).commonDocuments(knowledge, store)).map(doc => [doc.id.slice('wiki/snc-'.length), doc]));
+  const put = (name, day) => fake.write('common', {title: docs[name].title, body: postBody(docs[name]), author: 'E8001', updatedAt: `2026-12-0${day}T00:00:00.000Z`});
+  // a: posted three times. b: posted, the list misses it, Codex wrote its address down. c: posted, the list misses
+  // it, no address — the search finds it. d: not on the blog.
+  const a1 = put('a', 1), a2 = put('a', 2), a3 = put('a', 3), b = put('b', 4), c = put('c', 5);
+  reader.hidden.add(`${blog}/common/post/${b.id}`).add(`${blog}/common/post/${c.id}`);
+  await mkdir(path.join(store.root, 'outbox', 'common'), {recursive: true});
+  await writeFile(path.join(store.root, 'outbox', 'common', 'posted.json'), JSON.stringify([{id: 'wiki/snc-b', url: `${blog}/common/post/${b.id}`}]));
+
+  // Compare only: counted, nothing deleted or posted.
+  await service.start('common', 'compare');
+  const compared = await service.wait();
+  assert.deepEqual(compared.counts, {same: 3, upload: 1, download: 0, toBlog: 0, toApp: 0, copies: 2});
+  assert.deepEqual(compared.found, {byAddress: 1, bySearch: 1});
+  assert.deepEqual(reader.searched, ['c 문서', 'd 문서']);
+  assert.equal(fake.boards.get('common').length, 5);
+
+  // 블로그에 올리기, the ways learned: the two later copies of a deleted (the first posted stays), d posted once.
+  const way = {button: 'a.write', title: 'input[name=title]', body: 'textarea[name=body]', submit: 'button[type=submit]'};
+  await mkdir(path.join(store.root, 'recipes'), {recursive: true});
+  await writeFile(path.join(store.root, 'recipes', 'knowledge.json'), JSON.stringify({write: way, delete: {button: '.post-delete'}}));
+  await service.start('common', 'prepare');
+  const prepared = await service.wait();
+  assert.equal(prepared.removed, 2);
+  assert.equal(prepared.posted, 1);
+  assert.deepEqual(reader.done.filter(([kind]) => kind === 'remove').map(([, url]) => url).sort(), [`${blog}/common/post/${a2.id}`, `${blog}/common/post/${a3.id}`]);
+  const left = fake.boards.get('common');
+  assert.deepEqual(left.filter(post => post.title === 'a 문서').map(post => post.id), [a1.id]);
+  assert.equal(left.filter(post => post.title === 'd 문서').length, 1);
+  const addresses = JSON.parse(await readFile(path.join(store.root, 'posted.json'), 'utf8'))[`common ${blog}/common`];
+  assert.equal(addresses['wiki/snc-a'], `${blog}/common/post/${a1.id}`);
+  assert.equal(addresses['wiki/snc-d'], `${blog}/common/post/${left.find(post => post.title === 'd 문서').id}`);
+
+  // Again: nothing missing, nothing twice — d is not posted a second time even when the list misses it now.
+  reader.hidden.add(addresses['wiki/snc-d']);
+  await service.start('common', 'prepare');
+  const again = await service.wait();
+  assert.deepEqual(again.counts, {same: 4, upload: 0, download: 0, toBlog: 0, toApp: 0, copies: 0});
+  assert.equal(again.upload.count, 0);
+  assert.equal(fake.boards.get('common').length, 4);
+});
+
+test('no post twice: copies the app cannot delete go to Codex, who checks each [SNC id=…] and saves the way', async t => {
+  const temp = await mkdtemp(path.join(os.tmpdir(), 'snc-copies-codex-'));
+  const fake = createFakeKnowledgeBlog();
+  await fake.ready;
+  t.after(async () => { await fake.close(); await rm(temp, {recursive: true, force: true}); });
+  const knowledge = path.join(temp, 'knowledge');
+  await mkdir(path.join(knowledge, 'wiki'), {recursive: true});
+  await writeFile(path.join(knowledge, 'wiki', 'a.md'), '---\nid: snc-a\ntitle: a 문서\nupdated: 2026-11-01\nvisibility: public\n---\n\n# a\n');
+  await writeFile(path.join(knowledge, 'wiki', 'e.md'), '---\nid: snc-e\ntitle: e 문서\nupdated: 2026-11-01\nvisibility: public\n---\n\n# e\n');
+  const store = createBlogStore(temp);
+  const reader = httpReader(fake);
+  const service = createKnowledgeBlogService({file: path.join(temp, 'blog.json'), store, knowledgeRoot: knowledge, lessons: () => null, projects: async () => [], reader});
+  const blog = fake.blogUrl();
+  await service.save({urls: {common: blog + '/common', personal: blog + '/personal', resources: blog + '/resources'}, login: {account: 'E8002', password: 'pw'},
+    layouts: {knowledge: {layout: defaultLayout}}});
+  const [doc] = (await (await import('../knowledge-blog.mjs')).commonDocuments(knowledge, store)).filter(item => item.id === 'wiki/snc-a');
+  fake.write('common', {title: doc.title, body: postBody(doc), updatedAt: '2026-12-01T00:00:00.000Z'});
+  const copy = fake.write('common', {title: doc.title, body: postBody(doc), updatedAt: '2026-12-02T00:00:00.000Z'});
+  await service.start('common', 'prepare');
+  const result = await service.wait();
+  assert.equal(result.copies.count, 1);
+  assert.equal(result.copies.inUpload, true);
+  // One request for the board: the copies first, then the post the blog lacks — looked for first, its address written down.
+  assert.match(result.upload.request, /같은 글이 두 번 이상 올라가 있다\. 글마다 1개만 남기고 아래 중복 글 1개를 삭제해줘/u);
+  assert(result.upload.request.includes(`id=wiki/snc-a · a 문서 · 지울 글 ${blog}/common/post/${copy.id} · 남길 글 ${blog}/common/post/${copy.id - 1}`));
+  assert.match(result.upload.request, /"delete"에 저장한다/u);
+  assert.match(result.upload.request, /먼저 게시판 검색으로 그 제목을 찾아[\s\S]*같은 글을 두 번 올리지 않는다[\s\S]*posted\.json/u);
+  assert.equal(fake.boards.get('common').length, 2);
 });
