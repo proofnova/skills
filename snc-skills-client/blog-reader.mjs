@@ -337,15 +337,22 @@ export function createBlogReader({endpoint, pages = 4, timeout = 20000}) {
           await fill(page, way.frame, way.body, body);
           const before = await page.url();
           await click(page, null, way.submit);
-          let here = before, shown = false;
+          let here = before, shown = false, sent = false;
           for (const end = Date.now() + timeout; Date.now() < end;) {
             await new Promise(resolve => setTimeout(resolve, 400));
             here = await page.url().catch(() => here);
-            // (Spaces left out: the blog may show the marker's spaces as non-breaking ones.)
-            shown = await page.evaluate(line => document.readyState === 'complete' && (document.body?.innerText ?? '').replace(/\s+/gu, '').includes(line.replace(/\s+/gu, '')), marker).catch(() => false);
-            if (shown || (here !== before && await page.evaluate(() => document.readyState === 'complete').catch(() => false))) break;
+            if (here !== before) {
+              if (!await page.evaluate(() => document.readyState === 'complete').catch(() => false)) continue;
+              // (Spaces left out: the blog may show the marker's spaces as non-breaking ones.)
+              shown = await page.evaluate(line => (document.body?.innerText ?? '').replace(/\s+/gu, '').includes(line.replace(/\s+/gu, '')), marker).catch(() => false);
+              sent = true;
+              break;
+            }
+            // The same address: sent once the write form is gone (a page that posts without leaving). The marker on
+            // this page is the editor's own text, not the post — it says nothing, and this is not the post's address.
+            if (!await page.evaluate(selector => Boolean(document.querySelector(selector)), way.title).catch(() => true)) { sent = true; break; }
           }
-          if (here === before && !shown) throw new Error('등록 단추를 눌렀지만 화면이 그대로입니다.');
+          if (!sent) throw new Error('등록 단추를 눌렀지만 화면이 그대로입니다.');
           return {url: shown ? here : null, shown};
         } finally { await page.close(); }
       });
@@ -360,13 +367,14 @@ export function createBlogReader({endpoint, pages = 4, timeout = 20000}) {
         const page = await newPage(browser, {timeout});
         try {
           await open(page, postUrl);
+          // Whether the page (its iframes too) shows the text the post must have.
+          const shows = () => page.evaluate(new Function('line', `const texts = [document.body?.innerText ?? ''];
+            for (const frame of document.querySelectorAll('iframe')) { try { texts.push(frame.contentDocument?.body?.innerText ?? ''); } catch {} }
+            return texts.join(' ').replace(/\\s+/g, '').includes(line.replace(/\\s+/g, ''));`), expect).catch(() => false);
           if (expect) {
-            let shows = false;
-            for (const end = Date.now() + 5000; !shows && Date.now() < end; await new Promise(resolve => setTimeout(resolve, 250)))
-              shows = await page.evaluate(new Function('line', `const texts = [document.body?.innerText ?? ''];
-                for (const frame of document.querySelectorAll('iframe')) { try { texts.push(frame.contentDocument?.body?.innerText ?? ''); } catch {} }
-                return texts.join(' ').replace(/\\s+/g, '').includes(line.replace(/\\s+/g, ''));`), expect).catch(() => false);
-            if (!shows) throw new Error(`지울 글이 맞는지 확인하지 못했습니다(${expect} 없음).`);
+            let there = false;
+            for (const end = Date.now() + 5000; !there && Date.now() < end; await new Promise(resolve => setTimeout(resolve, 250))) there = await shows();
+            if (!there) throw new Error(`지울 글이 맞는지 확인하지 못했습니다(${expect} 없음).`);
           }
           await waitFor(page, null, way.button, '삭제 단추');
           const dialog = browser.once('Page.javascriptDialogOpening', page.sessionId, timeout)
@@ -378,6 +386,12 @@ export function createBlogReader({endpoint, pages = 4, timeout = 20000}) {
             if (await page.url().catch(() => postUrl) !== postUrl) break;
           }
           void dialog;
+          // Deleted only when the address no longer shows that post (a button that did nothing is not a deletion).
+          if (expect) {
+            await page.goto(postUrl).catch(() => {});
+            await new Promise(resolve => setTimeout(resolve, 1200));
+            if (await shows()) throw new Error('삭제 단추를 눌렀지만 글이 그대로 있습니다.');
+          }
           return {removed: true};
         } finally { await page.close(); }
       });
@@ -465,15 +479,16 @@ export function createBlogReader({endpoint, pages = 4, timeout = 20000}) {
         const page = await newPage(browser, {timeout});
         try {
           await page.goto(url);
-          const read = await readPage(page, layout);
+          const read = await readPage(page, layout, 8000);
           return read.body ? readPost({url, title: read.title, body: read.body, date: read.date}) : null;
         } finally { await page.close(); }
       });
     },
   };
-  async function readPage(reader, layout) {
+  // A post's title, body and date once its body shows (a slow blog fills it after the page loaded).
+  async function readPage(reader, layout, wait = 5000) {
     let read = null;
-    for (const end = Date.now() + 3000; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 250))) {
+    for (const end = Date.now() + wait; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 250))) {
       read = await reader.evaluate(postScript, layout).catch(() => null);
       if (read?.body) break;
     }
@@ -508,6 +523,8 @@ export function createBlogReader({endpoint, pages = 4, timeout = 20000}) {
       await settled(on, before);
     }
     const byAddress = layout.listUrl && query === null;
+    // How far the list was read: its pages, and whether it stopped at the most it reads (there may be more).
+    let listPages = 0, capped = false;
     try {
       if (byAddress) {
         for (let number = 1; number <= most; number++) {
@@ -517,6 +534,7 @@ export function createBlogReader({endpoint, pages = 4, timeout = 20000}) {
           const before = links.length;
           for (const item of found.items) add({...item, page: number});
           if (links.length === before) break;
+          listPages = number; capped = number === most;
         }
       } else {
         await first(page);
@@ -524,7 +542,8 @@ export function createBlogReader({endpoint, pages = 4, timeout = 20000}) {
           const found = await settled(page);
           look ??= found.look ?? null;
           for (const item of found.items) add({...item, page: number});
-          if (number === most) break;
+          listPages = number;
+          if (number === most) { capped = Boolean(found.next && found.next !== found.here) || Boolean(found.nextClick); break; }
           if (found.next && found.next !== found.here) { await open(page, found.next); continue; }
           if (!found.nextClick) break;
           // A "next" the page's script handles: clicked, then the list waited for until it shows other posts.
@@ -570,7 +589,20 @@ export function createBlogReader({endpoint, pages = 4, timeout = 20000}) {
     // Posts opened by clicking go one after another (each needs its list page); the others in parallel.
     const parallel = links.every(link => link.url) ? Math.min(pages, links.length) : Math.min(1, links.length);
     await Promise.all(Array.from({length: parallel}, worker));
+    // A post whose body did not show (a slow page, a busy blog): read once more, alone and waited for longer — a post
+    // not read would count as not there, and be posted again.
+    const again = out.map((post, index) => ({post, index})).filter(({post}) => post?.url && !post.content);
+    if (again.length) {
+      const reader = await newPage(browser, {timeout});
+      try {
+        for (const {post, index} of again) {
+          await open(reader, post.url).catch(() => {});
+          const read = await readPage(reader, layout, 10000);
+          if (read.body) out[index] = readPost({url: post.url, title: read.title || post.title, body: read.body, date: read.date});
+        }
+      } finally { await reader.close(); }
+    }
     // (The first list page's iframes and script links go along: read nothing from such a page, the read way is wrong.)
-    return Object.assign(out, {look});
+    return Object.assign(out, {look, pages: listPages, capped});
   }
 }

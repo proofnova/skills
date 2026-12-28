@@ -4,8 +4,8 @@
 import {mkdir, readFile, rename, stat, unlink, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
-import {allBoards, boardNames, canSearch, commonDocuments, compare, configured, copiesOf, copiesRequest, layoutKeys, layoutReady, learnRequest, lessonFromPost, personalDocuments, planCounts,
-  postBody, resourceDocuments, siteNames, siteOf, sites, taskBoards, uploadRequest, validSettings} from './knowledge-blog.mjs';
+import {allBoards, boardNames, canSearch, commonDocuments, compare, configured, contentHash, copiesOf, copiesRequest, layoutKeys, layoutReady, learnRequest, lessonFromPost, lessonText, looseText, personalDocuments, planCounts,
+  postBody, postKeys, resourceDocuments, siteNames, siteOf, sites, taskBoards, textPrint, uploadRequest, validSettings} from './knowledge-blog.mjs';
 import {completeRequest, endPost, mergeTasks, newTaskId, readTask, taskCounts, taskKinds, taskMarker, taskRequest} from './task-board.mjs';
 import {createRecipes, recipeLines} from './blog-recipes.mjs';
 
@@ -197,7 +197,8 @@ export function createKnowledgeBlogService({file, store, knowledgeRoot, lessons,
       delete relearn[site];
       const result = {at: now().toISOString(), url, ...(failed ? {loginError: failed} : {}),
         learn: {folder: learnFolder(site), request: loginNote(failed) + learnRequest({url, folder: learnFolder(site), site, reason})}};
-      last[board] = {...last[board], ...result};
+      // (The counts of the last compare stay with their own time: learning the pages compared nothing.)
+      last[board] = {...last[board], ...result, ...(last[board]?.counts ? {compared: last[board].compared ?? last[board].at} : {})};
       watchLayout(site, board);
       return result;
     }
@@ -209,28 +210,57 @@ export function createKnowledgeBlogService({file, store, knowledgeRoot, lessons,
     const read = await readBoard(board, url);
     const layout = settings.layouts[site].layout, key = board + ' ' + url;
     const remote = read.filter(post => post.id);
+    // Posts read without the app's marker line: other people's — or the app's own whose marker did not show (a body
+    // cut short, a page that did not finish loading).
+    const unmarked = read.filter(post => !post.id);
     const local = await localDocs(board);
     await adoptPosted(board, key);
     const addresses = await addressesOf(key);
+    // What this app last put on the blog for each document (the content's hash): tells "the app's changed since"
+    // from "the blog has a later version" when the two differ.
+    const hashes = await addressesOf(key + ' #hash');
+    // Each post's text as the blog showed it when it was last the same as the app's: a post changed on the blog since
+    // is told from one the blog only shows its own way.
+    const prints = await addressesOf(key + ' #seen');
+    // One post is one post whatever address shows it (the list's, the search's, the one written down).
+    const keyOf = postKeys(read.map(post => post.url));
     const there = () => new Set(remote.map(post => post.id));
+    // A post that carries this document's title (a board may add a little around it).
+    const titled = (post, doc) => { const title = looseText(post?.title), mine = looseText(doc.title); return mine.length >= 2 && (title === mine || (mine.length >= 6 && title.includes(mine))); };
     // The app's documents the list did not show: looked for at the address written down when each was posted, then
-    // in the board's search (its title) — posting one again would put it on the blog twice.
-    const gone = [];
+    // in the board's search (its title) — posting one again would put it on the blog twice. One that may well be
+    // there but could not be made sure of (unsure: id → why) is not posted again either.
+    const gone = [], unsure = new Map();
     let byAddress = 0, bySearch = 0;
     const atAddress = reader.read ? local.filter(doc => addresses[doc.id] && !there().has(doc.id)) : [];
     for (const [index, doc] of atAddress.entries()) {
       job.step = '기록한 주소로 글 확인 중'; job.done = index; job.total = atAddress.length;
-      let post;
-      try { post = await reader.read(addresses[doc.id], layout); } catch { continue; }
-      if (post?.id === doc.id) { remote.push(post); byAddress++; } else gone.push(doc.id);
+      let post = null;
+      try { post = await reader.read(addresses[doc.id], layout); } catch {}
+      if (post?.id === doc.id) { remote.push(post); byAddress++; }
+      // Another document's post is there now, or a page with neither this document's marker nor its title: the
+      // address is no longer its post's.
+      else if (post?.id || (post && !titled(post, doc) && !looseText(post.content).includes(looseText(doc.title)))) gone.push(doc.id);
+      else unsure.set(doc.id, post ? '기록한 주소의 글에 제목은 있는데 앱 표식([SNC id=…] 줄)을 읽지 못함' : '기록한 주소의 글을 읽지 못함');
     }
-    const unseen = canSearch(layout) && reader.search ? local.filter(doc => !there().has(doc.id)) : [];
+    const searching = canSearch(layout) && Boolean(reader.search);
+    const unseen = searching ? local.filter(doc => !there().has(doc.id)) : [];
     for (const [index, doc] of unseen.entries()) {
       job.step = '게시판 검색으로 확인 중'; job.done = index; job.total = unseen.length;
-      const found = await reader.search(url, layout, doc.title).catch(() => []);
-      for (const post of found) if (post.id && !remote.some(known => known.url && known.url === post.url)) remote.push(post);
-      if (found.some(post => post.id === doc.id)) bySearch++;
+      let found = null;
+      try { found = await reader.search(url, layout, doc.title); } catch {}
+      // (Only this document's posts are taken from the results: every one of them — more than one are copies.)
+      const mine = (found ?? []).filter(post => post.id === doc.id);
+      for (const post of mine) if (!remote.some(known => known.url && post.url && keyOf(known.url) === keyOf(post.url))) remote.push(post);
+      if (mine.length) { bySearch++; unsure.delete(doc.id); continue; }
+      // The search shows a post with this title whose marker could not be read: it is there, as far as can be told.
+      if ((found ?? []).some(post => !post.id && titled(post, doc))) unsure.set(doc.id, '검색에 제목이 같은 글이 있는데 앱 표식([SNC id=…] 줄)을 읽지 못함');
+      // The board's own search finds no such post: the one that could not be read at its address is not there.
+      else if (found && unsure.get(doc.id) === '기록한 주소의 글을 읽지 못함') { unsure.delete(doc.id); gone.push(doc.id); }
     }
+    // The list itself shows a post with the document's title, its marker unread: not posted again.
+    for (const doc of local) if (!there().has(doc.id) && !unsure.has(doc.id) && unmarked.some(post => titled(post, doc)))
+      unsure.set(doc.id, '목록에 제목이 같은 글이 있는데 앱 표식([SNC id=…] 줄)을 읽지 못함');
     job.step = '앱과 비교하는 중';
     // None of the app's own posts found where it put some: this blog is not read the way it is built.
     const known = (await readState())[key] ?? {};
@@ -246,16 +276,32 @@ export function createKnowledgeBlogService({file, store, knowledgeRoot, lessons,
     }
     if (remote.length) await noteRead(key, before => ({found: Math.max(before.found ?? 0, remote.length)}));
     // The same document posted more than once: one post stays (its address written down), the others are copies.
-    const {keep, copies} = copiesOf(remote, addresses);
+    const {keep, copies} = copiesOf(remote, addresses, keyOf);
     await noteAddresses(key, before => {
       for (const id of gone) delete before[id];
       for (const post of keep) if (post.url) before[post.id] = post.url;
       return before;
     });
-    const plan = compare(local, keep);
-    const result = {at: now().toISOString(), url, counts: {...planCounts(plan), copies: copies.length}, found: {byAddress, bySearch},
+    const plan = compare(local, keep, {posted: hashes, seen: prints, ...(board === 'personal' ? {text: lessonText} : {})});
+    // Not on the blog as far as its marker goes, but a post that looks like it is there: held back, not posted again.
+    const held = plan.upload.filter(doc => unsure.has(doc.id));
+    plan.upload = plan.upload.filter(doc => !unsure.has(doc.id));
+    // What the blog holds of the app's content as it is now: remembered as posted (also what Codex or another run put there).
+    const matching = plan.same.map(doc => [doc.id, keep.find(post => post.id === doc.id)?.markerHash]).filter(([id, hash]) => hash && hash === contentHash(local.find(doc => doc.id === id).content) && hashes[id] !== hash);
+    if (matching.length) await noteAddresses(key + ' #hash', before => Object.assign(before, Object.fromEntries(matching)));
+    const shown = plan.same.map(doc => [doc.id, textPrint(keep.find(post => post.id === doc.id)?.content ?? '')]).filter(([id, print]) => prints[id] !== print);
+    if (shown.length) await noteAddresses(key + ' #seen', before => Object.assign(before, Object.fromEntries(shown)));
+    const at = now().toISOString();
+    const result = {at, compared: at, url, counts: {...planCounts(plan), copies: copies.length, held: held.length}, found: {byAddress, bySearch},
+      // What was compared: the app's documents, and the posts read from the blog (with the app's marker, without it,
+      // and those whose text did not show) — so the numbers can be checked against the blog's own.
+      read: {local: local.length, listed: read.length, marked: read.length - unmarked.length, unmarked: unmarked.filter(post => post.content).length, unread: unmarked.filter(post => !post.content).length,
+        ...(Number.isInteger(read.pages) ? {pages: read.pages} : {}), ...(read.capped ? {capped: true} : {}), search: searching},
       titles: {upload: plan.upload.slice(0, 50).map(doc => doc.title), download: plan.download.slice(0, 50).map(doc => doc.title),
-        toBlog: plan.toBlog.slice(0, 50).map(doc => doc.title), toApp: plan.toApp.slice(0, 50).map(doc => doc.title), copies: copies.slice(0, 50).map(copy => copy.title)}};
+        toBlog: plan.toBlog.slice(0, 50).map(doc => doc.title), toApp: plan.toApp.slice(0, 50).map(doc => doc.title), copies: copies.slice(0, 50).map(copy => copy.title),
+        held: held.slice(0, 50).map(doc => `${doc.title} — ${unsure.get(doc.id)}`)}};
+    // The counts are kept as things are after this run's own work (what it took, posted and deleted); before: as compared.
+    const before = {...result.counts};
     // Copies deleted when the app writes to the blog (not on a compare): the learned way, after checking each
     // address still shows that document's [SNC id=…]; what it could not delete goes to Codex.
     let copiesLeft = [], copiesFailed = '';
@@ -268,17 +314,22 @@ export function createKnowledgeBlogService({file, store, knowledgeRoot, lessons,
         catch (error) { copiesLeft.push(copy); copiesFailed = `"${copy.title}" 삭제: ${error.message}`; }
       }
       result.removed = copies.length - copiesLeft.length;
+      result.counts.copies -= result.removed;
       if (copiesLeft.length) result.copies = {count: copiesLeft.length, text: copiesRequest({board, url, copies: copiesLeft}),
         request: [copiesRequest({board, url, copies: copiesLeft}), ...await recipeNote('knowledge', copiesFailed)].join('\n')};
     }
     if (action === 'pull' || action === 'sync') {
       job.step = '블로그에서 받는 중';
+      // (개별 지식 지도 takes lessons only: another kind of post there stays "블로그에만 있음".)
+      const takes = post => board !== 'personal' || post.id.startsWith('lesson/');
       for (const post of [...plan.download, ...plan.toApp]) {
-        if (board === 'personal') {
-          if (post.id.startsWith('lesson/')) await lessons().put(lessonFromPost(post));
-        } else await store.put(board, post);
+        if (!takes(post)) continue;
+        if (board === 'personal') await lessons().put(lessonFromPost(post));
+        else await store.put(board, post);
       }
-      result.taken = plan.download.length + plan.toApp.length;
+      const took = {download: plan.download.filter(takes).length, toApp: plan.toApp.filter(takes).length};
+      result.taken = took.download + took.toApp;
+      result.counts.download -= took.download; result.counts.toApp -= took.toApp; result.counts.same += result.taken;
       if (board === 'common') search?.indexBlog(await store.list('common'));
     }
     if (action === 'prepare' || action === 'sync') {
@@ -298,8 +349,12 @@ export function createKnowledgeBlogService({file, store, knowledgeRoot, lessons,
           let address = doc.url ?? written?.url ?? null;
           if (!address && canSearch(layout) && reader.search) address = (await reader.search(url, layout, doc.title).catch(() => [])).find(post => post.id === doc.id)?.url ?? null;
           if (address) await noteAddresses(key, before => ({...before, [doc.id]: address}));
+          await noteAddresses(key + ' #hash', before => ({...before, [doc.id]: contentHash(doc.content)}));
         }
         result.posted = docs.length - rest.length;
+        // (Posted in order: the ones the blog lacked first, then the ones the app had newer.)
+        const fresh = Math.min(result.posted, plan.upload.length);
+        result.counts.upload -= fresh; result.counts.toBlog -= result.posted - fresh; result.counts.same += result.posted;
         if (result.posted) await noteRead(key, before => ({asked: true, posted: (before.posted ?? 0) + result.posted}));
         if (failed) result.recipeError = failed;
       }
@@ -318,6 +373,7 @@ export function createKnowledgeBlogService({file, store, knowledgeRoot, lessons,
         if (learnFirst) watchRecipe(board, rest.length);
       } else result.upload = {count: 0};
     }
+    if (Object.keys(before).some(name => before[name] !== result.counts[name])) result.before = before;
     last[board] = result;
     return result;
   }
@@ -383,8 +439,10 @@ export function createKnowledgeBlogService({file, store, knowledgeRoot, lessons,
         const same = !typed || layoutKeys.every(key => String(typed[key] ?? '').trim() === (current.layout[key] ?? ''));
         layouts[site] = same ? current : {layout: typed};
       }
-      const before = settings.urls;
+      const before = settings.urls, accountBefore = settings.login.account ?? '';
       settings = validSettings({urls: input.urls, messenger: input.messenger, login, layouts});
+      // What was last read belongs to the blog (and, for 개별 지식 지도, the 사번) it was read from.
+      for (const board of allBoards) if (before[board] !== settings.urls[board] || (board === 'personal' && accountBefore !== (settings.login.account ?? ''))) delete last[board];
       // A wait for Codex belongs to the blog it was asked about: another address there ends it.
       for (const [key, watcher] of Object.entries(watchers)) {
         const boards = key === 'recipe' ? [watcher.board] : sites[key.slice('layout-'.length)] ?? [];

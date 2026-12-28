@@ -228,7 +228,11 @@ test('sync with the knowledge blog: compare, take what is new, prepare the rest 
   // 공통: initial setup — the app's 3 public pages go up (by Codex), the blog-only page comes down.
   await service.start('common', 'sync');
   const first = await service.wait();
-  assert.deepEqual(first.counts, {same: 0, upload: 3, download: 1, toBlog: 0, toApp: 0, copies: 0});
+  // (The counts are as things are after the run: the page taken from the blog is now the same; before: as compared.)
+  assert.deepEqual(first.before, {same: 0, upload: 3, download: 1, toBlog: 0, toApp: 0, copies: 0, held: 0});
+  assert.deepEqual(first.counts, {same: 1, upload: 3, download: 0, toBlog: 0, toApp: 0, copies: 0, held: 0});
+  // (What was compared: the app's 3 documents, the 2 posts read — one with the app's marker, one without.)
+  assert.deepEqual(first.read, {local: 3, listed: 2, marked: 1, unmarked: 1, unread: 0, search: false});
   assert.equal(first.taken, 1);
   assert.deepEqual(indexed.map(doc => doc.id), ['wiki/blog-only'], 'the page from the blog is searchable');
   assert.match(first.upload.request, /지식 블로그의 지식 지도 게시판/u);
@@ -237,14 +241,15 @@ test('sync with the knowledge blog: compare, take what is new, prepare the rest 
   assert.equal(await postAs(fake, reader.cookie(), blog + '/common', first.upload.folder), 3);
   await service.start('common', 'compare');
   const second = await service.wait();
-  assert.deepEqual(second.counts, {same: 4, upload: 0, download: 0, toBlog: 0, toApp: 0, copies: 0}, 'after Codex posted: all the same (5 posts over 2 pages)');
+  assert.deepEqual(second.counts, {same: 4, upload: 0, download: 0, toBlog: 0, toApp: 0, copies: 0, held: 0}, 'after Codex posted: all the same (5 posts over 2 pages)');
 
   // Edited on the blog later: the blog's is newer → the app takes it.
   const posted = [...fake.boards.get('common')].find(post => post.title === '가 문서');
   posted.body = posted.body.replace('본문 가', '본문 가 (블로그에서 고침)');
   posted.updatedAt = '2026-12-20T00:00:00.000Z';
   await service.start('common', 'pull');
-  assert.deepEqual((await service.wait()).counts.toApp, 1);
+  const pulled = await service.wait();
+  assert.deepEqual([pulled.before.toApp, pulled.taken, pulled.counts.toApp, pulled.counts.same], [1, 1, 0, 4], 'taken: the counts are as things are after it');
   assert.match((await store.list('common')).find(doc => doc.id === 'wiki/snc-a').content, /블로그에서 고침/u);
 
   // 개별: the person's own board is the blog's menu named by the 사번 (계정 ID), found on the 개별 지식 지도 page;
@@ -257,7 +262,9 @@ test('sync with the knowledge blog: compare, take what is new, prepare the rest 
   await postAs(fake, reader.cookie(), blog + '/personal/E1001', mine.upload.folder);
   fake.write('personal/E1001', {title: '학습', body: postBody({id: 'lesson/1b2c3d4e-0000-4000-8000-000000000001', content: '배포 전 회귀 시험을 돌린다.', updated: '2026-12-21T00:00:00.000Z'})});
   await service.start('personal', 'sync');
-  assert.deepEqual((await service.wait()).counts, {same: 1, upload: 0, download: 1, toBlog: 0, toApp: 0, copies: 0});
+  const took = await service.wait();
+  assert.deepEqual(took.before, {same: 1, upload: 0, download: 1, toBlog: 0, toApp: 0, copies: 0, held: 0});
+  assert.deepEqual([took.taken, took.counts], [1, {same: 2, upload: 0, download: 0, toBlog: 0, toApp: 0, copies: 0, held: 0}]);
   const list = await lessons.list();
   assert(list.some(lesson => lesson.id === '1b2c3d4e-0000-4000-8000-000000000001' && /회귀 시험/u.test(lesson.text)));
   await service.start('personal', 'compare');
@@ -543,8 +550,40 @@ test('compare: a post the blog only shows differently is the same; real edits go
   // Changed in the app after it was posted (the post is older than the change): the app's text goes to the blog.
   const changed = {...doc, content: doc.content + '\n새 줄', updated: '2026-12-10T00:00:00.000Z'};
   assert.deepEqual(compare([changed], [post]).toBlog.map(item => [item.id, item.url]), [['wiki/a', 'u']]);
-  // …unless the blog's post is dated after the app's change.
-  assert.deepEqual(compare([changed], [{...edited, blogDate: '2026-12-20T00:00:00.000Z'}]).toApp.map(item => item.id), ['wiki/a']);
+  // …also when the post was only posted later than the document's own time says (a date-only time, a change that
+  // did not move it): what the blog holds is the app's older content, not a later version.
+  assert.deepEqual(compare([{...changed, updated: doc.updated}], [{...post, blogDate: '2026-12-20T00:00:00.000Z'}]).toBlog.map(item => item.id), ['wiki/a']);
+  assert.deepEqual(compare([changed], [{...post, blogDate: '2026-12-20T00:00:00.000Z'}], {posted: {'wiki/a': post.markerHash}}).toBlog.map(item => item.id), ['wiki/a']);
+  // …unless the post's text was changed on the blog too (not as the app last saw it there) and later than the app's.
+  const {textPrint, wordsOnly, sameText, postKeys} = await import('../knowledge-blog.mjs');
+  const seen = {'wiki/a': textPrint(post.content)};
+  assert.deepEqual(compare([changed], [{...edited, blogDate: '2026-12-20T00:00:00.000Z'}], {seen}).toApp.map(item => item.id), ['wiki/a']);
+  assert.deepEqual(compare([changed], [{...post, blogDate: '2026-12-20T00:00:00.000Z'}], {seen}).toBlog.map(item => item.id), ['wiki/a']);
+  // A later version on the blog (posted from elsewhere: its marker's time is after the app's document): taken.
+  const newer = readPost({url: 'u', title: 'A', body: postBody({...doc, content: doc.content + '\n다른 PC에서 더한 줄', updated: '2026-12-15T00:00:00.000Z'}), date: '2026-12-15T01:00:00Z'});
+  assert.deepEqual(compare([changed], [newer]).toApp.map(item => item.id), ['wiki/a']);
+  // A blog that joins the lines (list numbers left mid-line) or draws the list itself shows the same text.
+  const joined = readPost({url: 'u', title: 'A', body: '제목 항목 굵게 링크 1. 첫 단계 2. 둘째 단계 const a_b = 1; ' + marker, date: '2026-12-02T00:00:00Z'});
+  assert.notEqual(looseText(joined.content), looseText(doc.content));
+  assert.equal(wordsOnly(joined.content), wordsOnly(doc.content));
+  assert.deepEqual(compare([doc], [joined]).same.map(item => item.id), ['wiki/a']);
+  assert.equal(sameText('포트 8080', '포트 8081'), false, 'a number changed is a change');
+  // A lesson posted from another PC with its 대상 line, taken here without it: the same lesson (not sent back and forth).
+  const {lessonText} = await import('../knowledge-blog.mjs');
+  const lesson = {id: 'lesson/x', title: '학습 · 배포 전', content: '배포 전 회귀 시험을 돌린다.', updated: '2026-12-21T00:00:00.000Z'};
+  const there = readPost({url: 'p', title: lesson.title, body: postBody({...lesson, content: lesson.content + '\n\n대상: 결제 업무'}), date: '2026-12-21T01:00:00Z'});
+  assert.deepEqual(compare([lesson], [there]).same, []);
+  assert.deepEqual(compare([lesson], [there], {text: lessonText}).same.map(item => item.id), ['lesson/x']);
+  // One post, whatever address shows it: told apart by what differs from post to post (its number), not by the page
+  // it was listed on or the words searched.
+  const keyOf = postKeys(['http://b/view?no=1&page=1', 'http://b/view?no=2&page=1', 'http://b/view?no=3&page=2', 'http://b/view?no=4&page=2']);
+  assert.equal(keyOf('http://b/view?no=1&page=1'), keyOf('http://b/view?no=1&keyword=a'));
+  assert.notEqual(keyOf('http://b/view?no=1&page=1'), keyOf('http://b/view?no=2&page=1'));
+  const byPath = postKeys(['http://b/post/1', 'http://b/post/2']);
+  assert.deepEqual([byPath('http://b/post/1?from=search') === byPath('http://b/post/1'), byPath('http://b/post/1') === byPath('http://b/post/2')], [true, false]);
+  const {copiesOf} = await import('../knowledge-blog.mjs');
+  const alias = [{id: 'wiki/a', url: 'http://b/view?no=1&page=1', updated: 'x'}, {id: 'wiki/a', url: 'http://b/view?no=1&keyword=a', updated: 'x'}, {id: 'wiki/a', url: 'http://b/view?no=4&page=2', updated: 'x'}];
+  assert.deepEqual(copiesOf(alias, {}, keyOf).copies.map(copy => copy.url), ['http://b/view?no=4&page=2'], 'the same post at another address is not a copy of itself');
 });
 
 // The same post put on the blog more than once (12-24): one stays, the copies are deleted; a post the list misses is
@@ -592,7 +631,7 @@ test('no post twice: found at its written-down address or in the search; copies 
   // Compare only: counted, nothing deleted or posted.
   await service.start('common', 'compare');
   const compared = await service.wait();
-  assert.deepEqual(compared.counts, {same: 3, upload: 1, download: 0, toBlog: 0, toApp: 0, copies: 2});
+  assert.deepEqual(compared.counts, {same: 3, upload: 1, download: 0, toBlog: 0, toApp: 0, copies: 2, held: 0});
   assert.deepEqual(compared.found, {byAddress: 1, bySearch: 1});
   assert.deepEqual(reader.searched, ['c 문서', 'd 문서']);
   assert.equal(fake.boards.get('common').length, 5);
@@ -617,7 +656,7 @@ test('no post twice: found at its written-down address or in the search; copies 
   reader.hidden.add(addresses['wiki/snc-d']);
   await service.start('common', 'prepare');
   const again = await service.wait();
-  assert.deepEqual(again.counts, {same: 4, upload: 0, download: 0, toBlog: 0, toApp: 0, copies: 0});
+  assert.deepEqual(again.counts, {same: 4, upload: 0, download: 0, toBlog: 0, toApp: 0, copies: 0, held: 0});
   assert.equal(again.upload.count, 0);
   assert.equal(fake.boards.get('common').length, 4);
 });
@@ -651,3 +690,69 @@ test('no post twice: copies the app cannot delete go to Codex, who checks each [
   assert.match(result.upload.request, /먼저 게시판 검색으로 그 제목을 찾아[\s\S]*같은 글을 두 번 올리지 않는다[\s\S]*posted\.json/u);
   assert.equal(fake.boards.get('common').length, 2);
 });
+
+// The counts (12-28): a post that looks like it is there is never posted again, the same post at another address is
+// not a copy, and the numbers say what was compared and how things are after the run.
+test('counts: a post that may be there is held back, the same post at two addresses is one, the numbers are as things are after the run', async t => {
+  const temp = await mkdtemp(path.join(os.tmpdir(), 'snc-counts-'));
+  const fake = createFakeKnowledgeBlog();
+  await fake.ready;
+  t.after(async () => { await fake.close(); await rm(temp, {recursive: true, force: true}); });
+  const knowledge = path.join(temp, 'knowledge');
+  await mkdir(path.join(knowledge, 'wiki'), {recursive: true});
+  for (const name of ['a', 'b', 'c', 'd', 'e'])
+    await writeFile(path.join(knowledge, 'wiki', name + '.md'), `---\nid: snc-${name}\ntitle: ${name} 문서 제목\nupdated: 2026-11-01\nvisibility: public\n---\n\n# ${name}\n본문 ${name}\n`);
+  const store = createBlogStore(temp);
+  const reader = learnedReader(fake);
+  const service = createKnowledgeBlogService({file: path.join(temp, 'blog.json'), store, knowledgeRoot: knowledge, lessons: () => null, projects: async () => [], reader});
+  const blog = fake.blogUrl();
+  await service.save({urls: {common: blog + '/common', personal: blog + '/personal', resources: blog + '/resources'}, login: {account: 'E8003', password: 'pw'},
+    layouts: {knowledge: {layout: {...defaultLayout, searchUrl: '{board}?q={query}'}}}});
+  const docs = Object.fromEntries((await (await import('../knowledge-blog.mjs')).commonDocuments(knowledge, store)).map(doc => [doc.id.slice('wiki/snc-'.length), doc]));
+  const put = (name, body = postBody(docs[name])) => fake.write('common', {title: docs[name].title, body, author: 'E8003', updatedAt: '2026-12-01T00:00:00.000Z'});
+  // a: posted. b: posted, but the blog shows its body cut short (no marker line). c: posted, its address written down,
+  // and neither the list nor that address can be read now (a slow page). d, e: not on the blog. One post is someone else's.
+  const a = put('a'), b = put('b', '본문 b …'), c = put('c');
+  fake.write('common', {title: '공지', body: '다른 사람의 글', author: 'E0001', updatedAt: '2026-12-01T00:00:00.000Z'});
+  const address = id => `${blog}/common/post/${id}`;
+  reader.hidden.add(address(c.id));
+  await mkdir(path.join(store.root, 'outbox', 'common'), {recursive: true});
+  await writeFile(path.join(store.root, 'outbox', 'common', 'posted.json'), JSON.stringify([{id: 'wiki/snc-c', url: address(c.id)}]));
+  // (The page at c's address does not show; the board's search is down too: nothing says the post is gone.)
+  const read = reader.read, search = reader.search;
+  reader.read = async url => url === address(c.id) ? null : read(url);
+  reader.search = async () => { throw new Error('search down'); };
+  // The list also shows a again at an address that differs only in the page it was listed on.
+  const posts = reader.posts;
+  reader.posts = async (...input) => { const list = await posts(...input); return Object.assign([...list, {...list.find(post => post.id === 'wiki/snc-a'), url: address(a.id) + '?page=2'}], {pages: 1}); };
+
+  const way = {button: 'a.write', title: 'input[name=title]', body: 'textarea[name=body]', submit: 'button[type=submit]'};
+  await mkdir(path.join(store.root, 'recipes'), {recursive: true});
+  await writeFile(path.join(store.root, 'recipes', 'knowledge.json'), JSON.stringify({write: way, delete: {button: '.post-delete'}}));
+  await service.start('common', 'prepare');
+  const done = await service.wait();
+  // As compared: a the same (once: its other address is the same post), b and c held back, d and e missing.
+  assert.deepEqual(done.before, {same: 1, upload: 2, download: 0, toBlog: 0, toApp: 0, copies: 0, held: 2});
+  assert.deepEqual(done.titles.held.map(line => line.split(' — ')[0]).sort(), ['b 문서 제목', 'c 문서 제목']);
+  assert.match(done.titles.held.join('\n'), /목록에 제목이 같은 글[\s\S]*|기록한 주소의 글을 읽지 못함/u);
+  // What was compared: 5 documents, the 4 posts read (a at its two addresses, b cut short, someone else's; c not shown).
+  assert.deepEqual(done.read, {local: 5, listed: 4, marked: 2, unmarked: 2, unread: 0, pages: 1, search: true});
+  // After the run: d and e posted (the same now), nothing deleted, b and c not posted again.
+  assert.deepEqual([done.posted, done.removed ?? 0, done.counts], [2, 0, {same: 3, upload: 0, download: 0, toBlog: 0, toApp: 0, copies: 0, held: 2}]);
+  const titles = fake.boards.get('common').map(post => post.title).sort();
+  assert.deepEqual(titles, ['a 문서 제목', 'b 문서 제목', 'c 문서 제목', 'd 문서 제목', 'e 문서 제목', '공지']);
+  assert.equal(reader.done.filter(([kind]) => kind === 'remove').length, 0);
+  // c's address is kept (it could not be read, which does not say it is gone).
+  assert.equal(JSON.parse(await readFile(path.join(store.root, 'posted.json'), 'utf8'))[`common ${blog}/common`]['wiki/snc-c'], address(c.id));
+
+  // The search works again and finds no post titled c at all, and its address shows another post now: c is gone, and posted.
+  reader.posts = posts; reader.search = search;
+  fake.boards.get('common').splice(fake.boards.get('common').findIndex(post => post.id === c.id), 1);
+  reader.hidden.clear();
+  reader.read = async url => url === address(c.id) ? null : read(url);
+  await service.start('common', 'prepare');
+  const next = await service.wait();
+  assert.deepEqual([next.before.upload, next.before.held, next.posted, next.counts], [1, 1, 1, {same: 4, upload: 0, download: 0, toBlog: 0, toApp: 0, copies: 0, held: 1}]);
+  assert.equal(fake.boards.get('common').filter(post => post.title === 'c 문서 제목').length, 1);
+});
+

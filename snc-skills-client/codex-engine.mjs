@@ -7,7 +7,7 @@
 // certificates). Codex never sees the key. The gateway also lets a server that only knows function tools serve
 // Codex's apply_patch (a "custom" freeform tool): it is offered as a function with one string argument, and the
 // server's calls are turned back into custom tool calls.
-import {execFile} from 'node:child_process';
+import {execFile, spawn} from 'node:child_process';
 import http from 'node:http';
 import {randomBytes, timingSafeEqual} from 'node:crypto';
 import {constants} from 'node:fs';
@@ -366,10 +366,10 @@ const routes = new Set(['/responses', '/models']);
 const defaultWaits = process.env.SNC_DEBUG_RATE_WAITS === 'fast' ? {first: 50, longest: 100, total: 400} : {first: 2000, longest: 60_000, total: 15 * 60_000};
 // Reasoning levels: the ones every Responses server takes, and all the app's Codex knows (the command prompt offers
 // these; a server that refuses one above high gets high instead, see startCodexGateway).
-const standardEfforts = ['low', 'medium', 'high'];
+export const standardEfforts = ['low', 'medium', 'high'];
 export const reasoningEfforts = [...standardEfforts, 'xhigh', 'max', 'ultra'];
-const effortOf = body => { try { return JSON.parse(body)?.reasoning?.effort ?? null; } catch { return null; } };
-const withEffort = (body, effort) => {
+export const effortOf = body => { try { return JSON.parse(body)?.reasoning?.effort ?? null; } catch { return null; } };
+export const withEffort = (body, effort) => {
   try { const value = JSON.parse(body); return value?.reasoning?.effort ? JSON.stringify({...value, reasoning: {...value.reasoning, effort}}) : body; }
   catch { return body; }
 };
@@ -629,7 +629,10 @@ export function mcpResponder({tools, call, name = 'snc', version = '1'}) {
   return async message => Array.isArray(message) ? (await Promise.all(message.map(handle))).filter(Boolean) : handle(message);
 }
 
-export async function serveMcp(request, response, mcp, fail) {
+// stream: a tool call is answered as an event stream that says "still working" every few seconds — a command, an E2E
+// run or the user's approval can take minutes, and a client that gives a call 60 s to answer (Claude Code) would
+// drop it (the tool then ran for nothing, an approval given later was lost).
+export async function serveMcp(request, response, mcp, fail, {stream = false} = {}) {
   if (!mcp) return fail(404, 'not available');
   if (request.method === 'DELETE') { response.writeHead(200); return response.end(); }
   if (request.method !== 'POST') { response.writeHead(405, {allow: 'POST, DELETE'}); return response.end(); }
@@ -642,8 +645,95 @@ export async function serveMcp(request, response, mcp, fail) {
   } catch { return; }
   let message;
   try { message = JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(Buffer.concat(chunks))); } catch { return fail(400, 'invalid JSON'); }
+  if (stream && !Array.isArray(message) && message?.method === 'tools/call' && message.id !== undefined && message.id !== null && /text\/event-stream/iu.test(String(request.headers.accept ?? ''))) {
+    response.writeHead(200, {'content-type': 'text/event-stream', 'cache-control': 'no-cache'});
+    response.write(': working\n\n');
+    const beat = setInterval(() => { if (!response.writableEnded) response.write(': working\n\n'); }, 15000);
+    response.on('close', () => clearInterval(beat));
+    let result;
+    try { result = await mcp(message); }
+    catch (error) { result = {jsonrpc: '2.0', id: message.id, error: {code: -32603, message: String(error?.message ?? error).slice(0, 500)}}; }
+    finally { clearInterval(beat); }
+    if (!response.writableEnded) response.end(`event: message\ndata: ${JSON.stringify(result)}\n\n`);
+    return;
+  }
   const answer = await mcp(message);
   if (answer === null || (Array.isArray(answer) && !answer.length)) { response.writeHead(202); return response.end(); }
   response.writeHead(200, {'content-type': 'application/json'});
   response.end(JSON.stringify(answer));
+}
+
+// ── The conversation as it was at a past point ──
+// When a turn began (ms): its first item's own time, else the second after the turn's (seconds, rounded down).
+export const turnStarted = turn => {
+  const item = (turn?.items ?? []).find(entry => Number.isFinite(entry?.startedAtMs));
+  return item ? item.startedAtMs : (Number(turn?.startedAt) + 1) * 1000;
+};
+// How many of a thread's turns (oldest first) began before a time: the ones the conversation keeps going back to it.
+export function turnsKept(turns, before) {
+  let kept = 0;
+  for (const turn of turns ?? []) { if (turnStarted(turn) < before) kept += 1; else break; }
+  return kept;
+}
+// A Codex thread as it was before a time (ms), the way Codex's own apps go back in a conversation: its app server
+// forks the thread through the last turn begun before it (thread/fork). The thread itself stays as it was; what comes
+// next goes on in the fork. → {thread, kept, total}: thread is the fork, the same thread when nothing came after that
+// time, or null when no turn is kept (the next request starts a new conversation). No model request is made.
+export function forkCodexThread({binary, env, thread, before, timeout = 45000}) {
+  return new Promise((resolve, reject) => {
+    let child;
+    try { child = spawn(binary, ['app-server'], {env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe']}); }
+    catch (error) { reject(error); return; }
+    let buffer = '', stderr = '', next = 0, done = false;
+    const waiting = new Map();
+    const end = (error, value) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      try { child.kill(); } catch {}
+      if (error) reject(error); else resolve(value);
+    };
+    const timer = setTimeout(() => end(new Error('Codex 대화를 되돌리는 데 시간이 너무 걸립니다.')), timeout);
+    child.on('error', error => end(error));
+    child.on('close', () => end(new Error('Codex 앱 서버가 끝났습니다' + (stderr.trim() ? ': ' + stderr.trim().split('\n').at(-1).slice(0, 300) : '.'))));
+    child.stdin.on('error', () => {});
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-4000); });
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', chunk => {
+      buffer += chunk;
+      for (let index; (index = buffer.indexOf('\n')) >= 0;) {
+        const line = buffer.slice(0, index);
+        buffer = buffer.slice(index + 1);
+        let message;
+        try { message = JSON.parse(line); } catch { continue; }
+        const answer = waiting.get(message?.id);
+        if (!answer || message.method) continue;
+        waiting.delete(message.id);
+        if (message.error) answer.reject(new Error(String(message.error.message ?? 'Codex 앱 서버 오류').slice(0, 300))); else answer.resolve(message.result ?? {});
+      }
+    });
+    const call = (method, params) => new Promise((yes, no) => {
+      const id = ++next;
+      waiting.set(id, {resolve: yes, reject: no});
+      child.stdin.write(JSON.stringify({method, id, params}) + '\n');
+    });
+    void (async () => {
+      await call('initialize', {clientInfo: {name: 'snc-workspace', title: 'SNC Workspace', version: '1'}, capabilities: {experimentalApi: true}});
+      child.stdin.write(JSON.stringify({method: 'initialized', params: {}}) + '\n');
+      const turns = [];
+      for (let cursor = null, page = 0; page < 200; page++) {
+        const answer = await call('thread/turns/list', {threadId: thread, sortDirection: 'asc', limit: 100, ...(cursor ? {cursor} : {})});
+        turns.push(...(answer.data ?? []));
+        cursor = answer.nextCursor ?? null;
+        if (!cursor || !(answer.data ?? []).length) break;
+      }
+      const kept = turnsKept(turns, before);
+      if (!kept) return {thread: null, kept, total: turns.length};
+      if (kept === turns.length) return {thread, kept, total: turns.length};
+      const fork = await call('thread/fork', {threadId: thread, lastTurnId: turns[kept - 1].id, excludeTurns: true});
+      if (!fork.thread?.id) throw new Error('Codex가 되돌린 대화를 만들지 못했습니다.');
+      return {thread: fork.thread.id, kept, total: turns.length};
+    })().then(value => end(null, value), error => end(error));
+  });
 }

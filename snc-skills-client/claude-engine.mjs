@@ -19,7 +19,7 @@ import path from 'node:path';
 import {Readable, Transform} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
 import {fileURLToPath} from 'node:url';
-import {refusedFields, refusedInStream, serveMcp, withoutFields} from './codex-engine.mjs';
+import {effortOf, refusedFields, refusedInStream, serveMcp, standardEfforts, withEffort, withoutFields} from './codex-engine.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const claudePin = JSON.parse(readFileSync(path.join(here, 'claude-version.json'), 'utf8'));
@@ -151,6 +151,8 @@ export function claudeEnvironment(base, {home, url, token, model}) {
   return {...env, CLAUDE_CONFIG_DIR: home, ANTHROPIC_BASE_URL: url, ANTHROPIC_API_KEY: token,
     ANTHROPIC_MODEL: model, ANTHROPIC_SMALL_FAST_MODEL: model, ANTHROPIC_DEFAULT_OPUS_MODEL: model, ANTHROPIC_DEFAULT_SONNET_MODEL: model,
     ANTHROPIC_DEFAULT_HAIKU_MODEL: model, CLAUDE_CODE_SUBAGENT_MODEL: model,
+    // (The app's tools can take long — a command, an E2E run, the user's approval: half an hour, as for Codex.)
+    MCP_TOOL_TIMEOUT: '1800000',
     CLAUDE_CODE_MAX_RETRIES: '0', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1', DISABLE_TELEMETRY: '1',
     DISABLE_ERROR_REPORTING: '1', DISABLE_BUG_COMMAND: '1', CLAUDE_CODE_IDE_SKIP_AUTO_INSTALL: '1', CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY: '1'};
 }
@@ -268,7 +270,7 @@ export function messagesStream({model, id = 'msg_' + randomBytes(12).toString('h
     }
     return [...out];
   }
-  return {push, end() { out.length = 0; if (!done) finish(); return [...out]; }, get failed() { return done && !started; }};
+  return {push, end() { out.length = 0; if (!done) finish(); return [...out]; }, get failed() { return done && !started; }, get ended() { return done; }};
 }
 // A finished Messages response made from the stream's events (for a request that did not ask to stream).
 export function collectMessage(events) {
@@ -297,6 +299,8 @@ export async function startClaudeGateway({forward, mcp, model, effort = '', maxO
   const token = 'sk-snc-' + randomBytes(24).toString('base64url');
   const accepted = [Buffer.from(token), Buffer.from('Bearer ' + token)];
   const dropped = new Set();
+  // A reasoning level above high (xhigh, max, ultra) the server refused: high for the rest of the run, as Codex's gateway does.
+  let clamped = false;
   const server = http.createServer(async (request, response) => {
     const send = ({status, body}, headers = {}) => {
       if (!response.headersSent) response.writeHead(status, {'content-type': 'application/json', ...headers});
@@ -305,7 +309,7 @@ export async function startClaudeGateway({forward, mcp, model, effort = '', maxO
     const given = Buffer.from(String(request.headers['x-api-key'] ?? request.headers.authorization ?? ''));
     if (!accepted.some(value => value.length === given.length && timingSafeEqual(value, given))) return send(anthropicError(401, 'authentication_error', 'invalid token'));
     const url = new URL(request.url, 'http://127.0.0.1');
-    if (url.pathname === '/mcp') return serveMcp(request, response, mcp, (status, message) => send({status, body: JSON.stringify({error: {message}})}));
+    if (url.pathname === '/mcp') return serveMcp(request, response, mcp, (status, message) => send({status, body: JSON.stringify({error: {message}})}), {stream: true});
     if (request.method !== 'POST' || !['/v1/messages', '/v1/messages/count_tokens'].includes(url.pathname)) return send(anthropicError(404, 'not_found_error', 'not available'));
     const chunks = [];
     let size = 0;
@@ -319,6 +323,7 @@ export async function startClaudeGateway({forward, mcp, model, effort = '', maxO
     response.on('close', () => { if (!response.writableFinished) controller.abort(); });
     const asked = Date.now();
     let text = JSON.stringify(toResponsesRequest(body, {model, effort, maxOutputTokens}));
+    if (clamped) text = withEffort(text, 'high');
     const once = payload => forward({route: '/responses', method: 'POST', body: payload, signal: controller.signal,
       headers: {'content-type': 'application/json', accept: 'text/event-stream'}});
     // A 429 goes back at once (no retries: the work stops for 다시 이어서 하기); brief outages (502/503/504, no
@@ -337,6 +342,8 @@ export async function startClaudeGateway({forward, mcp, model, effort = '', maxO
         }
         if (upstream && [400, 422].includes(upstream.status) && refusals < 3) {
           const detail = await upstream.text();
+          const level = effortOf(text);
+          if (level && !standardEfforts.includes(level) && /effort|reasoning/iu.test(detail)) { refusals++; clamped = true; text = withEffort(text, 'high'); attempt--; continue; }
           const fields = refusedFields(detail, text).filter(field => !dropped.has(field));
           if (fields.length) { refusals++; for (const field of fields) dropped.add(field); attempt--; continue; }
           upstream = new Response(detail, {status: upstream.status, headers: upstream.headers});
@@ -389,6 +396,9 @@ export async function startClaudeGateway({forward, mcp, model, effort = '', maxO
           for (let match; (match = /\r?\n\r?\n/u.exec(buffer));) { block(buffer.slice(0, match.index)); buffer = buffer.slice(match.index + match[0].length); }
         }
         if (buffer.trim()) block(buffer);
+        // Ended without its end (response.completed): the connection dropped mid-answer. Said so — the half that
+        // came is not the answer, and the app waits and goes on with the same conversation.
+        if (!converter.ended) throw new Error('stream disconnected before completion');
       } else {
         // A server that answered with the whole response at once: its output items as events.
         const whole = JSON.parse(await upstream.text());
@@ -399,7 +409,8 @@ export async function startClaudeGateway({forward, mcp, model, effort = '', maxO
       emit(converter.end());
     } catch (error) {
       if (controller.signal.aborted) return;
-      emit([{type: 'error', error: {type: 'api_error', message: 'AI API stream broke: ' + (error?.message ?? 'error')}}]);
+      const why = String(error?.message ?? 'error');
+      emit([{type: 'error', error: {type: 'api_error', message: 'AI API stream disconnected before completion' + (/stream disconnected/u.test(why) ? '' : ': ' + why)}}]);
     }
     if (stream) { if (!response.headersSent) response.writeHead(200, {'content-type': 'text/event-stream'}); return response.end(); }
     const failed = collected.find(event => event.type === 'error');
@@ -409,4 +420,21 @@ export async function startClaudeGateway({forward, mcp, model, effort = '', maxO
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
   return {url: `http://127.0.0.1:${server.address().port}`, token,
     close: () => new Promise(resolve => { server.closeAllConnections?.(); server.close(() => resolve()); })};
+}
+
+// ── The conversation as it was at a past point ──
+// The last thing Claude Code said before a time (ms), in a session's record (projects/<folder>/<session>.jsonl): the
+// message a resume goes back to (--resume <session> --resume-session-at <uuid> --fork-session: the session itself
+// stays as it was, and what comes next goes on in a copy that ends there). null: nothing was said before it.
+export function claudeMessageBefore(text, before) {
+  let found = null, latest = -Infinity;
+  for (const line of String(text ?? '').split('\n')) {
+    if (!line.includes('"assistant"')) continue;
+    let item;
+    try { item = JSON.parse(line); } catch { continue; }
+    if (item?.type !== 'assistant' || typeof item.uuid !== 'string' || item.isSidechain) continue;
+    const at = Date.parse(item.timestamp ?? '');
+    if (Number.isFinite(at) && at < before && at >= latest) { latest = at; found = item.uuid; }
+  }
+  return found;
 }

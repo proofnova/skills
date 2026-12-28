@@ -8,7 +8,7 @@ import {targetBrief,workRequest} from './work-command.mjs';
 import {loading} from './loading.mjs';
 import {isEvent,toast} from './toast.mjs';
 import {createPromptHistory,historyKey} from './prompt-history.mjs';
-import {earlierStart,pageView,pinnedStart,turnPage,withNewest,withOlder} from './transcript-pages.mjs';
+import {earlierStart,pageView,pinnedStart,runPage,stepPage,turnPage,withNewest,withOlder} from './transcript-pages.mjs';
 
 const labels = { project: "프로젝트", employee: "직원", business: "업무" };
 const imageTypes = ['image/png', 'image/jpeg', 'image/webp'];
@@ -235,7 +235,9 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   const keepSessionBrowsers = () => { try { window.localStorage.setItem("snc.sessionBrowsers", JSON.stringify([...sessionBrowsers].slice(-200))); } catch {} };
   let nextBrowserKey = null, nextBrowserUrl = null;
   // The next work starts a new conversation (다시 이어서 하기 from a past step).
-  let nextFresh = false, nextPrompt = null;
+  let nextPrompt = null;
+  // Work runs of a session not read yet (older than the oldest one read): session id → how many.
+  const runsLeft = new Map();
   // The line a work gone back to a past step starts with (shown as a note, not as the user's request).
   const rewindLine = /^↩ 요청 제한으로 멈춘 작업을 .* 단계 직전으로 되돌려 다시 합니다/u;
   // The app's work shows in a conversation about it (its 업무) or in a new one, not in unrelated sessions.
@@ -1050,11 +1052,21 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       .sort((left, right) => left.started - right.started);
   }
   const chatTurn = turn => !turn.monitoring;
-  const transcriptPage = () => pageView(transcriptItems(), { from: windowFrom, turnsBefore: current?.turnsBefore, chat: chatTurn });
+  // What is still unread above: the session's own turns and its work runs.
+  const unread = () => ({ turnsBefore: current?.turnsBefore, runsBefore: runsLeft.get(current?.id) ?? 0, chat: chatTurn });
+  const transcriptPage = () => pageView(transcriptItems(), { from: windowFrom, ...unread() });
   // Once the session is open (its turns and work runs read), what is drawn starts there: turns added later are drawn
   // below it, and the top stays.
   function pinWindow() {
-    if (windowFrom === null) windowFrom = pinnedStart(transcriptItems(), { turnsBefore: current?.turnsBefore, chat: chatTurn });
+    if (windowFrom === null) windowFrom = pinnedStart(transcriptItems(), unread());
+  }
+  // The work runs before the oldest one read, a page of them (those that left the store come from its archive).
+  async function readOlderRuns(id) {
+    const oldest = Math.min(...workTurns.filter(turn => turn.sessionId === id && turn.work.id).map(turn => turn.started));
+    const page = await post("/api/work-agent/list", { sessionId: id, limit: runPage, ...(Number.isFinite(oldest) ? { before: oldest } : {}) });
+    if (disposed) return;
+    for (const run of page.runs ?? []) if (!workTurns.some(turn => turn.work.id === run.id)) workTurns.push(workTurnOf(id, run));
+    runsLeft.set(id, Number.isSafeInteger(page.runsBefore) && (page.runs ?? []).length ? page.runsBefore : 0);
   }
   // Scrolled to the top: one page more of the conversation above, read first when not read yet; what was on screen
   // stays where it was.
@@ -1063,18 +1075,24 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     const id = current.id;
     readingOlder = true;
     try {
-      let step = earlierStart(transcriptItems(), { from: windowFrom, turnsBefore: current.turnsBefore, chat: chatTurn });
+      let step = earlierStart(transcriptItems(), { from: windowFrom, ...unread() });
       if (step.fetch) {
-        const page = await call("session", { id, limit: turnPage, before: current.turns[0]?.id }, quietly)
-          .catch(error => {
-            olderFailed = Date.now();
-            const again = transcript.querySelector(".console-older");
-            if (again) again.disabled = false;
-            throw error;
-          });
-        if (disposed || current?.id !== id) return;
-        current = keepSession(withOlder(current, page));
-        step = earlierStart(transcriptItems(), { from: windowFrom, turnsBefore: current.turnsBefore, chat: chatTurn, read: true });
+        const failed = error => {
+          olderFailed = Date.now();
+          const again = transcript.querySelector(".console-older");
+          if (again) again.disabled = false;
+          throw error;
+        };
+        if (current.turnsBefore) {
+          const page = await call("session", { id, limit: turnPage, before: current.turns[0]?.id }, quietly).catch(failed);
+          if (disposed || current?.id !== id) return;
+          current = keepSession(withOlder(current, page));
+        }
+        if (runsLeft.get(id)) {
+          await readOlderRuns(id).catch(failed);
+          if (disposed || current?.id !== id) return;
+        }
+        step = earlierStart(transcriptItems(), { from: windowFrom, ...unread(), read: true });
       }
       windowFrom = step.from;
     } finally { readingOlder = false; }
@@ -1083,7 +1101,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   // keepFromBottom: turns were added above; the view stays on what it showed.
   function drawTranscript(forceBottom = false, { keepFromBottom = false } = {}) {
     const all = transcriptItems();
-    const page = pageView(all, { from: windowFrom, turnsBefore: current?.turnsBefore, chat: chatTurn });
+    const page = pageView(all, { from: windowFrom, ...unread() });
     const turns = page.turns;
     const keepBottom = !keepFromBottom && (forceBottom || transcript.scrollHeight - transcript.clientHeight - transcript.scrollTop < 56);
     const top = transcript.scrollTop, fromBottom = transcript.scrollHeight - transcript.scrollTop;
@@ -1128,6 +1146,16 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       for (const entry of turn.contextEvidence?.integrations ?? [])
         refs.append(referenceChip("integration", entry.name));
       if (refs.childElementCount) request.append(refs);
+      // 여기로 되돌아가기 on a request of the work conversation (not while a work goes on, not on ones read from the archive).
+      if (turn.work?.id && turn.work.status !== "RUNNING" && !turn.work.archived && !runningWork() && !liveTurn()) {
+        const back = make("button", "↩", "console-rewind-here");
+        back.type = "button";
+        back.title = "이 요청 직전으로 되돌아가기";
+        back.setAttribute("aria-label", "이 요청 직전으로 되돌아가기");
+        back.dataset.rewindHere = turn.work.id;
+        back.addEventListener("click", () => openRewind(turn));
+        request.append(back);
+      }
       item.append(request);
       if (turn.agent) {
         item.append(agentResult(turn, turn === turns.at(-1)));
@@ -1759,8 +1787,18 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     const active = running ? activeStep(run) : null;
     let said = "", group = null;
     const flush = () => { if (group) { list.append(feedRow(group.key, "explore", "탐색함", group.rows, openSet, { full: group.full.join("\n\n") || null })); group = null; } };
+    // A long run is drawn from its newest steps; the older ones a page at a time when asked for.
+    const count = (run.steps ?? []).length, shown = turn.stepsShown ?? stepPage;
+    const firstStep = count > shown + 20 ? count - shown : 0;
+    if (firstStep) {
+      const more = make("li", "", "console-feed-item console-feed-older");
+      const open = button(`앞 단계 ${firstStep}개 더 보기`, () => { turn.stepsShown = shown + stepPage * 2; drawTranscript(false, { keepFromBottom: true }); }, "console-more");
+      more.append(open);
+      list.append(more);
+    }
     (run.steps ?? []).forEach((step, index) => {
       const key = "f" + index;
+      if (index < firstStep) { if (String(step.thought ?? "").trim()) said = String(step.thought).trim(); return; }
       // Asking the model again for a readable action is the agent's own bookkeeping, not part of the conversation.
       if (step.action === "note" && /^응답 형식 다시 요청/u.test(step.label ?? "")) return;
       const thought = String(step.thought ?? "").trim();
@@ -1981,10 +2019,12 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     const took = Math.round(((run.finished ?? Date.now()) - run.started) / 1000);
     // Each session is one Codex conversation: say whether this turn continued it or Codex started a new one.
     const engineName = run.engine === "claude" ? "Claude" : "Codex";
-    const thread = run.codexThread && typeof run.codexContinued === "boolean" ? (run.codexContinued ? ` · ${engineName} 대화 이어서` : ` · ${engineName} 새 대화`) : "";
+    // After going back in the conversation: from that point on (or from the start, when nothing was before it).
+    const thread = run.codexThread && typeof run.codexContinued === "boolean"
+      ? (run.codexContinued ? ` · ${engineName} 대화 이어서` + (run.afterRewind ? " (되돌아간 시점부터)" : "") : ` · ${engineName} 새 대화` + (run.afterRewind ? " (처음으로 되돌아감)" : "")) : "";
     result.append(make("p", "작업 시간 " + (took >= 60 ? Math.floor(took / 60) + "분 " + took % 60 + "초" : took + "초") + thread, "console-feed-sep"));
     // Stopped by the model server's limits: one press goes on (a popup picks from where).
-    if (["FAILED", "STOPPED"].includes(run.status) && limitStopped(run.error) && !liveTurn() && !runningWork()) {
+    if (["FAILED", "STOPPED"].includes(run.status) && limitStopped(run.error) && !run.archived && !liveTurn() && !runningWork()) {
       const again = make("button", "다시 이어서 하기", "console-change-button console-primary console-resume");
       again.type = "button";
       again.addEventListener("click", () => openResume(run));
@@ -2198,20 +2238,27 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       document.defaultView?.dispatchEvent(new CustomEvent("snc-lessons-changed", { detail: { target: turn.work.target ?? null } }));
     void startNextGoal(turn.sessionId);
   }
+  const workTurnOf = (sessionId, run) => ({ sessionId, request: run.goal, attachments: [], ...(run.tags?.length ? { tags: run.tags } : {}), status: run.status, monitoring: true, started: run.started, work: { ...run } });
   // Runs stored for a session are shown when it is opened; one still running is followed again.
   async function loadWorkRuns(sessionId) {
     if (!sessionId) return;
-    const { runs } = await post("/api/work-agent/list", { sessionId }).catch(() => ({ runs: [] }));
+    // The newest runs; older ones are read as the conversation is scrolled up (loadOlder).
+    const { runs, runsBefore } = await post("/api/work-agent/list", { sessionId, limit: runPage }).catch(() => ({ runs: [] }));
     if (disposed) return;
     let added = false;
     for (const run of runs ?? []) {
       const known = workTurns.find(turn => turn.work.id === run.id);
       if (known) { if (!known.following && run.status !== "RUNNING") Object.assign(known.work, run); continue; }
-      const turn = { sessionId, request: run.goal, attachments: [], ...(run.tags?.length ? { tags: run.tags } : {}), status: run.status, monitoring: true, started: run.started, work: { ...run } };
+      const turn = workTurnOf(sessionId, run);
       workTurns.push(turn);
       added = true;
       if (run.status === "RUNNING") void followWork(turn);
     }
+    // How many are older than the oldest one read here (a Client's server from before pages answers every run).
+    // (By id: a run begun here keeps this screen's clock, a little before the server's.)
+    const first = runs?.[0]?.started ?? Infinity, inPage = new Set((runs ?? []).map(run => run.id));
+    const readOlder = workTurns.filter(turn => turn.sessionId === sessionId && turn.work.id && !inPage.has(turn.work.id) && !turn.work.rewound && turn.started < first).length;
+    if (Number.isSafeInteger(runsBefore)) runsLeft.set(sessionId, Math.max(0, runsBefore - readOlder)); else runsLeft.delete(sessionId);
     if (current?.id === sessionId) {
       // The session is open: what is drawn starts where it starts now.
       pinWindow();
@@ -2283,9 +2330,9 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       // The board's page, opened in its browser when its first work starts.
       const browserUrl = browserKey && nextBrowserUrl ? nextBrowserUrl : null;
       nextBrowserUrl = null;
-      const fresh = nextFresh, modelPrompt = fresh ? nextPrompt : null;
-      nextFresh = false; nextPrompt = null;
-      const { id } = await post("/api/work-agent/start", { sessionId, goal: work.goal, mode: work.mode, context, ...(fresh ? { fresh: true } : {}), ...(modelPrompt ? { prompt: modelPrompt } : {}), ...(browserKey ? { browserKey } : {}), ...(browserUrl ? { browserUrl } : {}), ...(level ? { level } : {}), ...(effort ? { effort } : {}), ...(target ? { target } : {}), ...(routed ? { route: { ...target, by: routeBy } } : {}),
+      const modelPrompt = nextPrompt;
+      nextPrompt = null;
+      const { id } = await post("/api/work-agent/start", { sessionId, goal: work.goal, mode: work.mode, context, ...(modelPrompt ? { prompt: modelPrompt } : {}), ...(browserKey ? { browserKey } : {}), ...(browserUrl ? { browserUrl } : {}), ...(level ? { level } : {}), ...(effort ? { effort } : {}), ...(target ? { target } : {}), ...(routed ? { route: { ...target, by: routeBy } } : {}),
         ...(work.minutes ? { minutes: work.minutes } : {}), ...(estimate ? { estimate: true } : {}),
         ...(work.script ? { script: work.script, language: work.language } : {}),
         ...(along.attachments?.length ? { attachments: along.attachments } : {}), ...(along.images?.length ? { images: along.images } : {}),
@@ -2412,6 +2459,15 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     current = next;
     // Its newest page is drawn until its work runs are read too (loadWorkRuns pins it).
     windowFrom = null;
+    // It opens with its newest work runs, like a session opened for the first time: the older ones read before are
+    // let go, and read again as the conversation is scrolled up.
+    const ended = workTurns.filter(turn => turn.sessionId === id && turn.work.id && turn.work.status !== "RUNNING" && !turn.following && !turn.work.rewound)
+      .sort((left, right) => left.started - right.started);
+    const older = new Set(ended.slice(0, Math.max(0, ended.length - runPage)));
+    if (older.size) {
+      workTurns = workTurns.filter(turn => !older.has(turn));
+      runsLeft.set(id, (runsLeft.get(id) ?? 0) + older.size);
+    }
     const draft = drafts.get(id);
     prompt.value = draft?.prompt ?? "";
     attachments = draft?.files ?? [];
@@ -2670,11 +2726,9 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     catch (error) { resumeConfirm.disabled = false; window.alert("되돌리지 못했습니다: " + error.message); return; }
     resumeConfirm.disabled = false;
     resumeDialog.close();
-    // The conversation goes back to that step: the run shows its steps up to it, later runs are gone from view.
-    for (const turn of workTurns) {
-      if (turn.work.id === back.cut?.runId) turn.work.rewoundFrom = back.cut.step;
-      if (back.hidden?.includes(turn.work.id)) turn.work.rewound = true;
-    }
+    // The conversation goes back to that step: the run shows its steps up to it, later runs are gone from view; the
+    // engine's own conversation is back at the start of that request, and the redo goes on from there.
+    applyRewind(back);
     drawTranscript(true);
     const index = resumeSteps.indexOf(step);
     const earlier = resumeSteps.slice(0, index).map((item, number) => `${number + 1}. ${String(item.label).slice(0, 160)}`);
@@ -2687,13 +2741,83 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
       "[작업 폴더] " + (back.restored.length ? `되돌린 파일 ${back.restored.length}개: ${back.restored.slice(0, 20).join(", ")}` : "되돌릴 파일 변경 없음") +
         (back.missing.length ? `\n되돌리지 못한 파일(지금 내용 그대로): ${back.missing.slice(0, 20).join(", ")}` : "") +
         "\n파일은 이 단계 직전 상태입니다. 그 뒤에 실행한 명령의 다른 효과(설치, Git, 서버 등)는 남아 있을 수 있으니 확인하세요."].filter(Boolean).join("\n\n");
-    nextFresh = true; nextPrompt = text.slice(0, 7800);
+    nextPrompt = text.slice(0, 7800);
     submitWith({ text: shown, attachments: [], images: [], skillIds: [], tags: [] });
   }, "button primary");
   resumeConfirm.dataset.resumeConfirm = "";
   resumeConfirm.autofocus = true;
   resumeActions.append(button("취소", () => resumeDialog.close(), "button secondary"), resumeConfirm);
   resumeDialog.append(resumeHeader, resumeBody, resumeActions);
+  // What going back did (rewind's answer), on the runs read here: a run gone back into shows its steps before that
+  // step, the runs after the point are gone from the conversation.
+  function applyRewind(back) {
+    for (const turn of workTurns) {
+      if (back.cut && turn.work.id === back.cut.runId) turn.work.rewoundFrom = back.cut.step;
+      if (back.hidden?.includes(turn.work.id)) turn.work.rewound = true;
+    }
+  }
+  // How the engine's own conversation went back, in a few words.
+  const rewindTalk = conversation => !conversation ? "" : ({ codex: "Codex", claude: "Claude" })[conversation.engine] + " 대화: " +
+    ({ back: "그 시점에서 이어 갑니다", same: "그대로 이어 갑니다", new: "처음으로 돌아가 새 대화로 시작합니다", lost: "되돌리지 못해 새 대화로 시작합니다(그때까지의 요청·결과를 함께 보냄)" })[conversation.state];
+  // 여기로 되돌아가기: a request of the conversation, gone back to as in Codex's and Claude's own apps — that request
+  // and what came after leave the conversation (the engine's own conversation too), the files changed since go back,
+  // and the request is put in the prompt to send again or change. Nothing is sent by itself.
+  const rewindDialog = make("dialog", "", "console-resume-dialog console-rewind-dialog");
+  rewindDialog.setAttribute("aria-label", "이 요청 직전으로 되돌아가기");
+  const rewindHeader = make("header", "", "console-resume-header");
+  rewindHeader.append(make("h2", "이 요청 직전으로 되돌아가기"), make("p", "대화와 작업 폴더를 이 요청을 보내기 직전으로 되돌립니다."));
+  const rewindBody = make("div", "", "console-resume-body");
+  const rewindStatus = make("span", "", "console-debug-status");
+  rewindStatus.setAttribute("role", "status");
+  const rewindFiles = make("input");
+  rewindFiles.type = "checkbox";
+  let rewindTurn = null;
+  const rewindConfirm = button("되돌아가기", async () => {
+    const turn = rewindTurn;
+    if (!turn || !current) return;
+    rewindConfirm.disabled = true;
+    msg(rewindStatus, "되돌리는 중…");
+    let back;
+    try { back = await post("/api/work-agent/rewind", { sessionId: current.id, runId: turn.work.id, files: rewindFiles.checked }); }
+    catch (error) { rewindConfirm.disabled = false; msg(rewindStatus, "되돌리지 못했습니다: " + error.message); return; }
+    rewindConfirm.disabled = false;
+    rewindDialog.close();
+    applyRewind(back);
+    // The request comes back to the prompt (unless something is being typed there).
+    if (!prompt.value.trim()) { prompt.value = back.request || turn.request || ""; sizePrompt(); updateSend(); }
+    drawTranscript(true);
+    drawControls();
+    void fileChanges.setSession(current.id);
+    msg(status, ["이 요청 직전으로 되돌아갔습니다", rewindFiles.checked ? `되돌린 파일 ${back.restored.length}개` + (back.missing.length ? ` (못 되돌린 파일 ${back.missing.length}개)` : "") : "파일은 그대로",
+      rewindTalk(back.conversation)].filter(Boolean).join(" · "));
+    prompt.focus({ preventScroll: true });
+  }, "button primary");
+  rewindConfirm.dataset.rewindConfirm = "";
+  const rewindActions = make("footer", "", "console-resume-actions");
+  rewindActions.append(rewindStatus, button("취소", () => rewindDialog.close(), "button secondary"), rewindConfirm);
+  rewindDialog.append(rewindHeader, rewindBody, rewindActions);
+  function openRewind(turn) {
+    if (!current || !turn.work?.id) return;
+    rewindTurn = turn;
+    // What leaves: this request and every later one read here (all of them: the newest are read first).
+    const after = workTurns.filter(item => item.sessionId === current.id && !item.work.rewound && item.started >= turn.started);
+    const paths = new Set(after.flatMap(item => (item.work.steps ?? []).filter(step => step.path).map(step => step.path)));
+    const quote = make("blockquote", String(turn.request ?? "").slice(0, 300) + (String(turn.request ?? "").length > 300 ? "…" : ""), "console-rewind-request");
+    const engine = ({ codex: "Codex", claude: "Claude" })[turn.work.engine] ?? "작업";
+    const facts = make("ul", "", "console-rewind-facts");
+    facts.append(make("li", after.length > 1 ? `이 요청과 그 뒤의 요청 ${after.length - 1}개(답과 작업 과정 포함)가 대화에서 빠집니다.` : "이 요청(답과 작업 과정 포함)이 대화에서 빠집니다."),
+      make("li", `${engine} 대화도 이 요청 직전 시점으로 돌아가, 다음 요청은 거기서 이어집니다.`),
+      make("li", "요청 내용은 입력창에 다시 넣어 드립니다. 고쳐서 보내거나 그대로 다시 보낼 수 있습니다."));
+    const choice = make("label", "", "console-resume-choice");
+    rewindFiles.checked = paths.size > 0;
+    rewindFiles.disabled = paths.size === 0;
+    choice.append(rewindFiles, make("span", paths.size ? `그 뒤로 바뀐 파일 ${paths.size}개도 그때 내용으로 되돌리기` : "그 뒤로 바뀐 파일이 없습니다"),
+      make("small", "명령의 다른 효과(설치, Git, 서버 등)는 되돌리지 않습니다."));
+    rewindBody.replaceChildren(quote, facts, choice);
+    msg(rewindStatus, "");
+    rewindConfirm.disabled = false;
+    rewindDialog.showModal();
+  }
   let resumeSteps = [];
   // The work a 다시 이어서 하기 goes on with: the stopped run and, back through each earlier 다시 이어서 하기, the
   // request that started it — so the steps to pick from build up over every rebind, not just the last run's.
@@ -2707,7 +2831,11 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
     return chain;
   }
   let resumeFirst = null;
-  function openResume(run) {
+  async function openResume(run) {
+    // The work may have begun in runs not read yet (many 다시 이어서 하기): they are read first.
+    const id = current?.id;
+    for (let pages = 0; pages < 8 && id && runsLeft.get(id) && resumed(resumeChain(run)[0]); pages++) await readOlderRuns(id).catch(() => runsLeft.set(id, 0));
+    if (disposed || current?.id !== id || resumeDialog.open) return;
     const chain = resumeChain(run);
     resumeFirst = chain[0];
     resumeSteps = chain.flatMap((item, index) => (item.steps ?? []).filter(step => step.label && !["note", "user", "done", "reasoning", "say"].includes(step.action) && !(item.rewoundFrom && step.step >= item.rewoundFrom))
@@ -3210,7 +3338,7 @@ export function createConsoleView({ document, getSnapshot, get, post, onTargetCh
   const tools = make("section", "", "console-tools");
   tools.setAttribute("aria-label", "브라우저 및 Git 작업 도구");
   tools.append(browserView.element, fileChanges.element);
-  panel.append(sidebar, main, picker, deleteDialog, resumeDialog, debugDialog);
+  panel.append(sidebar, main, picker, deleteDialog, resumeDialog, rewindDialog, debugDialog);
   drawTranscript();
   return {
     // Requests another screen hands over (지식 블로그 올리기): a new session, the first sent at once, the rest as the

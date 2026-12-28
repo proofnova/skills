@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import {setTimeout as delay} from 'node:timers/promises';
 import {createAgentBrowser} from '../agent-browser.mjs';
-import {commandPolicy, createWorkAgent, runProcess, workPath} from '../work-agent.mjs';
+import {commandPolicy, conversationHead, createWorkAgent, runProcess, workPath} from '../work-agent.mjs';
 
 async function folder(t) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'snc-work-agent-'));
@@ -543,4 +543,79 @@ test('rewind puts the work folder back to right before a chosen step', async t =
   const {runs: listed} = await again.list({sessionId: 's1'});
   assert.deepEqual(listed.map(run => [run.id, run.rewoundFrom ?? null, run.rewound ?? false]), [['a', 2, false], ['b', null, true]]);
   await assert.rejects(agent.rewind({sessionId: 's1', runId: 'zz', step: 1}), /찾지 못했습니다/u);
+});
+
+// Which engine conversation a session's next request goes on with — and, after going back, the one as it was then.
+test('the next request goes on with the last run of the conversation, or after going back with the thread as it was then', () => {
+  const run = (id, started, more = {}) => ({id, sessionId: 's', folder: '/w', engine: 'codex', codexThread: 'T', started, ...more});
+  const next = {id: 'new', folder: '/w', engine: 'codex', codexMode: 'api'};
+  // No going back: the last run with a conversation (same engine, folder).
+  assert.equal(conversationHead([run('a', 1), run('b', 2, {codexThread: 'T2'}), run('c', 3, {engine: 'claude', codexThread: 'C'})], next).previous.codexThread, 'T2');
+  assert.equal(conversationHead([run('a', 1, {folder: '/other'})], next).previous, null);
+  // Gone back to before b (b and c left; the fork F holds a only): the next request goes on with F.
+  const back = [run('a', 1, {codexRules: 'r1'}), run('b', 2, {rewound: true, branch: {engine: 'codex', folder: '/w', mode: 'api', thread: 'F', at: 10}}), run('c', 3, {rewound: true})];
+  assert.deepEqual(conversationHead(back, next), {previous: {codexThread: 'F', resumeAt: null, codexRules: 'r1', lessonsGiven: undefined}, rewound: true, lost: false, kept: [back[0]]});
+  // A run done since then (on F) is the conversation again.
+  const since = [...back, run('d', 20, {codexThread: 'F'})];
+  assert.deepEqual([conversationHead(since, next).previous.id, conversationHead(since, next).rewound], ['d', false]);
+  // Gone back again, to before a: nothing was said before it — a new conversation, not a lost one.
+  const first = [run('a', 1, {rewound: true, branch: {engine: 'codex', folder: '/w', mode: 'api', thread: null, at: 30}}), ...since.slice(1).map(item => ({...item, rewound: true}))];
+  assert.deepEqual([conversationHead(first, next).previous, conversationHead(first, next).rewound, conversationHead(first, next).lost], [null, true, false]);
+  // Into a run (a step of b): b shows its first steps and is no longer the conversation; Claude Code resumes at a message.
+  const cut = [run('a', 1, {engine: 'claude'}), run('b', 2, {engine: 'claude', rewoundFrom: 3, branch: {engine: 'claude', folder: '/w', mode: 'api', thread: 'T', resumeAt: 'm1', at: 10}})];
+  assert.deepEqual(conversationHead(cut, {...next, engine: 'claude'}).previous, {codexThread: 'T', resumeAt: 'm1', codexRules: undefined, lessonsGiven: undefined});
+  // It could not be gone back to (the fork failed), or the rewind's record is gone: a new conversation, told the past.
+  const failed = [run('a', 1), run('b', 2, {rewound: true, branch: {engine: 'codex', folder: '/w', mode: 'api', thread: null, failed: 'x', at: 10}})];
+  assert.deepEqual([conversationHead(failed, next).previous, conversationHead(failed, next).lost], [null, true]);
+  assert.deepEqual([conversationHead([run('a', 1), run('b', 2, {rewound: true})], next).previous, conversationHead([run('a', 1), run('b', 2, {rewound: true})], next).lost], [null, true]);
+});
+
+// The conversation is read a page at a time; runs that leave the store stay readable (the archive).
+test('runs are listed a page at a time, the ones that left the store from the archive, without those gone back over', async t => {
+  const {createHash} = await import('node:crypto');
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'snc-pages-'));
+  const folder = await mkdtemp(path.join(os.tmpdir(), 'snc-pages-work-'));
+  t.after(() => Promise.all([rm(directory, {recursive: true, force: true}), rm(folder, {recursive: true, force: true})]));
+  const key = createHash('sha256').update('local').digest('hex').slice(0, 32);
+  const saved = Array.from({length: 14}, (_, index) => ({id: 'r' + index, sessionId: 's1', folder, status: 'COMPLETED', started: 100 + index, goal: '요청 ' + index,
+    steps: [{step: 1, action: 'run', label: 'x', output: 'o'.repeat(5000)}], backups: {}, requests: [{status: 200}]}));
+  await writeFile(path.join(directory, key + '.json'), JSON.stringify({runs: saved}));
+  const agent = createWorkAgent({directory, browser: null, folderOf: async () => folder});
+  // Read whole without a page (as before), a page with one.
+  assert.equal((await agent.list({sessionId: 's1'})).runs.length, 14);
+  const newest = await agent.list({sessionId: 's1', limit: 5});
+  assert.deepEqual([newest.runs.map(run => run.id), newest.runsBefore], [['r9', 'r10', 'r11', 'r12', 'r13'], 9]);
+  const older = await agent.list({sessionId: 's1', limit: 5, before: newest.runs[0].started});
+  assert.deepEqual([older.runs.map(run => run.id), older.runsBefore], [['r4', 'r5', 'r6', 'r7', 'r8'], 4]);
+  // Gone back to before r12: r12 and r13 are no longer in the conversation's pages (the store still has them).
+  const back = await agent.rewind({sessionId: 's1', runId: 'r12'});
+  assert.deepEqual([back.hidden, back.cut, back.request, back.conversation], [['r12', 'r13'], null, '요청 12', null]);
+  assert.deepEqual((await agent.list({sessionId: 's1', limit: 3})).runs.map(run => run.id), ['r9', 'r10', 'r11']);
+  assert.equal((await agent.list({sessionId: 's1'})).runs.filter(run => run.rewound).length, 2);
+  // Saving a run keeps 12 a session in the store: the two oldest leave it and are kept to read, cut short and marked.
+  await agent.rewind({sessionId: 's1', runId: 'r11', step: 1});
+  const all = await agent.list({sessionId: 's1', limit: 50});
+  assert.deepEqual([all.runs.length, all.runs[0].id, all.runs[0].archived, all.runs[1].archived, all.runs[2].archived ?? false, all.runsBefore], [12, 'r0', true, true, false, 0]);
+  assert.ok(all.runs[0].steps[0].output.length < 1200 && !('backups' in all.runs[0]) && !('requests' in all.runs[0]));
+  assert.equal(all.runs.at(-1).rewoundFrom, 1);
+  // The archive is a file of the session; a new agent (the app started again) reads the same pages.
+  const again = createWorkAgent({directory, browser: null, folderOf: async () => folder});
+  const page = await again.list({sessionId: 's1', limit: 4, before: 104});
+  assert.deepEqual([page.runs.map(run => run.id), page.runsBefore], [['r0', 'r1', 'r2', 'r3'], 0]);
+  // An archived run cannot be gone back to (what that needs is not kept).
+  await assert.rejects(again.rewind({sessionId: 's1', runId: 'r0'}), /찾지 못했습니다/u);
+});
+
+// From the review of 12-28.
+test('limits and reports: a 5xx that says overloaded is waited out, a report shows no keys or tokens', async () => {
+  const {rateLimited, masked} = await import('../work-agent.mjs');
+  // Briefly down, whatever words come with it: waited out (not "stopped by the limit").
+  assert.deepEqual(['503 Service Unavailable: The model is overloaded', '529 overloaded_error', '502 Bad Gateway server is busy', 'AI API stream disconnected before completion'].map(rateLimited), ['busy', 'busy', 'busy', 'busy']);
+  // Said outright or by the server's own codes: the limit.
+  assert.deepEqual(['429 Too Many Requests', '{"code":"1302","message":"concurrency"}', 'rate limit reached', 'server is busy', 'overloaded'].map(rateLimited), ['limit', 'limit', 'limit', 'limit', 'limit']);
+  assert.equal(rateLimited('400 invalid request'), null);
+  const line = masked('{"output":"ANTHROPIC_API_KEY=sk-snc-AbCdEfGhIjKlMnOp\\nSNC_CODEX_TOKEN=abcd1234efgh Authorization: Bearer abcdefghijkl1234 \\"api_key\\": \\"zzzzyyyy1234\\" path=/home/u/x"}');
+  assert.doesNotMatch(line, /AbCdEfGh|abcd1234efgh|abcdefghijkl1234|zzzzyyyy1234/u);
+  assert.match(line, /ANTHROPIC_API_KEY=…/u);
+  assert.match(line, /path=\/home\/u\/x/u);
 });

@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {setTimeout as delay} from 'node:timers/promises';
-import {codexCandidates, codexConfig, exploration, fromServerEvent, shownCommand, sseTransformer, startCodexGateway, toServerRequest} from '../codex-engine.mjs';
+import {codexCandidates, codexConfig, exploration, forkCodexThread, fromServerEvent, shownCommand, sseTransformer, startCodexGateway, toServerRequest, turnsKept, turnStarted} from '../codex-engine.mjs';
 import {repairPatch} from '../patch-text.mjs';
 import {createWorkAgent, parsePatch} from '../work-agent.mjs';
 
@@ -633,4 +633,41 @@ test('a refusal inside a 200 stream goes back at once as a 429; a normal stream 
   t.after(() => usage.close());
   assert.equal((await fetch(usage.url + '/responses', {method: 'POST', headers: {authorization: 'Bearer ' + usage.token}, body: '{"model":"m","input":[]}'})).status, 429);
   assert.equal(tries, 1);
+});
+
+// Going back in a conversation: the turns begun before a time stay, and Codex's own app server forks the thread
+// through the last of them (the thread itself is not cut).
+test('a Codex thread goes back to a past point by a fork through the last turn before it', {skip: process.platform === 'win32'}, async t => {
+  assert.equal(turnStarted({startedAt: 100, items: [{type: 'userMessage', startedAtMs: 100700}]}), 100700);
+  assert.equal(turnStarted({startedAt: 100, items: []}), 101000);
+  const turns = [{id: 'a', items: [{startedAtMs: 1000}]}, {id: 'b', items: [{startedAtMs: 2000}]}, {id: 'c', items: [{startedAtMs: 3000}]}];
+  assert.deepEqual([turnsKept(turns, 500), turnsKept(turns, 2000), turnsKept(turns, 2001), turnsKept(turns, 9000)], [0, 1, 2, 3]);
+  // A stand-in app server: two pages of turns, and a fork that says through which turn it was made.
+  const folder = await mkdtemp(path.join(os.tmpdir(), 'snc-fork-'));
+  t.after(() => rm(folder, {recursive: true, force: true}));
+  const binary = path.join(folder, 'codex');
+  await writeFile(binary, `#!/usr/bin/env node
+const turns = [{id: 't1', items: [{startedAtMs: 1000}]}, {id: 't2', items: [{startedAtMs: 2000}]}, {id: 't3', items: [{startedAtMs: 3000}]}];
+let buffer = '';
+process.stdin.on('data', chunk => {
+  buffer += chunk;
+  for (let index; (index = buffer.indexOf('\\n')) >= 0;) {
+    const message = JSON.parse(buffer.slice(0, index)); buffer = buffer.slice(index + 1);
+    if (message.id === undefined) continue;
+    const answer = result => process.stdout.write(JSON.stringify({id: message.id, result}) + '\\n');
+    if (message.method === 'initialize') answer({});
+    else if (message.method === 'thread/turns/list') answer(message.params.cursor ? {data: turns.slice(2), nextCursor: null} : {data: turns.slice(0, 2), nextCursor: {at: 2}});
+    else if (message.method === 'thread/fork') message.params.lastTurnId === 'gone' ? process.stdout.write(JSON.stringify({id: message.id, error: {message: 'turn not found'}}) + '\\n')
+      : answer({thread: {id: 'fork-of-' + message.params.threadId + '-through-' + message.params.lastTurnId}});
+  }
+});
+`);
+  await chmod(binary, 0o755);
+  const go = before => forkCodexThread({binary, env: process.env, thread: 'T', before});
+  assert.deepEqual(await go(2500), {thread: 'fork-of-T-through-t2', kept: 2, total: 3});
+  // Nothing before it: a new conversation. Nothing after it: the thread as it is.
+  assert.deepEqual(await go(1000), {thread: null, kept: 0, total: 3});
+  assert.deepEqual(await go(9000), {thread: 'T', kept: 3, total: 3});
+  // An app server that is not there fails (the app then starts a new conversation with a summary).
+  await assert.rejects(forkCodexThread({binary: path.join(folder, 'none'), env: process.env, thread: 'T', before: 2500}));
 });

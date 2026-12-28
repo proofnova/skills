@@ -71,6 +71,8 @@ function linkTree(from, to) {
 const routeQuestions = [];
 // What the model got with each 다시 이어서 하기 request (the conversation so far: whether the history went along).
 const resumeInputs = [];
+// The user's messages the model got with each request, newest last (what a conversation gone back in still holds).
+const modelUsers = [];
 // ── A stand-in model: "#N: <request>" (N = user messages it got), with markers for failures and tools ──
 function standIn() {
   const failed = new Set();
@@ -96,6 +98,8 @@ function standIn() {
       const toolDone = (json.input ?? []).at(-1)?.type === 'function_call_output';
       const key = asked + '|' + toolDone;
       if (asked.includes('멈춘 작업을') && !toolDone) resumeInputs.push(all);
+      modelUsers.push(users.map(text => text.replace(/^[\s\S]*\[요청\]\n/u, '').trim()));
+      if (modelUsers.length > 200) modelUsers.shift();
       // 파일후429: two files are made, then the server refuses (until 다시 이어서 하기 — from where it stopped or a past step).
       const outputs = (json.input ?? []).filter(item => item.type === 'function_call_output').length;
       const twoFiles = all.includes('파일후429') && !asked.includes('멈춘 작업을');
@@ -194,7 +198,14 @@ const capture = (c, params) => Promise.race([c.send('Page.captureScreenshot', pa
 const consoleText = c => c.ev(`document.querySelector('#snc-console')?.innerText ?? ''`);
 const folderShown = c => c.ev(`document.querySelector('.console-folder-name')?.textContent ?? ''`);
 const marks = async c => (await consoleText(c)).match(/(?:Codex|Claude) (?:새 대화|대화 이어서)/g) ?? [];
-async function toConsole(c) { await c.ev(`location.hash = '#console'`); await c.until(`!!document.querySelector('[aria-label="새 세션"]')`, '명령 프롬프트'); await sleep(800); }
+async function toConsole(c) {
+  await c.ev(`location.hash = '#console'`);
+  // (Not drawn: what the page shows instead is said, an error of the screen's code most of all.)
+  await c.until(`!!document.querySelector('[aria-label="새 세션"]')`, '명령 프롬프트').catch(async error => {
+    throw new Error(error.message + ' · 화면: ' + String(await c.ev(`(document.querySelector('main') ?? document.body).innerText.slice(0, 500)`).catch(() => '')).replace(/\s+/gu, ' '));
+  });
+  await sleep(800);
+}
 async function newSession(c) { await c.ev(`document.querySelector('[aria-label="새 세션"]').click()`); await sleep(500); }
 async function chooseFolder(c, folder) {
   await answerDialog(folder);
@@ -218,6 +229,20 @@ async function say(c, text, {timeout = 90000} = {}) {
     await sleep(150);
   }
   return {failed: true, text: '시간 초과'};
+}
+// 여기로 되돌아가기 on a request of the conversation: its ↩, the popup, 되돌아가기.
+async function goBackTo(c, request, {files = true} = {}) {
+  const found = await c.ev(`(() => { const turn = [...document.querySelectorAll('#snc-console .console-turn')].reverse().find(item => item.querySelector('.console-user-text')?.textContent === ${JSON.stringify(request)});
+    const button = turn?.querySelector('[data-rewind-here]'); if (!button) return false; button.click(); return true; })()`);
+  if (!found) throw new Error('되돌아가기 단추가 없음: ' + request);
+  await c.until(`!!document.querySelector('.console-rewind-dialog[open]')`, '되돌아가기 팝업', 10000);
+  const dialog = await c.ev(`document.querySelector('.console-rewind-dialog').innerText`);
+  const shot = await capture(c, {format: 'png'});
+  if (shot.result?.data) writeFileSync(path.join(root, 'console-go-back.png'), Buffer.from(shot.result.data, 'base64'));
+  if (!files) await c.ev(`(() => { const box = document.querySelector('.console-rewind-dialog input[type=checkbox]'); if (box.checked) box.click(); })()`);
+  await c.ev(`document.querySelector('.console-rewind-dialog [data-rewind-confirm]').click()`);
+  await c.until(`!document.querySelector('.console-rewind-dialog[open]')`, '되돌아감', 90000);
+  return {dialog, prompt: await c.ev(`document.querySelector('#snc-console textarea').value`), status: await c.ev(`document.querySelector('#snc-console .console-compose-status')?.textContent ?? ''`), text: await consoleText(c)};
 }
 async function openSession(c, title) {
   await c.until(`[...document.querySelectorAll('.console-session')].some(e => e.innerText.includes(${JSON.stringify(title)}))`, '세션 ' + title);
@@ -1211,6 +1236,9 @@ await c.ev(`(() => { const box = document.querySelector('.appearance-settings');
   for (const [sel, value] of [['[data-font]', 'd2coding'], ['[data-code-font]', 'jetbrains-mono']]) { const s = box.querySelector(sel); s.value = value; s.dispatchEvent(new Event('change')); } })()`);
 await toConsole(c);
 await c.ev(`(() => { const s = document.querySelector('.console-effort-picker'); s.value = 'low'; s.dispatchEvent(new Event('change')); })()`);
+// (The app writes what the screens keep to disk every two seconds; it is stopped here harder than a person closes
+// it — every process at once — so that write is waited for.)
+await sleep(2600);
 c.close();
 // An update that replaces the app folder: what earlier versions kept there (ai-data-bank/runtime) is gone.
 const appBank = process.env.SNC_CLIENT_DATA_BANK ? path.resolve(app, process.env.SNC_CLIENT_DATA_BANK) : path.join(app, 'ai-data-bank');
@@ -1364,11 +1392,79 @@ await scenario('429 뒤 과거 단계로 되돌아가 다시 (12-23)', '파일 2
   const sent = resumeInputs.slice(asked).join('\n');
   const now = readdirSync(folders.big).filter(name => /^note-\d+\.txt$/u.test(name) && !before.has(name));
   expect(made.every(name => !existsSync(path.join(folders.big, name))), '되돌린 파일이 남아 있음: ' + made.join());
-  expect(/Codex 새 대화/u.test(redo), '과거 단계에서 새 대화로 시작하지 않음: ' + redo.slice(0, 300));
+  expect(/Codex 새 대화 \(처음으로 되돌아감\)/u.test(redo), '과거 단계에서 처음으로 돌아가 새 대화로 시작하지 않음: ' + redo.slice(0, 300));
   expect(sent.includes('[처음 요청]') && sent.includes('파일후429') && !/function_call/u.test(sent), '새 대화에 그 단계 뒤의 이력이 들어감: ' + sent.slice(0, 400));
   expect(/되돌린 파일 2개/u.test(redo) && !/Codex 작업이 실패했습니다/u.test(redo), '되돌리기·다시 하기 결과가 다름: ' + redo.slice(0, 300));
   for (const name of readdirSync(folders.big)) if (/^note-\d+\.txt$/u.test(name) && !before.has(name)) rmSync(path.join(folders.big, name), {force: true});
   return `${made.join(', ')} 만든 뒤 429 → 팝업 단계 ${order.length}개 최근 순(맨 위 ${order[0] + 1}번 ${made[1]}) → ${made[0]} 단계 골라 되돌림(파일 2개 지움) → 대화도 그 시점으로(뒤 단계·429 멈춤 숨김, ↩ 한 줄) → 새 대화(그 단계 전 이력만) → 그 단계부터 다시 → ${now.join(', ') || '새 파일 없음'}`;
+});
+
+await scenario('대화에서 과거 요청으로 되돌아가기 (12-28)', '요청 3개(둘째가 파일을 만듦) → 둘째 요청의 ↩ 여기로 되돌아가기 → 둘째·셋째가 대화에서 빠지고 파일이 되돌려지며 요청은 입력창에 → 새 요청은 Codex 대화의 그 시점에서 이어짐(모델은 첫 요청과 새 요청만 받음) → 첫 요청으로 되돌아가면 새 대화', async () => {
+  await toConsole(c); await newSession(c); await chooseFolder(c, folders.big);
+  const before = new Set(readdirSync(folders.big).filter(name => /^note-\d+\.txt$/u.test(name)));
+  const made = () => readdirSync(folders.big).filter(name => /^note-\d+\.txt$/u.test(name) && !before.has(name));
+  const first = await say(c, '되돌기준 첫째 요청', {timeout: 120000});
+  const second = await say(c, '되돌둘째 파일 만들어줘', {timeout: 120000});
+  const third = await say(c, '되돌셋째 요청', {timeout: 120000});
+  expect(!first.failed && !second.failed && !third.failed && third.n === 3 && made().length === 1, '준비한 대화가 다름: ' + third.text.slice(-300));
+  const file = made()[0];
+  // No command is sent: the conversation and the files go back, and the request waits in the prompt.
+  const asked = modelUsers.length;
+  const back = await goBackTo(c, '되돌둘째 파일 만들어줘');
+  expect(/그 뒤의 요청 1개/u.test(back.dialog) && /바뀐 파일 1개/u.test(back.dialog), '되돌아가기 팝업 내용이 다름: ' + back.dialog);
+  expect(back.text.includes('되돌기준 첫째 요청') && !back.text.includes('되돌둘째') && !back.text.includes('되돌셋째') && back.prompt === '되돌둘째 파일 만들어줘',
+    '대화가 그 시점으로 돌아가지 않음: 입력창 "' + back.prompt + '" · ' + back.text.slice(-300));
+  expect(!existsSync(path.join(folders.big, file)) && /되돌린 파일 1개/u.test(back.status) && /Codex 대화: 그 시점에서 이어 갑니다/u.test(back.status), '파일·Codex 대화가 되돌아가지 않음: ' + back.status);
+  expect(modelUsers.length === asked, '되돌아가면서 모델에 명령을 보냄');
+  // The next request goes on in Codex's conversation as it was then: the model gets the first request and this one.
+  const next = await say(c, '되돌넷째 요청', {timeout: 120000});
+  const got = modelUsers.at(-1);
+  expect(!next.failed && next.n === 2 && got.join('|') === '되돌기준 첫째 요청|되돌넷째 요청', '되돌아간 시점에서 이어지지 않음: 모델이 받은 요청 ' + JSON.stringify(got));
+  expect(/Codex 대화 이어서 \(되돌아간 시점부터\)/u.test(next.text.slice(next.text.lastIndexOf('되돌넷째 요청'))), '되돌아간 시점부터 이었다고 보이지 않음: ' + next.text.slice(-200));
+  // It stays so after the session is opened again (read from the records).
+  await newSession(c); await openSession(c, '되돌기준 첫째 요청');
+  await c.until(`document.querySelector('#snc-console')?.innerText.includes('되돌넷째 요청')`, '다시 연 세션', 15000);
+  const reopened = await consoleText(c);
+  expect(reopened.includes('되돌기준 첫째 요청') && !reopened.includes('되돌둘째') && !reopened.includes('되돌셋째'), '다시 열면 되돌아가기 전 대화가 보임: ' + reopened.slice(-300));
+  // Back to the very first request: nothing was said before it — the next request starts a new conversation.
+  const start = await goBackTo(c, '되돌기준 첫째 요청', {files: false});
+  expect(/처음으로 돌아가 새 대화/u.test(start.status) && /파일은 그대로/u.test(start.status), '처음으로 되돌아가기가 다름: ' + start.status);
+  const fresh = await say(c, '되돌다섯째 요청', {timeout: 120000});
+  expect(!fresh.failed && fresh.n === 1 && /Codex 새 대화 \(처음으로 되돌아감\)/u.test(fresh.text.slice(fresh.text.lastIndexOf('되돌다섯째 요청'))), '처음으로 돌아가 새 대화로 시작하지 않음: ' + fresh.text.slice(-200));
+  for (const name of made()) rmSync(path.join(folders.big, name), {force: true});
+  return `둘째 요청으로 되돌아감(명령 없이) → 대화에서 둘째·셋째 빠짐, ${file} 지움, 입력창에 요청 → 새 요청 #${next.n}(모델: ${got.join(' / ')}) → 다시 열어도 같음 → 첫 요청으로 되돌아가면 새 대화 #${fresh.n}`;
+});
+
+await scenario('작업 대화를 위로 올릴 때만 더 읽기 (12-28)', '한 세션에서 요청 13개 → 세션을 다시 열면 최근 5개만 → "이전 대화 더 보기"로 5개씩 더 → 저장 한도(12개)를 넘은 맨 처음 요청도 보관본에서 읽힘(되돌아가기 단추 없음)', async () => {
+  await toConsole(c); await newSession(c); await chooseFolder(c, folders.big);
+  for (let index = 1; index <= 13; index++) {
+    const answer = await say(c, `쪽요청 ${String(index).padStart(2, '0')}번`, {timeout: 120000});
+    expect(!answer.failed, `요청 ${index} 실패: ` + answer.text.slice(-200));
+  }
+  const seen = () => c.ev(`[...document.querySelectorAll('#snc-console .console-user-text')].map(item => item.textContent).filter(text => text.startsWith('쪽요청'))`);
+  await newSession(c); await openSession(c, '쪽요청 01번');
+  await c.until(`document.querySelector('#snc-console')?.innerText.includes('쪽요청 13번')`, '다시 연 세션', 15000);
+  await c.until(`/이전 대화 더 보기 · 8개/u.test(document.querySelector('#snc-console .console-older')?.textContent ?? '')`, '이전 대화 8개 남음', 15000)
+    .catch(async error => {
+      const id = await c.ev(`[...document.querySelectorAll('#snc-console .console-session')].find(item => item.innerText.includes('쪽요청 01번'))?.parentElement.querySelector('.console-star')?.dataset.sessionId ?? ''`);
+      const listed = (await c.api('/api/work-agent/list', {sessionId: id, limit: 50})).body;
+      const whole = (await c.api('/api/work-agent/list', {sessionId: id})).body;
+      throw new Error(error.message + ' · 단추: ' + await c.ev(`document.querySelector('#snc-console .console-older')?.textContent ?? '(없음)'`) + ' · 보이는 요청: ' + (await seen()).join()
+        + ` · 서버 쪽(${id}): ` + (listed.runs ?? []).map(run => run.goal.slice(4, 6) + (run.archived ? 'A' : '')).join() + ' before ' + listed.runsBefore + ' · 전체: ' + (whole.runs ?? []).map(run => run.goal.slice(4, 6)).join());
+    });
+  const opened = await seen();
+  expect(opened.length === 5 && opened[0] === '쪽요청 09번', '다시 열면 최근 5개만 보이지 않음: ' + opened.join());
+  await c.ev(`document.querySelector('#snc-console .console-older').click()`);
+  await c.until(`/이전 대화 더 보기 · 3개/u.test(document.querySelector('#snc-console .console-older')?.textContent ?? '')`, '한 쪽 더 읽음', 15000);
+  const more = await seen();
+  expect(more.length === 10 && more[0] === '쪽요청 04번', '위로 한 쪽(5개) 더 읽지 않음: ' + more.join());
+  // Scrolled to the top: the rest is read by itself.
+  await c.ev(`(() => { const box = document.querySelector('#snc-console .console-older').parentElement; box.scrollTop = 0; box.dispatchEvent(new Event('scroll')); })()`);
+  await c.until(`!document.querySelector('#snc-console .console-older')`, '끝까지 읽음', 15000);
+  const all = await seen();
+  const buttons = await c.ev(`[...document.querySelectorAll('#snc-console .console-turn')].filter(item => item.querySelector('.console-user-text')?.textContent.startsWith('쪽요청')).map(item => Boolean(item.querySelector('[data-rewind-here]')))`);
+  expect(all.length === 13 && all[0] === '쪽요청 01번' && buttons[0] === false && buttons.at(-1) === true, '끝까지 읽지 못함·보관본 표시가 다름: ' + all.join() + ' · ' + buttons.join());
+  return `13개 요청 → 다시 열면 ${opened.length}개(${opened[0]}부터) + 이전 8개 → ${more.length}개 → 위로 올려 ${all.length}개, 맨 처음 요청은 보관본(되돌아가기 없음)`;
 });
 
 await scenario('Claude Code로도 작업 (12-23)', '설정 › AI API 연동에서 작업 엔진을 Claude Code로 → 명령 프롬프트 요청을 Claude Code가 앱의 AI API로 답(Claude 새 대화) → 파일 만들기 → 다음 요청은 같은 Claude 대화 → 429면 재시도 없이 바로 팝업', async () => {
@@ -1390,6 +1486,12 @@ await scenario('Claude Code로도 작업 (12-23)', '설정 › AI API 연동에�
     const tail = made.text.slice(made.text.lastIndexOf('클로드 파일 만들어'));
     expect(!made.failed && added.length === 1 && /Claude 대화 이어서/u.test(tail) && tail.includes(added[0]), 'Claude Code 파일 작업·대화 이어짐이 다름: ' + added.join() + ' ' + tail.slice(0, 400));
     for (const name of added) rmSync(path.join(folders.big, name), {force: true});
+    // 여기로 되돌아가기: Claude Code's own conversation goes back too (resumed at what it said before that request).
+    const back = await goBackTo(c, '클로드 파일 만들어');
+    expect(/Claude 대화: 그 시점에서 이어 갑니다/u.test(back.status) && back.prompt === '클로드 파일 만들어' && !back.text.includes('클로드 파일 만들어'), 'Claude 대화가 되돌아가지 않음: ' + back.status);
+    const went = await say(c, '클로드 되돌린뒤', {timeout: 120000});
+    expect(!went.failed && went.n === 2 && modelUsers.at(-1).join('|') === '클로드 안녕|클로드 되돌린뒤' && /Claude 대화 이어서 \(되돌아간 시점부터\)/u.test(went.text.slice(went.text.lastIndexOf('클로드 되돌린뒤'))),
+      'Claude가 되돌아간 시점에서 잇지 않음: ' + JSON.stringify(modelUsers.at(-1)) + ' ' + went.text.slice(-200));
     // Its shell: a command that writes waits for the app's approval card (mcp__snc__approve), then runs.
     await c.ev(`(() => { const p = document.querySelector('#snc-console textarea'); p.value = '클로드 승인명령'; p.dispatchEvent(new Event('input', {bubbles: true})); })()`);
     await c.ev(`document.querySelector('#snc-console .console-send:not([hidden])').click()`);
@@ -1503,8 +1605,9 @@ await scenario('블로그 중복 글 정리 (12-24)', '올린 글의 주소를 �
     // 블로그에 올리기: nothing posted again, the two copies deleted (the first posted one stays).
     const second = await run('prepare');
     const left = mine();
-    expect(second.removed === 2 && second.counts.copies === 2 && second.found?.byAddress === 1 && second.found?.bySearch === 1 && second.counts.upload === 0 && !second.posted,
-      '중복 정리: ' + JSON.stringify({counts: second.counts, found: second.found, removed: second.removed, copies: second.copies, posted: second.posted, error: second.recipeError}));
+    // (The counts are as things are after the run: the two copies found (before) are deleted, none left.)
+    expect(second.removed === 2 && second.before?.copies === 2 && second.counts.copies === 0 && second.found?.byAddress === 1 && second.found?.bySearch === 1 && second.counts.upload === 0 && !second.posted,
+      '중복 정리: ' + JSON.stringify({before: second.before, counts: second.counts, read: second.read, held: second.titles?.held, found: second.found, removed: second.removed, copies: second.copies, posted: second.posted, error: second.recipeError}));
     expect(left.length === before - 2 && left.filter(post => post.title === copied.title && post.body === copied.body).map(post => post.id).join() === String(copied.id),
       '블로그에 남은 글: ' + JSON.stringify(left.map(post => [post.id, post.title])));
     // Once more: all the same, nothing twice.

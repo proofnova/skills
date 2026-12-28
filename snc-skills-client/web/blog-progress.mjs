@@ -74,13 +74,20 @@ export function createBlogProgress({document, api, handOff, show, changed = () =
       return;
     }
     const counts = last?.counts ?? {};
-    const parts = [`같음 ${counts.same ?? 0}`];
-    if (last?.found?.byAddress) parts.push(`기록한 주소로 찾음 ${last.found.byAddress}`);
-    if (last?.found?.bySearch) parts.push(`검색으로 찾음 ${last.found.bySearch}`);
+    // (The numbers are as things are after the job: what it posted and took counts as 같음.)
+    const parts = [last?.read ? `앱 문서 ${last.read.local} · 읽은 글 ${last.read.listed}` : '', `같음 ${counts.same ?? 0}`].filter(Boolean);
+    const found = [last?.found?.byAddress ? `기록한 주소 ${last.found.byAddress}` : '', last?.found?.bySearch ? `검색 ${last.found.bySearch}` : ''].filter(Boolean);
+    // (Found though the list did not show them — they are among the counts, not more on top.)
+    if (found.length) parts.push(`그중 목록 밖에서 찾음: ${found.join(', ')}`);
+    if (counts.held) parts.push(`확인 필요 ${counts.held} — 글이 있는 것으로 보여 다시 올리지 않음`);
+    if (last?.read?.capped) parts.push('목록 일부만 읽음');
     // The same post put there more than once: one stays, the copies are deleted when the app writes to the blog.
     if (last?.removed) parts.push(`중복 삭제 ${last.removed}(학습한 방법)`);
     if (last?.copies?.count) parts.push(`중복 ${last.copies.count} — Codex가 삭제`);
     else if (last?.counts?.copies && !['prepare', 'sync'].includes(entry.action)) parts.push(`중복 ${last.counts.copies} — 블로그에 올리기 때 1개만 남기고 삭제`);
+    if (counts.download) parts.push(`블로그에만 있음 ${counts.download}`);
+    if (counts.toApp) parts.push(`블로그가 최신 ${counts.toApp}`);
+    if (!['prepare', 'sync'].includes(entry.action) && (counts.upload || counts.toBlog)) parts.push(`블로그에 올릴 글 ${(counts.upload ?? 0) + (counts.toBlog ?? 0)}`);
     if (last?.taken) parts.push(`받음 ${last.taken}`);
     if (last?.posted) parts.push(`올림 ${last.posted}(학습한 방법)`);
     if (last?.upload?.count) parts.push(last.upload.learnFirst ? `올릴 글 ${last.upload.count} — Codex가 첫 글로 방법을 익히고 앱이 나머지` : `올릴 글 ${last.upload.count} — Codex에 맡김`);

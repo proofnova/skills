@@ -3,6 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {mkdir,readFile,rename,unlink,writeFile} from 'node:fs/promises';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
+import {refusedInStream} from './codex-engine.mjs';
 
 const defaults = {
   baseUrl:"", model:"", wire_api:"responses", timeoutSeconds:90, maxOutputTokens:32768,
@@ -719,6 +720,20 @@ export function createModelProvider({directory,canEncrypt=()=>false,encrypt,decr
           return new Response(text,{status:429,headers:marked});
         }
         if(!response.ok||!response.body){release();return response;}
+        // A server that says 200 and then refuses inside the stream (GLM: too many at once, too often): the 429 it is,
+        // for the lane as well (fewer at once, spaced out) — not a success that lets more through.
+        if(/event-stream/iu.test(response.headers.get('content-type')??'')){
+          let looked;
+          try{looked=await refusedInStream(response);}catch(error){release();throw error;}
+          if(looked.busy){
+            let parsed=null;try{parsed=JSON.parse(looked.text);}catch{}
+            const limit=rateLimitKind(parsed?.error?parsed:{error:parsed??{message:looked.text}});
+            if(limit.kind!=='quota')controls.onRateLimit(limit.kind==='usage'?Date.now()+longestRateWait:Date.now()+2000,limit);
+            release();
+            return new Response(looked.text,{status:429,headers:{'content-type':'application/json','x-snc-rate-limit':limit.kind}});
+          }
+          response=looked.response;
+        }
         controls.onSuccess(rateHeaders(response.headers));
         let released=false;
         const done=()=>{if(!released){released=true;release();}};

@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {setTimeout as delay} from 'node:timers/promises';
-import {claudeEnvironment, collectMessage, installClaude, installedClaude, messagesStream, startClaudeGateway, toResponsesRequest} from '../claude-engine.mjs';
+import {claudeEnvironment, claudeMessageBefore, collectMessage, installClaude, installedClaude, messagesStream, startClaudeGateway, toResponsesRequest} from '../claude-engine.mjs';
 import {createWorkAgent} from '../work-agent.mjs';
 
 async function folder(t) {
@@ -216,4 +216,65 @@ test('Claude Code does the work like Codex: steps, the app\'s approval, the same
   assert.match(seen.env.key, /^sk-snc-/u);
   assert.ok(seen.args.includes('--permission-prompt-tool') && seen.args.includes('mcp__snc__approve') && seen.args.includes('--strict-mcp-config'));
   assert.ok(JSON.parse(await readFile(path.join(store, runs[1]), 'utf8')).args.includes('--resume'));
+});
+
+// Going back in a conversation: Claude Code resumes at the last thing it said before that point.
+test('the message a Claude Code session goes back to is the last one it said before that time', () => {
+  const at = seconds => new Date(Date.UTC(2026, 11, 28, 0, 0, seconds)).toISOString(), ms = seconds => Date.UTC(2026, 11, 28, 0, 0, seconds);
+  const record = [
+    {type: 'user', uuid: 'u1', timestamp: at(1)}, {type: 'assistant', uuid: 'a1', timestamp: at(2)},
+    {type: 'user', uuid: 'u2', timestamp: at(10)}, {type: 'assistant', uuid: 'a2-tool', timestamp: at(11)}, {type: 'user', uuid: 'u2-result', timestamp: at(12)},
+    {type: 'assistant', uuid: 'a2', timestamp: at(13)}, {type: 'assistant', uuid: 'side', timestamp: at(14), isSidechain: true},
+    {type: 'user', uuid: 'u3', timestamp: at(20)}, {type: 'assistant', uuid: 'a3', timestamp: at(21)},
+  ].map(line => JSON.stringify(line)).join('\n') + '\nnot json\n';
+  assert.equal(claudeMessageBefore(record, ms(20)), 'a2');
+  assert.equal(claudeMessageBefore(record, ms(10)), 'a1');
+  assert.equal(claudeMessageBefore(record, ms(1)), null);
+  assert.equal(claudeMessageBefore(record, ms(99)), 'a3');
+  assert.equal(claudeMessageBefore('', ms(99)), null);
+});
+
+// From the review of 12-28, each seen with the real Claude Code or in the code.
+test('gateway: a tool call is answered as a kept-alive stream, a stream cut short is an error, a reasoning level above high goes again at high', async t => {
+  const {mcpResponder} = await import('../codex-engine.mjs');
+  let mode = 'cut';
+  const asked = [];
+  const gateway = await startClaudeGateway({model: 'glm', effort: 'xhigh',
+    mcp: mcpResponder({tools: [{name: 'slow', description: 'd', inputSchema: {type: 'object', properties: {}}}], call: async () => { await delay(120); return '끝'; }}),
+    forward: async request => {
+      const body = JSON.parse(request.body);
+      asked.push(body);
+      if (mode === 'effort' && body.reasoning?.effort === 'xhigh') return Response.json({error: {message: "Invalid value: 'xhigh'. Supported reasoning effort values are 'low', 'medium', 'high'."}}, {status: 400});
+      return sse([{type: 'response.created'}, {type: 'response.output_item.done', item: {type: 'message', id: 'm', content: [{type: 'output_text', text: '반쯤'}]}},
+        ...(mode === 'cut' ? [] : [{type: 'response.completed', response: {usage: {input_tokens: 1, output_tokens: 1}}}])]);
+    }});
+  t.after(() => gateway.close());
+  const ask = body => fetch(gateway.url + '/v1/messages', {method: 'POST', headers: {'x-api-key': gateway.token, 'content-type': 'application/json'}, body: JSON.stringify(body)});
+  // The answer's stream ended without its end: not an answer (the app waits and goes on, as with Codex).
+  const cut = await ask({max_tokens: 10, messages: [{role: 'user', content: 'x'}]});
+  assert.equal(cut.status, 500);
+  assert.match((await cut.json()).error.message, /stream disconnected before completion/u);
+  const streamed = await (await ask({max_tokens: 10, stream: true, messages: [{role: 'user', content: 'x'}]})).text();
+  assert.match(streamed, /event: error[\s\S]*stream disconnected before completion/u);
+  assert.doesNotMatch(streamed, /message_stop/u);
+  // xhigh refused: once more at high, and high from then on.
+  mode = 'effort';
+  const before = asked.length;
+  assert.equal((await ask({max_tokens: 10, messages: [{role: 'user', content: 'x'}]})).status, 200);
+  assert.deepEqual(asked.slice(before).map(body => body.reasoning?.effort), ['xhigh', 'high']);
+  assert.equal((await ask({max_tokens: 10, messages: [{role: 'user', content: 'x'}]})).status, 200);
+  assert.equal(asked.at(-1).reasoning?.effort, 'high');
+  // The app's tools: a call answers at once as an event stream (Claude Code gives a call 60 s to answer), its
+  // result as the stream's message; other requests as plain JSON.
+  const mcp = (message, accept) => fetch(gateway.url + '/mcp', {method: 'POST', headers: {authorization: 'Bearer ' + gateway.token, 'content-type': 'application/json', accept}, body: JSON.stringify(message)});
+  const call = await mcp({jsonrpc: '2.0', id: 7, method: 'tools/call', params: {name: 'slow', arguments: {}}}, 'application/json, text/event-stream');
+  assert.match(call.headers.get('content-type'), /text\/event-stream/u);
+  const text = await call.text();
+  assert.match(text, /^: working\n\n/u);
+  assert.deepEqual(JSON.parse(/event: message\ndata: (.*)\n/u.exec(text)[1]), {jsonrpc: '2.0', id: 7, result: {content: [{type: 'text', text: '끝'}]}});
+  const listed = await mcp({jsonrpc: '2.0', id: 8, method: 'tools/list'}, 'application/json, text/event-stream');
+  assert.match(listed.headers.get('content-type'), /application\/json/u);
+  assert.equal((await listed.json()).result.tools[0].name, 'slow');
+  const plain = await mcp({jsonrpc: '2.0', id: 9, method: 'tools/call', params: {name: 'slow', arguments: {}}}, 'application/json');
+  assert.equal((await plain.json()).result.content[0].text, '끝');
 });

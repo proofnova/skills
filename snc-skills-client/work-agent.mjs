@@ -14,9 +14,9 @@ import {fileURLToPath} from 'node:url';
 import {createMouseSwarm, swarmReport, swarmTasks} from './mouse-swarm.mjs';
 import {gentle} from './background.mjs';
 import {repairPatch} from './patch-text.mjs';
-import {codexCatalog, codexConfig, exploration, reasoningEfforts, windowsSandboxSettings, findCodex, mcpResponder, overrideCodex, quietCodexNotice, shownCommand, startCodexGateway} from './codex-engine.mjs';
+import {codexCatalog, codexConfig, exploration, forkCodexThread, reasoningEfforts, windowsSandboxSettings, findCodex, mcpResponder, overrideCodex, quietCodexNotice, shownCommand, startCodexGateway} from './codex-engine.mjs';
 import {codexHome, codexPin, codexSetup, installedCodex, prepareCodex} from './codex-install.mjs';
-import {claudeEnvironment, claudeHome, claudePin, claudeSetup, installedClaude, overrideClaude, prepareClaude, startClaudeGateway} from './claude-engine.mjs';
+import {claudeEnvironment, claudeHome, claudeMessageBefore, claudePin, claudeSetup, installedClaude, overrideClaude, prepareClaude, startClaudeGateway} from './claude-engine.mjs';
 import {lessonsText, validScope} from './lessons.mjs';
 import {gitProgram} from './git-program.mjs';
 import {plainError} from './plain-error.mjs';
@@ -389,7 +389,13 @@ function killTree(child) {
   if (!child.pid) return;
   try {
     if (process.platform === 'win32') spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], {windowsHide: true, stdio: 'ignore'});
-    else process.kill(-child.pid, 'SIGKILL');
+    else {
+      // Asked to end first, so it ends what it started itself (a shell command in a process group of its own);
+      // killed if it has not ended two seconds later.
+      process.kill(-child.pid, 'SIGTERM');
+      const pid = child.pid;
+      setTimeout(() => { if (child.exitCode === null && child.signalCode === null) { try { process.kill(-pid, 'SIGKILL'); } catch {} } }, 2000).unref();
+    }
   } catch { try { child.kill('SIGKILL'); } catch {} }
 }
 
@@ -493,7 +499,7 @@ function runtimePath() {
 const environmentNames = ['PATH','Path','HOME','USERPROFILE','SystemRoot','SYSTEMROOT','WINDIR','ProgramData','ProgramFiles','ProgramFiles(x86)',
   'TEMP','TMP','TMPDIR','LANG','LC_ALL','LC_CTYPE','COMSPEC','PATHEXT','APPDATA','LOCALAPPDATA','HOMEDRIVE','HOMEPATH','JAVA_HOME',
   'GOPATH','GOROOT','CARGO_HOME','RUSTUP_HOME','PYTHONPATH','VIRTUAL_ENV','NVM_DIR','SHELL','USER','USERNAME','LOGNAME','XDG_RUNTIME_DIR','DISPLAY',
-  'HTTP_PROXY','HTTPS_PROXY','NO_PROXY','http_proxy','https_proxy','no_proxy','NODE_EXTRA_CA_CERTS','SSL_CERT_FILE'];
+  'HTTP_PROXY','HTTPS_PROXY','NO_PROXY','http_proxy','https_proxy','no_proxy','NODE_EXTRA_CA_CERTS','SSL_CERT_FILE','CLAUDE_CODE_GIT_BASH_PATH'];
 /** The environment for commands: ordinary OS settings only, never the app's keys, plus the bundled runtime and E2E modules. */
 // Codex's own directives in its answers (the Codex app draws them as file cards): a citation of a file becomes the
 // file's path, relative to the work folder when it is inside it.
@@ -616,9 +622,32 @@ export function lineDiff(before, after, context = 2) {
 export function rateLimited(error) {
   const text = String(error ?? '');
   if (/\b(?:1308|1310|1113)\b|usage limit|insufficient[_ ](?:quota|balance)|quota exceeded|使用上限|额度|余额不足/iu.test(text)) return 'usage';
-  if (/\b429\b|too many requests|rate[ _-]?limit|\b(?:1302|1303|1305)\b|concurren|overloaded|server (?:is )?busy|并发|频率|繁忙/iu.test(text)) return 'limit';
-  if (/\b50[234]\b|bad gateway|service unavailable|gateway time-?out|stream disconnected|exceeded retry limit/iu.test(text)) return 'busy';
+  // Said outright (429, the server's own limit codes): a limit.
+  if (/\b429\b|too many requests|rate[ _-]?limit|\b(?:1302|1303|1305)\b|并发|频率/iu.test(text)) return 'limit';
+  // Briefly down (502/503/504/529, a dropped stream) — also when it says "overloaded" or "busy" with it: waited out.
+  if (/\b(?:50[234]|529)\b|bad gateway|service unavailable|gateway time-?out|stream disconnected|exceeded retry limit/iu.test(text)) return 'busy';
+  if (/concurren|overloaded|server (?:is )?busy|繁忙/iu.test(text)) return 'limit';
   return null;
+}
+
+// The conversation a session's next request goes on with (one per engine, work folder and mode), from its runs:
+// the thread of the last run still in the conversation. Right after going back to a past point (rewind: the runs from
+// that point on left the conversation, but their turns are still in that thread) it is the thread as it was at that
+// point — the rewind's branch (a fork Codex made, or for Claude Code the message to resume at).
+// → {previous: {codexThread, resumeAt, codexRules, lessonsGiven} | null, rewound, lost (the past conversation could
+// not be gone back to: a new one starts), kept: the runs still in the conversation}.
+export function conversationHead(records, run) {
+  const mine = item => item.id !== run.id && item.folder === run.folder && (item.codexMode ?? 'api') === (run.codexMode ?? 'api') && (item.engine ?? 'codex') === run.engine;
+  const same = records.filter(mine).sort((a, b) => a.started - b.started);
+  const out = item => item.rewound === true || Boolean(item.rewoundFrom);
+  const kept = same.filter(item => !out(item));
+  const last = kept.filter(item => item.codexThread).at(-1) ?? null;
+  if (!same.some(item => out(item) && item.started > (last?.started ?? -Infinity))) return {previous: last, rewound: false, lost: false, kept};
+  const branch = records.filter(item => item.branch && Number.isFinite(item.branch.at)).sort((a, b) => a.branch.at - b.branch.at).at(-1)?.branch;
+  if (branch && branch.engine === run.engine && branch.folder === run.folder && (branch.mode ?? 'api') === (run.codexMode ?? 'api') && branch.at > (last?.started ?? -Infinity))
+    return {previous: branch.thread ? {codexThread: branch.thread, resumeAt: branch.resumeAt ?? null, codexRules: last?.codexRules, lessonsGiven: last?.lessonsGiven} : null,
+      rewound: true, lost: !branch.thread && Boolean(branch.failed), kept};
+  return {previous: null, rewound: true, lost: true, kept};
 }
 
 // Codex's record files (sessions/YYYY/MM/DD/rollout-…-<thread>.jsonl) of the given threads: thread → {path, size, modified}.
@@ -640,6 +669,12 @@ export async function threadFiles(folder, threads) {
   await walk(folder, 0);
   return found;
 }
+
+// A line without what looks like a key or token (a report is copied and sent on).
+export const masked = line => String(line)
+  .replace(/\bsk-[A-Za-z0-9_-]{8,}/gu, 'sk-…')
+  .replace(/\b(Bearer)\s+[A-Za-z0-9._~+/=-]{8,}/giu, '$1 …')
+  .replace(/\b([A-Za-z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD)[A-Za-z0-9_]*)(\\?["']?\s*[=:]\s*\\?["']?)[^\s"'\\,}]{4,}/giu, '$1$2…');
 
 // The last lines of a file (read from its last 64 KB), each cut to 400 characters.
 export async function tailLines(file, count) {
@@ -688,7 +723,11 @@ export function createWorkAgent({directory, codexData = null, codexAppDir = null
       }).slice(0, 60).reverse();
       await mkdir(directory, {recursive: true, mode: 0o700});
       const kept = new Set(loaded.runs.map(item => item.id));
-      for (const item of list) if (!kept.has(item.id)) await rm(path.join(directory, 'backups', item.id), {recursive: true, force: true}).catch(() => {});
+      const gone = list.filter(item => !kept.has(item.id));
+      for (const item of gone) await rm(path.join(directory, 'backups', item.id), {recursive: true, force: true}).catch(() => {});
+      if (gone.length) await archive(gone).catch(() => {});
+      // (One still in memory is read-only from now on, like the archive's copy: its backups are gone.)
+      for (const item of gone) if (runs.has(item.id)) runs.get(item.id).archived = true;
       const temporary = loaded.file + '.' + randomUUID().slice(0, 8) + '.tmp';
       await writeFile(temporary, JSON.stringify({runs: loaded.runs}), {mode: 0o600});
       await rename(temporary, loaded.file);
@@ -696,8 +735,55 @@ export function createWorkAgent({directory, codexData = null, codexAppDir = null
     return writing;
   }
 
+  // Runs that leave the store are kept to read: the older part of a session's conversation, read a page at a time as
+  // it is scrolled up to (archive/<account>/<session>.json, the newest 300 a session). Read only — what 되돌리기 and
+  // going back need (file backups) is not kept; runs gone back over are not kept either.
+  const archiveFile = sessionId => path.join(directory, 'archive', path.basename(storeFile(), '.json'), sessionId + '.json');
+  const archives = new Map();
+  async function archiveOf(sessionId) {
+    if (typeof sessionId !== 'string' || !/^[A-Za-z0-9-]{1,80}$/u.test(sessionId)) return [];
+    const file = archiveFile(sessionId);
+    if (!archives.has(file)) {
+      let saved = [];
+      try { saved = JSON.parse(await readFile(file, 'utf8')).runs ?? []; } catch {}
+      if (archives.size >= 24) archives.delete(archives.keys().next().value);
+      archives.set(file, saved.filter(run => run && typeof run.id === 'string'));
+    }
+    return archives.get(file);
+  }
+  async function archive(gone) {
+    const bySession = new Map();
+    for (const run of gone) {
+      if (run.rewound || typeof run.sessionId !== 'string' || !/^[A-Za-z0-9-]{1,80}$/u.test(run.sessionId)) continue;
+      const {backups, after, requests, timing, branch, ...rest} = run;
+      const entry = {...rest, status: rest.status === 'RUNNING' ? 'STOPPED' : rest.status, archived: true,
+        steps: (run.steps ?? []).map(step => ({...step, output: clip(step.output, 600, 300)}))};
+      bySession.set(run.sessionId, [...(bySession.get(run.sessionId) ?? []), entry]);
+    }
+    for (const [sessionId, added] of bySession) {
+      const file = archiveFile(sessionId);
+      const known = await archiveOf(sessionId);
+      const next = [...known.filter(run => !added.some(item => item.id === run.id)), ...added].sort((a, b) => a.started - b.started).slice(-300);
+      await mkdir(path.dirname(file), {recursive: true, mode: 0o700});
+      const temporary = file + '.' + randomUUID().slice(0, 8) + '.tmp';
+      await writeFile(temporary, JSON.stringify({runs: next}), {mode: 0o600});
+      await rename(temporary, file);
+      archives.set(file, next);
+    }
+  }
+  // Conversations not added to for half a year are no longer kept (their sessions are long closed or deleted).
+  void (async () => {
+    const root = path.join(directory, 'archive');
+    for (const account of await readdir(root).catch(() => []))
+      for (const name of await readdir(path.join(root, account)).catch(() => [])) {
+        const file = path.join(root, account, name);
+        const info = await stat(file).catch(() => null);
+        if (info?.isFile() && Date.now() - info.mtimeMs > 183 * 86400000) await rm(file, {force: true}).catch(() => {});
+      }
+  })();
+
   function visible(run, stored = false) {
-    const {controller, connection, approvals, live, keep, notes, servers, services, child, settled, integrations, trustedConnections, preexisting, swarm, along, prompt, ...rest} = run;
+    const {controller, connection, approvals, approvalQueue, live, keep, notes, servers, services, child, settled, integrations, trustedConnections, preexisting, swarm, along, prompt, ...rest} = run;
     const steps = rest.steps.map(step => ({...step, output: stored ? clip(step.output, 2500, 1500) : clip(step.output, 6000, 2000)}));
     if (stored) return {...rest, steps};
     // A run counts as finished once its record (with what 되돌리기 needs) is saved.
@@ -901,13 +987,18 @@ export function createWorkAgent({directory, codexData = null, codexAppDir = null
     }
   }
 
+  // One card at a time: a second request made meanwhile (tool calls made together) waits for the first to be
+  // answered — else the first would never be answered and its call never end.
   function waitApproval(run, request) {
-    return new Promise(resolve => {
+    const asked = (run.approvalQueue ?? Promise.resolve()).then(() => new Promise(resolve => {
+      if (run.controller.signal.aborted) { resolve('deny'); return; }
       run.pending = request;
       run.phase = 'APPROVAL';
       run.approvals = decision => { run.pending = null; run.approvals = null; resolve(decision); };
       run.controller.signal.addEventListener('abort', () => run.approvals?.('deny'), {once: true});
-    });
+    }));
+    run.approvalQueue = asked.catch(() => {});
+    return asked;
   }
 
   async function act(run, root, action) {
@@ -1269,25 +1360,32 @@ export function createWorkAgent({directory, codexData = null, codexAppDir = null
       const command = String(input?.command ?? '');
       const opener = systemBrowserCommand(command);
       if (opener) return deny('앱 밖의 브라우저는 열지 않습니다. 브라우저 확인은 mcp__snc__browser_open·browser_read·browser_act, 테스트는 mcp__snc__e2e_test로 하세요.');
-      const policy = commandPolicy(command, run.fullAccess || trusted.has(run.sessionId));
+      // A long command (a heredoc, a long commit message) is judged like any other: asked about unless everything is
+      // allowed — not refused as if no command were given (the first 2000 characters decide what it is, the card
+      // shows where it was cut).
+      const long = command.length > 2000;
+      const policy = long ? (forbidden.test(command) ? {allowed: false, reason: '시스템을 바꾸거나 되돌릴 수 없는 명령은 실행하지 않습니다.'} : run.fullAccess || trusted.has(run.sessionId) ? {allowed: true} : {allowed: false, approval: true})
+        : commandPolicy(command, run.fullAccess || trusted.has(run.sessionId));
       if (policy.allowed) return allow;
-      if (!policy.approval) return deny(policy.reason);
-      const decision = await waitApproval(run, {kind: 'run', command});
+      if (!policy.approval) return deny(policy.reason ?? '시스템을 바꾸거나 되돌릴 수 없는 명령은 실행하지 않습니다.');
+      const decision = await waitApproval(run, {kind: 'run', command: long ? command.slice(0, 1800) + `\n… (모두 ${command.length}자)` : command});
       run.phase = 'ACTING';
       if (decision === 'always') trusted.add(run.sessionId);
       return decision === 'deny' ? deny('사용자가 이 명령의 실행을 허용하지 않았습니다. 다른 방법을 쓰거나 필요한 이유를 알리세요.') : allow;
     }
     if (['WebFetch', 'WebSearch'].includes(name)) return deny('이 앱에서는 웹 가져오기·검색을 쓰지 않습니다.');
-    // Files only in the work folder.
+    // Files are changed only in the work folder. Reading goes further (as its shell's cat does): the files attached to
+    // the request and the paths tagged in it are outside the work folder, and the request says to read them.
     const file = input?.file_path ?? input?.notebook_path ?? input?.path;
-    if (typeof file === 'string' && file && relativeTo(root, file) === null && path.resolve(root, file) !== path.resolve(root))
+    const reads = ['Read', 'Grep', 'Glob', 'LS', 'NotebookRead'].includes(name);
+    if (!reads && typeof file === 'string' && file && relativeTo(root, file) === null && path.resolve(root, file) !== path.resolve(root))
       return deny('작업 폴더 밖의 파일은 다루지 않습니다: ' + file);
     return allow;
   }
 
   // One Claude Code turn (a new conversation, or the next turn of the same one, --resume): its stream-json events
   // become steps as they come.
-  function claudeTurn(run, {binary, launch, root, prompt, thread, state, timeout, images = []}) {
+  function claudeTurn(run, {binary, launch, root, prompt, thread, resumeAt = null, state, timeout, images = []}) {
     state.items = new Map();
     return new Promise(resolve => {
       void (async () => {
@@ -1297,7 +1395,8 @@ export function createWorkAgent({directory, codexData = null, codexAppDir = null
           const type = /\.png$/iu.test(file) ? 'image/png' : /\.gif$/iu.test(file) ? 'image/gif' : /\.webp$/iu.test(file) ? 'image/webp' : 'image/jpeg';
           if (data) content.push({type: 'image', source: {type: 'base64', media_type: type, data: data.toString('base64')}});
         }
-        const args = [...launch.args, ...(thread ? ['--resume', thread] : [])];
+        // After going back in the conversation: a copy of the session that ends at that message (the session itself stays).
+        const args = [...launch.args, ...(thread ? ['--resume', thread, ...(resumeAt ? ['--resume-session-at', resumeAt, '--fork-session'] : [])] : [])];
         let child;
         try {
           child = spawn(binary, args, {cwd: root, windowsHide: true, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'], env: launch.env});
@@ -1307,6 +1406,8 @@ export function createWorkAgent({directory, codexData = null, codexAppDir = null
         mark(run, 'spawn');
         const stop = () => killTree(child);
         run.controller.signal.addEventListener('abort', stop, {once: true});
+        // (Stopped while it was being prepared — the snapshot of a big folder: the listener would never be called.)
+        if (run.controller.signal.aborted) stop();
         let timedOut = false;
         const timer = timeout ? setTimeout(() => { timedOut = true; stop(); }, timeout) : null;
         let buffer = '', stderr = '', failure = null, queue = Promise.resolve();
@@ -1525,15 +1626,25 @@ export function createWorkAgent({directory, codexData = null, codexAppDir = null
     // continues one Codex thread, and what Codex says, thinks, runs and changes is shown as it comes.
     // 다시 이어서 하기 from a past step (run.fresh) starts a new conversation: the history up to that step comes with
     // the request, and what came after it is not in the model's context.
-    const previous = run.fresh ? null : (await history_(run.sessionId)).filter(item => item.codexThread && item.folder === run.folder && item.id !== run.id &&
-      (item.codexMode ?? 'api') === run.codexMode && (item.engine ?? 'codex') === run.engine).at(-1);
+    // After going back to a past point (rewind) the conversation is the thread as it was then (see conversationHead).
+    const head = run.fresh ? null : conversationHead(await history_(run.sessionId), run);
+    const previous = head?.previous ?? null;
+    if (head?.rewound) run.afterRewind = true;
     if (run.controller.signal.aborted) { await gateway.close().catch(() => {}); run.status = 'STOPPED'; return; }
-    const snapshot = await takeSnapshot(run, root);
+    let snapshot;
+    try { snapshot = await takeSnapshot(run, root); }
+    catch (error) { await gateway.close().catch(() => {}); throw error; }
+    if (run.controller.signal.aborted) { await gateway.close().catch(() => {}); run.status = 'STOPPED'; return; }
     state.snapshot = snapshot;
     mark(run,'snapshot');
     run.codexBinary = binary;
     try {
-      let prompt = run.prompt ?? run.goal, thread = previous?.codexThread ?? null, wrapped = false, images = [];
+      let prompt = run.prompt ?? run.goal, thread = previous?.codexThread ?? null, resumeAt = previous?.resumeAt ?? null, wrapped = false, images = [];
+      // The past conversation could not be gone back to (its record is gone, the engine refused): a new one starts,
+      // told what was asked and answered before that point.
+      if (head?.lost && head.kept.length)
+        prompt = '[이전 대화 · 대화를 과거 시점으로 되돌리지 못해 새 대화로 시작합니다. 그 시점까지의 요청과 결과입니다. 작업 폴더의 파일이 기준입니다.]\n' +
+          head.kept.slice(-8).map((item, index) => `${index + 1}. 요청: ${clip(item.goal, 300)}\n   결과: ${clip(item.summary || item.error || '', 400)}`).join('\n') + '\n\n[요청]\n' + prompt;
       // A thread started before the app's rules last changed keeps its old developer instructions: the current rules go
       // with this turn once (the record notes which rules the thread has).
       run.codexRules = createHash('sha256').update(appRules(run).join('\n')).digest('hex').slice(0, 16);
@@ -1559,7 +1670,8 @@ export function createWorkAgent({directory, codexData = null, codexAppDir = null
         // Whether this turn goes on with the session's Codex conversation (shown under the answer).
         if (round === 0) run.codexContinued = Boolean(thread);
         const engineTurn = claude ? claudeTurn : codexTurn;
-        let turn = await engineTurn(run, {binary, launch, root, prompt, thread, state, timeout, images: round === 0 ? images : []});
+        let turn = await engineTurn(run, {binary, launch, root, prompt, thread, resumeAt, state, timeout, images: round === 0 ? images : []});
+        resumeAt = null;
         // A thread Codex no longer has (older than two weeks, another PC): the conversation starts anew.
         if (turn.error && thread && !state.thread && !state.final && round === 0) {
           run.codexContinued = false;
@@ -1715,8 +1827,9 @@ export function createWorkAgent({directory, codexData = null, codexAppDir = null
       ' The SNC tools (MCP server snc, named mcp__snc__…; find them with ToolSearch when they are deferred) also give you: run_command (dev servers in the background), serve_folder, e2e_test (Playwright in the SNC work browser, import from \'snc-e2e\'), the SNC work browser itself (browser_open, browser_read, browser_act) and browser_swarm (several agents at once, each with its own tab and cursor, for independent parts), save_pdf (a PDF report in the SNC PDF template the user chose; use it whenever a PDF or report document is asked for), the team\'s knowledge bank (search_knowledge, read_knowledge: skills, 업무, 직원, 프로젝트, wiki, past work records) and the user\'s API/MCP connections (list_connections, call_connection). Answer the user in Korean.';
   }
   function codexRules(run, work, learned = []) {
-    // The project's own agent file is read by the engine itself (Codex: AGENTS.md, Claude Code: CLAUDE.md).
-    const own = run.engine === 'claude' ? 'CLAUDE.md' : 'AGENTS.md';
+    // Codex reads the project's AGENTS.md itself. Claude Code does not read CLAUDE.md here (it runs with its settings
+    // sources off, so nothing of this PC's own Claude setup comes in): the app gives it with the other instructions.
+    const own = run.engine === 'claude' ? null : 'AGENTS.md';
     const notes = (work?.guides ?? []).filter(guide => guide.name !== own).map(guide => guide.text);
     return [...appRules(run),
       learned.length ? 'Lessons from earlier work here (SNC 학습: saved by you or the user in earlier runs for this 업무·직원·프로젝트, this work folder or everywhere). Reuse them instead of finding the same thing out again; when one no longer matches the files, follow the files and save the corrected lesson:\n' + lessonsText(learned) : '',
@@ -1742,6 +1855,7 @@ export function createWorkAgent({directory, codexData = null, codexAppDir = null
       mark(run,'spawn');
       const stop = () => killTree(child);
       run.controller.signal.addEventListener('abort', stop, {once: true});
+      if (run.controller.signal.aborted) stop();
       let timedOut = false;
       // No timer without a budget: the turn runs until Codex ends it or the user stops it.
       const timer = timeout ? setTimeout(() => { timedOut = true; stop(); }, timeout) : null;
@@ -2054,6 +2168,29 @@ export function createWorkAgent({directory, codexData = null, codexAppDir = null
     }
   }
   const history_ = async sessionId => (await history()).filter(item => item.sessionId === sessionId);
+  // The engine's conversation of a session as it was before a run began (see rewind): null when the session has no
+  // engine conversation; else {engine, folder, mode, thread (null: a new conversation), resumeAt, same}.
+  async function branchBefore(list, target) {
+    const last = list.filter(run => !run.rewound && ['codex', 'claude'].includes(run.engine)).at(-1);
+    if (!last) return null;
+    const place = {engine: last.engine, folder: last.folder ?? null, mode: last.codexMode ?? 'api'};
+    const head = conversationHead(list, {id: '', folder: last.folder, codexMode: place.mode, engine: last.engine}).previous;
+    if (!head?.codexThread) return {...place, thread: null};
+    if (last.engine === 'claude') {
+      const dataHome = path.join(directory, 'claude-home');
+      const home = codexAppDir ? await claudeHome({dataHome, appDir: codexAppDir}).catch(() => dataHome) : dataHome;
+      const file = (await threadFiles(path.join(home, 'projects'), new Set([head.codexThread]))).get(head.codexThread);
+      if (!file) throw new Error('Claude 대화 기록 파일이 없습니다 (2주가 지나 정리됐거나 다른 PC의 대화).');
+      const message = claudeMessageBefore(await readFile(file.path, 'utf8'), target.started);
+      return message ? {...place, thread: head.codexThread, resumeAt: message} : {...place, thread: null};
+    }
+    const binary = await overrideCodex() ?? await installedCodex({dataDir: codexData}) ?? await findCodex({resources: process.resourcesPath, remember: path.join(directory, 'codex-path.json')});
+    if (!binary) throw new Error('Codex 실행 파일을 찾지 못했습니다.');
+    const dataHome = path.join(directory, 'codex-home');
+    const home = codexAppDir ? await codexHome({dataHome, appDir: codexAppDir}).catch(() => dataHome) : dataHome;
+    const result = await forkCodexThread({binary, env: {...commandEnvironment(), CODEX_HOME: home, SNC_CODEX_TOKEN: 'none'}, thread: head.codexThread, before: target.started});
+    return {...place, thread: result.thread, same: result.thread === head.codexThread};
+  }
 
   return {
     // integrations: the user's API/MCP connections for this run ({list(), writes(name), call({name, request, args}, signal)}).
@@ -2084,8 +2221,10 @@ export function createWorkAgent({directory, codexData = null, codexAppDir = null
         ...(typeof browserKey === 'string' && /^[a-z0-9-]{1,40}$/u.test(browserKey) ? {browserKey} : {}),
         ...(typeof browserUrl === 'string' && /^https?:\/\/\S{1,2000}$/u.test(browserUrl) ? {browserUrl} : {}),
         // A new conversation (다시 이어서 하기 from a past step: the history up to it goes in the request instead).
-        // That history goes to the model only (prompt); the conversation shows the short request (goal).
-        ...(fresh === true ? {fresh: true, ...(typeof prompt === 'string' && prompt.trim() ? {prompt: prompt.slice(0, 8000)} : {})} : {}),
+        ...(fresh === true ? {fresh: true} : {}),
+        // What the model gets when it is not the request as shown (a redo after going back: the request with what was
+        // done before that point).
+        ...(typeof prompt === 'string' && prompt.trim() ? {prompt: prompt.slice(0, 8000)} : {}),
         ...(integrations ? {integrations} : {}), ...(minutes ? {budget: minutes} : {}), ...(along ? {along} : {}), ...(along?.references.length ? {tags: along.references} : {}), ...(effort ? {effort} : {}),
         // The 업무·직원·프로젝트 the user chose for this work (its page, or the session's): lessons are saved and found for it.
         ...(validScope(target) ? {target: validScope(target)} : {})};
@@ -2151,54 +2290,73 @@ export function createWorkAgent({directory, codexData = null, codexAppDir = null
       run.approvals(decision);
       return {accepted: true};
     },
-    async list({sessionId}) {
+    async list({sessionId, limit, before}) {
       if (typeof sessionId !== 'string') return {runs: []};
       const active = [...runs.values()].filter(run => run.sessionId === sessionId).map(run => visible(run));
       // A run saved as running whose process is gone (the app or PC restarted) is shown as interrupted, so the
       // prompt does not keep sending instructions to a run that no longer exists.
       const stored = (await history_(sessionId)).filter(item => !active.some(run => run.id === item.id))
         .map(item => item.status === 'RUNNING' ? {...item, status: 'STOPPED', error: '앱이 다시 시작되어 중단된 작업입니다.'} : item);
-      return {runs: [...stored, ...active].sort((a, b) => a.started - b.started)};
+      const all = [...stored, ...active].sort((a, b) => a.started - b.started);
+      if (!Number.isInteger(limit) || limit < 1) return {runs: all};
+      // A page of the conversation: the newest `limit` runs begun before `before` (older ones are read as it is scrolled
+      // up to, those that left the store from the archive); runs gone back over are not part of it.
+      const shown = [...(await archiveOf(sessionId)).filter(run => !all.some(item => item.id === run.id)), ...all.filter(run => !run.rewound)].sort((a, b) => a.started - b.started);
+      const upTo = Number.isFinite(before) ? shown.filter(run => run.started < before) : shown;
+      const page = upTo.slice(-Math.min(limit, 50));
+      return {runs: page, runsBefore: upTo.length - page.length};
     },
-    // 다시 이어서 하기 from a past step: the work folder's files go back to how they were right before that step —
-    // every file changed at it or after it (in that run and the session's later runs) gets the content it had then
-    // (one made after it is removed). Commands' other effects (installs, Git, servers) are not undone. Returns the
-    // files put back and those that could not be (too large, or changed by an older version of the app).
-    async rewind({sessionId, runId, step}) {
+    // Going back in a session's conversation, to right before a request (no step) or right before a step of one:
+    // - the work folder's files go back to how they were then (files: false leaves them): every file changed from
+    //   that point on, in that run and the session's later runs, gets the content it had (one made after it is
+    //   removed). Commands' other effects (installs, Git, servers) are not undone;
+    // - the conversation goes back: the runs from that point on leave it (a run gone back into shows its steps
+    //   before that step), and the engine's own conversation is taken back to that point the way its apps do it —
+    //   Codex forks the thread through the last turn before it, Claude Code resumes at the last message before it.
+    //   The next request goes on from there (conversationHead). The engine's record itself is never cut.
+    // Returns the files put back and those that could not be, the runs that left, the request gone back to, and how
+    // the engine's conversation went back (back: at that point · new: nothing was said before it · same: nothing came
+    // after it · lost: it could not be done, the next request starts a new conversation with a summary).
+    async rewind({sessionId, runId, step = null, files = true}) {
       if (typeof sessionId !== 'string' || !/^[A-Za-z0-9-]{1,80}$/u.test(sessionId)) throw new Error('세션을 확인하세요.');
-      if (!Number.isInteger(step) || step < 1) throw new Error('되돌아갈 단계를 확인하세요.');
-      if ([...runs.values()].some(run => run.status === 'RUNNING' && run.sessionId === sessionId)) throw new Error('이 세션에서 작업이 진행 중입니다. 끝난 뒤 다시 하세요.');
+      const whole = step === null || step === undefined;
+      if (!whole && (!Number.isInteger(step) || step < 1)) throw new Error('되돌아갈 단계를 확인하세요.');
+      if ([...runs.values()].some(run => run.sessionId === sessionId && (run.status === 'RUNNING' || !run.settled))) throw new Error('이 세션에서 작업이 진행 중입니다. 끝난 뒤 다시 하세요.');
       const {runs: list} = await this.list({sessionId});
       const at = list.findIndex(run => run.id === runId);
       if (at < 0) throw new Error('되돌아갈 작업을 찾지 못했습니다.');
+      const target = list[at];
+      if (target.archived) throw new Error('오래된 대화(보관본)로는 되돌아갈 수 없습니다. 그 뒤의 요청을 고르세요.');
       const seen = new Set(), restored = [], missing = [];
-      for (const run of list.slice(at)) {
+      for (const run of files === false ? [] : list.slice(at)) {
         for (const entry of run.steps ?? []) {
-          if (!entry.path || (run.id === runId && entry.step < step) || seen.has(run.folder + '\0' + entry.path)) continue;
+          if (!entry.path || (run.id === runId && !whole && entry.step < step) || seen.has(run.folder + '\0' + entry.path)) continue;
           seen.add(run.folder + '\0' + entry.path);
-          const target = run.folder ? await workPath(run.folder, entry.path).catch(() => null) : null;
-          if (!target) { missing.push(entry.path); continue; }
+          const place = run.folder ? await workPath(run.folder, entry.path).catch(() => null) : null;
+          if (!place) { missing.push(entry.path); continue; }
           try {
-            if (entry.before === 'none') { await rm(target.full, {force: true}); restored.push(entry.path + ' (새로 만든 파일 지움)'); }
+            if (entry.before === 'none') { await rm(place.full, {force: true}); restored.push(entry.path + ' (새로 만든 파일 지움)'); }
             else if (entry.before === 'kept') {
               const text = await readFile(path.join(directory, 'backups', run.id, 'steps', String(entry.step)), 'utf8');
-              await mkdir(path.dirname(target.full), {recursive: true});
-              await writeFile(target.full, text);
+              await mkdir(path.dirname(place.full), {recursive: true});
+              await writeFile(place.full, text);
               restored.push(entry.path);
             } else missing.push(entry.path);
           } catch { missing.push(entry.path); }
         }
       }
-      // The conversation goes back too: the run shows its steps up to that one, and the session's later runs are
-      // hidden (kept with the run, so the app shows the same after a restart).
-      const hidden = list.slice(at + 1).map(run => run.id);
-      for (const id of [runId, ...hidden]) {
+      const branch = await branchBefore(list, target).catch(error => ({failed: plainError(error.message).slice(0, 300)}));
+      const hidden = list.slice(whole ? at : at + 1).filter(run => !run.rewound).map(run => run.id);
+      for (const id of new Set([runId, ...hidden])) {
         const run = runs.get(id) ?? (await history()).find(item => item.id === id);
         if (!run) continue;
-        if (id === runId) run.rewoundFrom = step; else run.rewound = true;
+        if (id === runId && !whole) run.rewoundFrom = step; else run.rewound = true;
+        if (id === runId && branch) run.branch = {engine: branch.engine ?? null, folder: branch.folder ?? null, mode: branch.mode ?? 'api', thread: branch.thread ?? null,
+          ...(branch.resumeAt ? {resumeAt: branch.resumeAt} : {}), ...(branch.failed ? {failed: branch.failed} : {}), at: Date.now()};
         await persist(run);
       }
-      return {restored, missing, cut: {runId, step}, hidden};
+      return {restored, missing, cut: whole ? null : {runId, step}, hidden, request: String(target.goal ?? ''),
+        conversation: branch ? {engine: branch.engine ?? null, state: branch.failed ? 'lost' : !branch.thread ? 'new' : branch.same ? 'same' : 'back', ...(branch.failed ? {failed: branch.failed} : {})} : null};
     },
     // A session's debug report (세션 진단): each run's state, Codex conversation (thread, continued or new, its record
     // file and last lines), model requests (429s), timings, and the problems found — why a session broke, at a glance.
@@ -2219,7 +2377,7 @@ export function createWorkAgent({directory, codexData = null, codexAppDir = null
         const label = `${index + 1}번 작업 (${time(run.started)})`;
         const earlier = list.slice(0, index).filter(item => item.codexThread && (item.codexMode ?? 'api') === (run.codexMode ?? 'api') && (item.engine ?? 'codex') === (run.engine ?? 'codex'));
         const sameFolder = earlier.filter(item => item.folder === run.folder).at(-1);
-        if (['codex', 'claude'].includes(run.engine) && run.codexContinued === false && sameFolder && !run.fresh)
+        if (['codex', 'claude'].includes(run.engine) && run.codexContinued === false && sameFolder && !run.fresh && !run.afterRewind)
           problems.push(`${label}: 이력 끊김 — 앞 작업의 Codex 대화(${sameFolder.codexThread})를 잇지 못하고 새 대화로 시작했습니다.`);
         else if (['codex', 'claude'].includes(run.engine) && run.codexContinued === false && earlier.length && !sameFolder)
           problems.push(`${label}: 작업 폴더가 앞 작업과 달라 Codex 대화를 새로 시작했습니다 (${earlier.at(-1).folder ?? '-'} → ${run.folder ?? '-'}).`);
@@ -2235,8 +2393,8 @@ export function createWorkAgent({directory, codexData = null, codexAppDir = null
         report.push({no: index + 1, id: run.id, started: time(run.started), finished: time(run.finished), status: run.status, result: run.result ?? null,
           request: String(run.goal ?? '').slice(0, 300), error: run.error ? String(run.error).slice(0, 1000) : null, folder: run.folder ?? null,
           mode: run.mode, engine: run.engine ?? 'snc', effort: run.effort ?? null, browserKey: run.browserKey ?? null,
-          codex: ['codex', 'claude'].includes(run.engine) ? {engine: run.engine, fresh: run.fresh === true, thread: run.codexThread ?? null, continued: run.codexContinued ?? null, rules: run.codexRules ?? null,
-            record: file ? {path: file.path, size: file.size, modified: time(file.modified), tail: await tailLines(file.path, 20)} : null} : null,
+          codex: ['codex', 'claude'].includes(run.engine) ? {engine: run.engine, fresh: run.fresh === true || (run.afterRewind === true && run.codexContinued === false), rewound: run.afterRewind === true, thread: run.codexThread ?? null, continued: run.codexContinued ?? null, rules: run.codexRules ?? null,
+            record: file ? {path: file.path, size: file.size, modified: time(file.modified), tail: (await tailLines(file.path, 20)).map(masked)} : null} : null,
           timing: run.timing ?? null, steps: (run.steps ?? []).length,
           lastSteps: (run.steps ?? []).slice(-8).map(step => ({action: step.action, label: String(step.label ?? '').slice(0, 160), ok: step.ok ?? null})),
           modelRequests: {total: (run.requests ?? []).length, byStatus, last: (run.requests ?? []).slice(-20).map(item => ({...item, at: time(item.at)}))}});

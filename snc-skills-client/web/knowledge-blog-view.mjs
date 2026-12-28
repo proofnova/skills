@@ -3,7 +3,7 @@
 // posting goes to Codex in 명령 프롬프트. The addresses, accounts and layouts of every blog (the knowledge blog and the
 // task blog of 대시보드) are set in one place: 설정 › 블로그 연결 (mountBlogSettings).
 const boardNames = {common: '지식 지도', personal: '개별 지식 지도', resources: '리소스 지도', task: 'task', 'task-end': 'task-end'};
-const countNames = [['same', '같음'], ['upload', '블로그에 없음'], ['download', '블로그에만 있음'], ['toBlog', '앱이 최신'], ['toApp', '블로그가 최신'], ['copies', '중복']];
+const countNames = [['same', '같음'], ['upload', '블로그에 없음'], ['download', '블로그에만 있음'], ['toBlog', '앱이 최신'], ['toApp', '블로그가 최신'], ['copies', '중복'], ['held', '확인 필요']];
 const layoutFields = [['item', '목록의 글 하나'], ['link', '글 링크'], ['title', '목록의 제목'], ['next', '다음 페이지 링크'],
   ['postTitle', '글 화면 제목'], ['postBody', '글 화면 본문'], ['postDate', '글 화면 날짜'],
   // The blog's own read way (조회 방법), when its pages are not plain links (Codex fills them in as it learns).
@@ -164,16 +164,34 @@ export function mountKnowledgeBlog(root, {api, boards, progress, auto = true}) {
     if (job?.running) card.append(el('p', `${job.step}${job.total ? ` · ${job.done}/${job.total}` : ''}`, 'knowledge-blog-progress'));
     else if (job?.error) card.append(el('p', job.error, 'knowledge-blog-error'));
     const last = state.last?.[board];
-    if (last) {
+    // (A board whose pages were only learned so far has nothing compared yet.)
+    if (last?.counts) {
       const counts = el('dl', null, 'knowledge-blog-counts');
       for (const [key, name] of countNames) {
+        // (확인 필요 only when there is something to check.)
+        if (key === 'held' && !last.counts.held) continue;
         const item = el('div');
         item.append(el('dt', name), el('dd', String(last.counts[key] ?? 0)));
         counts.append(item);
       }
-      card.append(counts, el('p', `마지막 비교 ${new Date(last.at).toLocaleString('ko-KR')}${last.taken ? ` · 받은 글 ${last.taken}개` : ''}` +
-        (last.upload?.count ? ` · 올릴 글 ${last.upload.count}개 준비` : '') + (last.removed ? ` · 중복 삭제 ${last.removed}개` : ''), 'form-note'));
-      if (last.counts.copies && !last.removed && !last.copies) card.append(el('p', `같은 글이 두 번 이상 올라간 중복 ${last.counts.copies}개: "블로그에 올리기"를 누르면 글마다 1개만 남기고 삭제합니다.`, 'form-note'));
+      card.append(counts);
+      // What was compared, so the numbers can be checked against the blog: the app's documents (같음 + 블로그에 없음 +
+      // 앱이 최신 + 블로그가 최신 + 확인 필요) and the posts read from the blog.
+      const read = last.read;
+      if (read) {
+        const line = el('p', `앱 문서 ${read.local}개 · 블로그에서 읽은 글 ${read.listed}개 (앱이 올린 글 ${read.marked}` + (read.unmarked ? ` · 표식 없는 글 ${read.unmarked}` : '') +
+          (read.unread ? ` · 내용을 못 읽은 글 ${read.unread}` : '') + ')' + (read.pages ? ` · 목록 ${read.pages}쪽` : ''), 'form-note');
+        line.dataset.blogRead = '';
+        card.append(line);
+        if (read.capped) card.append(el('p', '목록이 길어 일부만 읽었습니다: 블로그에만 있는 글과 중복 수는 실제보다 적을 수 있습니다.', 'knowledge-blog-error'));
+      }
+      // What this run did itself: the numbers above are as things are after it.
+      const did = [last.posted ? `올림 ${last.posted}개` : '', last.taken ? `받음 ${last.taken}개` : '', last.removed ? `중복 삭제 ${last.removed}개` : ''].filter(Boolean);
+      card.append(el('p', `마지막 비교 ${new Date(last.compared ?? last.at).toLocaleString('ko-KR')}` + (did.length ? ` · 이번 작업: ${did.join(' · ')} (위 건수는 작업 뒤 기준)` : '') +
+        (last.upload?.count ? ` · 올릴 글 ${last.upload.count}개는 Codex에 맡김(올린 뒤 "블로그와 비교"를 누르면 건수가 맞춰집니다)` : ''), 'form-note'));
+      if (last.counts.held) card.append(el('p', `확인 필요 ${last.counts.held}개: 블로그에 그 글이 있는 것으로 보이지만(제목이 같은 글, 또는 기록한 주소의 글) 앱 표식을 읽지 못해, 중복을 막으려고 다시 올리지 않았습니다.` +
+        (last.titles?.held?.length ? ` 예: ${last.titles.held.slice(0, 3).join(' / ')}.` : '') + (read && !read.search ? ' "블로그 화면 익히기 (Codex)"로 검색 방법을 익히면 앱이 검색으로 확인합니다.' : ''), 'form-note'));
+      if (last.counts.copies && !last.copies) card.append(el('p', `같은 글이 두 번 이상 올라간 중복 ${last.counts.copies}개: "블로그에 올리기"를 누르면 글마다 1개만 남기고 삭제합니다.`, 'form-note'));
     }
     const actions = el('div', null, 'knowledge-blog-actions');
     // Pressable while another board's job runs: the press waits its turn in 블로그 작업 (명령 프롬프트).

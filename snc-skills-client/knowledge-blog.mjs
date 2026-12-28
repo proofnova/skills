@@ -23,6 +23,8 @@ export const boardNames = {common: '지식 지도', personal: '개별 지식 지
 // (Any space between the parts: a blog's editor may show them as non-breaking spaces.)
 const markerPattern = /\[SNC\s+id=([^\s\]]+)\s+updated=([^\s\]]+)\s+hash=([0-9a-f]{16})\]/u;
 const digest = text => createHash('sha256').update(String(text).replace(/\r\n/gu, '\n').trim()).digest('hex').slice(0, 16);
+// The hash a post's marker carries: of the app's content as it was posted.
+export const contentHash = digest;
 const isoOf = value => { const time = new Date(value).getTime(); return Number.isFinite(time) ? new Date(time).toISOString() : null; };
 
 // ── The blog page's layout: how the app finds posts on the list, a post's title and body (CSS selectors). The
@@ -78,24 +80,70 @@ export function looseText(text) {
     .replace(/[\s\u00a0\u2007\u202f\u200b\u200c\u200d\u2060\ufeff]+/gu, '')
     .replace(/[#*_`>~|•·▪◦\-=]+/gu, '');
 }
+// Looser still, for a blog that joins lines or shows a list its own way: list numbers and bullets anywhere (a blog
+// that joins the lines leaves them mid-line, one that draws the list leaves them out), then letters and digits only.
+// What the words and numbers say is all that is compared.
+export function wordsOnly(text) {
+  return String(text ?? '').normalize('NFC')
+    .replace(/```[^\n]*/gu, ' ')
+    .replace(/!?\[([^\]]*)\]\([^)\s]*\)/gu, '$1')
+    .replace(/(^|[\s\u00a0])(?:\d{1,3}[.)]|[-*+•])(?=[\s\u00a0]|$)/gu, '$1')
+    .replace(/[^\p{L}\p{N}]+/gu, '');
+}
+// What a text says, as one short mark (kept to tell later whether a blog's post was changed there).
+export const textPrint = text => digest(wordsOnly(text));
+// The same text, also as a blog shows it.
+export const sameText = (a, b) => digest(a) === digest(b) || looseText(a) === looseText(b) || wordsOnly(a) === wordsOnly(b);
+
+// ── One post, whatever address shows it ──
+// A board gives the same post more than one address (the list's link carries the page it was on, the search's the
+// words searched: view?no=12&page=3 and view?no=12&keyword=…). Two addresses are one post when they agree in what
+// tells the board's posts apart: learned from the posts read — the parts of the address (its path, each query
+// parameter) that differ from post to post. → key(url): the same key, the same post.
+export function postKeys(urls) {
+  const parsed = [...new Set(urls.filter(Boolean))].map(url => { try { return new URL(url); } catch { return null; } }).filter(Boolean);
+  // (Three in four of the addresses differ in it: a post's number does in all, the page it was listed on in few.)
+  const varies = values => parsed.length >= 2 && new Set(values).size >= Math.max(2, Math.ceil(parsed.length * 0.75));
+  const byPath = varies(parsed.map(url => url.origin + url.pathname));
+  const names = new Set(parsed.flatMap(url => [...url.searchParams.keys()]));
+  const telling = [...names].filter(name => varies(parsed.map(url => url.searchParams.get(name) ?? ''))).sort();
+  return url => {
+    if (!url) return null;
+    let at;
+    try { at = new URL(url); } catch { return String(url); }
+    // Nothing tells them apart yet (one post read, or addresses that differ only after #): the whole address.
+    if (!byPath && !telling.length) return at.href;
+    return at.origin + at.pathname + '?' + telling.map(name => name + '=' + (at.searchParams.get(name) ?? '')).join('&');
+  };
+}
+
 
 // ── Compare: what to send to the blog, what to take from it ──
 // local and remote: [{id, title, content, updated}]; remote items also have url.
-export function compare(local, remote) {
+// posted: {id: hash} — the content hash this app last put on the blog for each document (its own record).
+// seen: {id: textPrint} — the post's text as the blog showed it when it was last the same as the app's.
+// text(content): the part of a content that counts when asking "the same?" (a lesson without its 대상/폴더 line).
+export function compare(local, remote, {posted = {}, seen = {}, text = content => content} = {}) {
   const byId = new Map(remote.filter(item => item.id).map(item => [item.id, item]));
   const plan = {same: [], upload: [], download: [], toBlog: [], toApp: []};
   for (const doc of local) {
     const post = byId.get(doc.id);
     byId.delete(doc.id);
     if (!post) { plan.upload.push(doc); continue; }
-    // The same text, also when the blog shows it with other spaces, line breaks or markdown signs.
-    if (digest(post.content) === digest(doc.content) || looseText(post.content) === looseText(doc.content)) { plan.same.push(doc); continue; }
+    // The same text, also when the blog shows it with other spaces, line breaks, list numbers or markdown signs.
+    if (sameText(text(post.content), text(doc.content))) { plan.same.push(doc); continue; }
     if (post.markerHash) {
       // The post was made from the app's content as it is now: the text was changed on the blog → take it.
       if (post.markerHash === digest(doc.content)) { plan.toApp.push({...post, local: doc, updated: post.blogDate ?? post.updated ?? new Date().toISOString()}); continue; }
-      // The app's content changed since it was posted: send it, unless the blog's post is dated after that change.
-      if (post.blogDate && post.blogDate > (doc.updated ?? '')) plan.toApp.push({...post, local: doc, updated: post.blogDate});
-      else plan.toBlog.push({...doc, url: post.url});
+      // The app's content is not what was posted. The blog still holds what this app put there, or a version of the
+      // document no later than the app's (the marker's own time, the document's — not the day it was posted): the
+      // app's changed since → send it. Only a later version on the blog (posted from elsewhere) is taken.
+      if (posted[doc.id] === post.markerHash || !(isoOf(post.markerUpdated) > (isoOf(doc.updated) ?? ''))) {
+        // …unless the post's text was changed on the blog as well (not as it was when last the same as the app's) and
+        // later than the app's change: both changed, the later one wins.
+        if (seen[doc.id] && seen[doc.id] !== textPrint(post.content) && post.blogDate && post.blogDate > (isoOf(doc.updated) ?? '')) plan.toApp.push({...post, local: doc, updated: post.blogDate});
+        else plan.toBlog.push({...doc, url: post.url});
+      } else plan.toApp.push({...post, local: doc, updated: post.blogDate ?? post.markerUpdated});
       continue;
     }
     // Both have it and it differs: the one changed last.
@@ -112,16 +160,25 @@ export const planCounts = plan => Object.fromEntries(Object.entries(plan).map(([
 // One post of each document stays: the one changed last (its marker's time, or the blog's date if edited there),
 // then the one at the known address, then the first posted (earliest date). The others are copies to delete —
 // only those with an address (a post opened by clicking cannot be deleted by the app).
-export function copiesOf(remote, kept = {}) {
+// keyOf(url): what tells one post from another whatever address shows it (postKeys) — the same post reached by two
+// addresses is one post, never a copy of itself.
+export function copiesOf(remote, kept = {}, keyOf = url => url) {
   const groups = new Map();
   for (const post of remote) if (post.id) { if (!groups.has(post.id)) groups.set(post.id, []); groups.get(post.id).push(post); }
   const keep = [], copies = [];
   for (const [id, posts] of groups) {
-    const order = [...posts].sort((a, b) => (b.updated ?? '').localeCompare(a.updated ?? '') || (Number(b.url && b.url === kept[id]) - Number(a.url && a.url === kept[id]))
+    const mine = kept[id] ? keyOf(kept[id]) : null;
+    const known = post => Number(Boolean(post.url && mine && keyOf(post.url) === mine));
+    const order = [...posts].sort((a, b) => (b.updated ?? '').localeCompare(a.updated ?? '') || known(b) - known(a)
       || (a.blogDate ?? '').localeCompare(b.blogDate ?? '') || Number(Boolean(b.url)) - Number(Boolean(a.url)));
     keep.push(order[0]);
-    // (Two reads of one address are one post.)
-    for (const post of order.slice(1)) if (post.url && post.url !== order[0].url && !copies.some(copy => copy.url === post.url)) copies.push({...post, keep: order[0].url ?? null});
+    const seen = new Set([order[0].url ? keyOf(order[0].url) : null]);
+    for (const post of order.slice(1)) {
+      // (Only a post with an address can be deleted; two reads of one post are one post.)
+      if (!post.url || seen.has(keyOf(post.url))) continue;
+      seen.add(keyOf(post.url));
+      copies.push({...post, keep: order[0].url ?? null});
+    }
   }
   return {keep, copies};
 }
@@ -212,9 +269,11 @@ export async function personalDocuments(lessons) {
     content: lesson.text + (lesson.scope ? `\n\n대상: ${lesson.scope.name}` : lesson.folder ? `\n\n폴더: ${lesson.folder}` : ''),
     updated: new Date(lesson.updated ?? lesson.created).toISOString(), lesson}));
 }
+// A lesson's own text in its post (the 대상 or 폴더 line under it says where it was learned: another PC taking the
+// lesson does not keep that line, and the two are still the same lesson).
+export const lessonText = content => String(content ?? '').split('\n\n대상: ')[0].split('\n\n폴더: ')[0].trim();
 export function lessonFromPost(post) {
-  const [text] = post.content.split('\n\n대상: ')[0].split('\n\n폴더: ');
-  return {id: post.id.slice('lesson/'.length), text: text.trim(), updated: new Date(post.updated).getTime()};
+  return {id: post.id.slice('lesson/'.length), text: lessonText(post.content), updated: new Date(post.updated).getTime()};
 }
 
 // 리소스: one post per analysed project — its resource map summary with the connection points.

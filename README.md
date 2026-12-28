@@ -1,19 +1,41 @@
 # skills — 변경된 파일만 (changed 브랜치)
 
-원본 커밋: snc-skills-client c0e3abb..15c9013 (2026-12-24) · snc-skills-server e87098f · ai-data-bank c64ec55 (변경 없음)
+원본 커밋: snc-skills-client c0e3abb..116d9e5 (2026-12-28) · snc-skills-server e87098f · ai-data-bank c64ec55 (변경 없음)
 
 ## 이 브랜치
 
 - **전체 소스 반영(client c0e3abb) 뒤로 바뀐 파일만 들어 있습니다.** 회사 PC의 기존 폴더(예: `C:\SNC\snc-skills-client`)에 같은 경로로 덮어쓰고 앱을 다시 시작하세요.
-- 바뀐 파일(`snc-skills-client`, 27개):
+- 바뀐 파일(`snc-skills-client`, 29개):
   - 엔진·작업: `work-agent.mjs`, `codex-engine.mjs`, `claude-engine.mjs`(새 파일), `claude-version.json`(새 파일), `model-provider.mjs`, `desktop.mjs`
   - 지식 블로그: `knowledge-blog.mjs`, `knowledge-blog-service.mjs`, `blog-reader.mjs`, `blog-recipes.mjs`
-  - 화면: `web/console-view.mjs`, `web/console.css`, `web/model-provider-view.mjs`, `web/knowledge-blog-view.mjs`, `web/blog-progress.mjs`
+  - 화면: `web/console-view.mjs`, `web/console.css`, `web/model-provider-view.mjs`, `web/knowledge-blog-view.mjs`, `web/blog-progress.mjs`, `web/transcript-pages.mjs`
   - 설정·패키징: `.gitignore`, `package.json`, `packaging/build.sh`, `packaging/deb_from_zip.py`, `README.md`
-  - 시험: `scripts/regression-app.mjs`, `scripts/fake-knowledge-blog.mjs`, `test/claude-engine.test.mjs`(새 파일), `test/codex-engine.test.mjs`, `test/knowledge-blog.test.mjs`, `test/model-provider.test.mjs`, `test/work-agent.test.mjs`
+  - 시험: `scripts/regression-app.mjs`, `scripts/fake-knowledge-blog.mjs`, `test/claude-engine.test.mjs`(새 파일), `test/codex-engine.test.mjs`, `test/knowledge-blog.test.mjs`, `test/model-provider.test.mjs`, `test/work-agent.test.mjs`, `test/transcript-pages.test.mjs`
 - 서버와 ai-data-bank는 바뀐 것이 없습니다.
 
-## 바뀐 내용 (12-23 ~ 12-24)
+## 바뀐 내용 (12-23 ~ 12-28)
+
+- **대화에서 과거 요청으로 되돌아가기 (12-28)**
+  - 작업 대화의 요청마다 ↩ 단추가 있습니다(요청에 마우스를 올리면 보임). 누르면 그 요청 직전으로 돌아갑니다. 명령을 보내지 않습니다.
+  - 그 요청과 그 뒤의 대화가 빠지고, 그 뒤로 바뀐 파일을 되돌리며(끌 수 있음), 요청 내용은 입력창에 다시 들어갑니다.
+  - **Codex·Claude Code의 대화 자체가 그 시점으로 돌아갑니다.** Codex는 자기 앱 서버로 대화를 그 시점까지만 갈라 내고, Claude Code는 그 시점의 말에서 이어 갑니다. 다음 요청을 받은 모델에는 그 시점까지의 대화만 있습니다. 원래 대화 기록은 자르지 않습니다.
+  - 429 팝업에서 단계를 골라 되돌아갈 때도 같은 방법을 씁니다. 전에는 새 대화에 긴 글로 이력을 적어 보냈습니다.
+- **작업 대화는 위로 올릴 때만 더 읽습니다 (12-28)**
+  - 세션을 열면 최근 작업 5개만 읽어 그리고, 맨 위로 올리거나 "이전 대화 더 보기"를 누르면 5개씩 더 읽습니다. 전에는 작업(Codex) 대화를 한 번에 전부 읽고 그렸습니다.
+  - 세션마다 12개가 넘으면 앞 대화가 사라지던 것을, 보관본에 남겨 위로 올리면 읽히게 했습니다(읽기 전용).
+  - 단계가 80개를 넘는 작업은 최근 60개만 그리고 "앞 단계 더 보기"로 더 봅니다.
+- **지식 블로그 건수 맞추기 (12-28)**
+  - 앱 표식을 못 읽었어도 블로그에 있는 것으로 보이는 글(제목이 같은 글, 기록한 주소의 글)은 다시 올리지 않고 "확인 필요"로 셉니다. 기록한 주소는 한 번 못 읽었다고 지우지 않습니다. 늦게 뜨는 글은 더 기다리고 한 번 더 읽습니다.
+  - 같은 글은 주소가 달라도(목록의 `page=`, 검색의 `keyword=`) 한 글로 봅니다. 전에는 중복으로 세어 하나뿐인 글을 지울 수 있었습니다.
+  - 건수는 올리기·받기·중복 삭제를 한 뒤의 상태를 보여 주고, 카드에 "앱 문서 L개 · 블로그에서 읽은 글 R개 (앱이 올린 글 · 표식 없는 글 · 못 읽은 글)"와 "이번 작업: 올림·받음·중복 삭제"가 보입니다.
+  - 날짜만 있는 문서를 앱에서 고쳤는데 "블로그가 최신"으로 나오던 것, 블로그가 줄을 이어 붙여 보여 줄 뿐인데 다른 글로 보던 것을 고쳤습니다.
+  - 삭제는 글이 실제로 없어졌을 때만, 올린 글의 주소는 등록 뒤 바뀐 화면에서만 기록합니다. 화면을 익히기만 한 게시판이 있으면 카드가 모두 사라지던 오류도 고쳤습니다.
+- **전체 점검에서 고친 것 (12-28)**
+  - Claude 엔진: 앱 도구 호출이 60초를 넘으면 끊기던 것(승인 카드를 1분 넘게 두면 버려짐, 긴 명령·E2E 실패)을 고쳤습니다. 실제 Claude Code 2.1.357로 75초 걸린 도구 결과가 전달되는 것을 확인했습니다.
+  - Claude 엔진: 프로젝트의 `CLAUDE.md`가 모델에 전달되지 않던 것, 2000자 넘는 명령이 엉뚱한 문구로 거절되던 것, 첨부 파일을 읽지 못하던 것, 승인이 겹치면 멈추던 것, 답이 끊겼는데 완료로 처리되던 것을 고쳤습니다.
+  - 429: 스트림 안에서 온 거절도 요청 줄에 알려 동시 요청 수를 줄입니다. 502·503·504·529는 "overloaded"라는 말이 있어도 기다렸다 이어 갑니다(전에는 요청 제한으로 보고 멈춤).
+  - 중지를 준비 단계에서 눌러도 바로 멈춥니다. 세션 진단에서 키·토큰처럼 보이는 값을 가립니다.
+  - 화면 설정(테마·글꼴·추론 수준)을 2초마다, 그리고 종료 직전에 디스크에 씁니다. 앱이나 PC가 갑자기 꺼져도 방금 바꾼 설정이 남습니다.
 
 - **429 다시 이어서 하기: 최근 단계가 맨 위, 과거로 가면 대화도 과거로 (12-24)**
   - 팝업의 단계 목록은 최근 단계가 맨 위입니다(번호는 처음 단계부터 센 그대로).
@@ -47,5 +69,5 @@
 
 ## 확인
 
-- 클라이언트 단위 시험 263개, 앱 회귀 시험 45개가 모두 통과했습니다(Linux, CPU·메모리 제한). Claude Code는 실제 2.1.357로 앱 안에서 확인했습니다.
+- 클라이언트 단위 시험 272개, 앱 회귀 시험 47개가 모두 통과했습니다(Linux, CPU·메모리 제한). 되돌아가기는 실제 Codex 0.178.0과 Claude Code 2.1.357로 앱 안에서 확인했습니다(되돌아간 뒤 모델이 받은 대화에 그 시점까지만 있음).
 - **확인하지 못한 것:** 실제 사내 블로그·메신저, 실제 GLM 서버, 실제 Windows PC

@@ -1058,6 +1058,18 @@ button.console-target-choice:is(:hover,:focus-visible,[aria-pressed="true"]) { b
   border-top: 1px solid var(--line); font-size: 13px; letter-spacing: normal;
 }
 .console-resume-history { margin: 0 0 10px; color: var(--muted); font-size: 12.5px; line-height: 1.6; }
+.console-user-message { position: relative; }
+.console-rewind-here {
+  position: absolute; inset-inline-start: -34px; inset-block-start: 6px; width: 26px; height: 26px; padding: 0;
+  border: 1px solid var(--line); border-radius: 50%; background: var(--panel, transparent); color: var(--muted);
+  font-size: 13px; line-height: 1; cursor: pointer; opacity: 0; transition: opacity .12s;
+}
+.console-turn:hover .console-rewind-here, .console-rewind-here:focus-visible { opacity: 1; }
+.console-rewind-here:hover { color: var(--console-ink, inherit); border-color: var(--console-accent, currentColor); }
+.console-rewind-request { margin: 4px 0 10px; padding: 8px 12px; border-inline-start: 3px solid var(--line); color: var(--muted); font-size: 12.5px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.console-rewind-facts { margin: 0 0 12px; padding-inline-start: 18px; font-size: 12.5px; line-height: 1.7; }
+.console-rewind-dialog .console-resume-choice small { display: block; }
+.console-feed-older { list-style: none; }
 .console-rewind-note { margin: 4px 0 8px; padding: 6px 10px; border-left: 3px solid var(--accent, #4b7bec); color: var(--muted); font-size: 12.5px; line-height: 1.5; }
 .console-debug-dialog { width: min(920px, calc(100vw - 32px)); }
 .console-debug-text { margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: color-mix(in srgb, var(--line) 18%, transparent);

@@ -197,6 +197,31 @@ test('Codex requests wait their turn in the lane until the answer has streamed; 
   assert.equal(refused.headers.get('x-snc-rate-limit'),'usage');
 });
 
+// A server that says 200 and refuses inside the stream (GLM): the 429 it is — for the lane too, not a success.
+test('codex gateway lane: a refusal inside the stream comes back as a 429 marked with its kind, an ordinary stream whole',async t=>{
+  const directory=await mkdtemp(path.join(os.tmpdir(),'snc-lane-stream-'));
+  t.after(()=>rm(directory,{recursive:true,force:true}));
+  let refuse=true;
+  const stream=text=>new Response(text,{headers:{'content-type':'text/event-stream'}});
+  const fetcher=async url=>url.endsWith('/models')?Response.json({data:[{id:'glm'}]})
+    :refuse?stream('event: error\ndata: {"type":"error","error":{"code":"1302","message":"too many concurrent requests"}}\n\n')
+    :stream('data: {"type":"response.created"}\n\ndata: {"type":"response.output_text.delta","delta":"네"}\n\ndata: {"type":"response.completed"}\n\n');
+  const provider=createModelProvider({directory,fetcher});
+  const defaults=await provider.profile('s');
+  delete defaults.keyConfigured;delete defaults.keyPersistence;
+  await provider.save('s',{...defaults,baseUrl:'http://127.0.0.1:9997/v1',model:'glm',apiKey:'k',clearKey:false,maxConcurrentRequests:2});
+  const connection=await provider.connection('s');
+  const ask=()=>connection.forward({route:'/responses',method:'POST',headers:{},body:'{}'});
+  const refused=await ask();
+  assert.equal(refused.status,429);
+  assert.equal(refused.headers.get('x-snc-rate-limit'),'concurrency');
+  assert.match(await refused.text(),/1302/u);
+  refuse=false;
+  const fine=await ask();
+  assert.equal(fine.status,200);
+  assert.match(await fine.text(),/response\.created[\s\S]*response\.output_text\.delta[\s\S]*response\.completed/u);
+});
+
 // 429s not met at all: Codex requests keep to the requests-per-minute limit, and the number at once a server allowed
 // before it said 1302 is kept on this PC, so after a restart the app starts there.
 test('Codex requests keep the per-minute limit, and a server\'s 1302 limit is remembered after a restart', async t=>{

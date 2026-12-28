@@ -605,6 +605,9 @@ else{
     // Registered 브라우저 원격 디버깅 browsers that are running join the work browsers shortly after the start.
     if(connection)setTimeout(()=>void connectBrowsers().catch(()=>{}),2000);
     const isolated=session.fromPartition(partition);
+    // What the screens keep (theme, fonts, 추론 수준, 명령 이력: localStorage) is written to disk every two seconds, not
+    // only when Chromium gets to it: an app or PC that is cut off (a kill, a freeze) loses at most the last moment.
+    setInterval(()=>{try{isolated.flushStorageData();}catch{}},2000).unref();
     isolated.setPermissionRequestHandler((_contents,permission,callback)=>callback(permission==='clipboard-sanitized-write'));
     isolated.setPermissionCheckHandler((_contents,permission)=>permission==='clipboard-sanitized-write');
     isolated.webRequest.onBeforeRequest((details,callback)=>callback({cancel:!details.url.startsWith(address+'/') && !details.url.startsWith('data:')}));
@@ -632,6 +635,7 @@ app.on('before-quit',event=>{
   if(quitting)return;
   event.preventDefault();
   quitting=true;
+  try{session.fromPartition(partition).flushStorageData();}catch{}
   search.close();
   void agentBrowser.close().finally(()=>app.quit());
 });
